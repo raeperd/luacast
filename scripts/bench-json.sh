@@ -1,18 +1,16 @@
 #!/bin/sh
 # Runs the luacast.json RFC 8259 conformance checks and 1 KB / 56 KB / 1.1 MB
-# decode/encode benchmark against the bundled release Lua 5.4 binary and app/src/api.lua.
+# decode/encode benchmark against app/src/api.lua, in the Lua 5.4 a release build links in.
 set -eu
 cd "$(dirname "$0")/.."
 
-lua_bin=${LUACAST_LUA:-$(cargo build --release --manifest-path app/Cargo.toml --message-format=json-render-diagnostics | python3 -c '
+lua=$(cargo build --release --manifest-path app/Cargo.toml --message-format=json-render-diagnostics | python3 -c '
 import json, sys
 for line in sys.stdin:
     m = json.loads(line)
-    if m.get("reason") == "build-script-executed":
-        for k, v in m.get("env", []):
-            if k == "LUACAST_LUA_BIN":
-                print(v)
-' | tail -n 1)}
+    if m.get("reason") == "build-script-executed" and "static=luacast_lua" in m["linked_libs"]:
+        print(m["out_dir"])
+' | tail -n 1)
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -131,22 +129,40 @@ return {
 }
 LUA
 
-python3 - "$lua_bin" "$tmp" <<'PY'
-import json, subprocess, sys
-lua_bin, tmp = sys.argv[1], sys.argv[2]
-api = open("app/src/api.lua", "rb").read()
-boot = 'local n=tonumber(io.read("l"));assert(load(io.read(n),"=api.lua"))()'
-p = subprocess.Popen(
-    [lua_bin, "-e", boot],
-    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None,
-)
-init = json.dumps({"name": "bench", "entry": f"{tmp}/bench.lua", "dir": tmp, "config": {}}).encode()
-req = json.dumps({"op": "search", "query": "", "keyword": False, "config": {}}).encode()
-p.stdin.write(f"{len(api)}\n".encode() + api + init + b"\n" + req + b"\n")
-p.stdin.close()
-lines = [json.loads(line) for line in p.stdout.read().decode().splitlines()]
-p.wait()
-for reply in lines:
-    if not reply.get("ok"):
-        sys.exit(reply.get("error", "benchmark failed"))
-PY
+# luacast's own calls into lua.c, from a program that takes api.lua and the messages to send it.
+cat > "$tmp/main.c" <<'C'
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void *lc_new(const char *api, size_t len);
+int lc_call(void *lua, const char *arg, size_t len, const uint64_t *current, uint64_t seq, uint32_t limit_ms,
+            const char **out, size_t *out_len);
+
+int main(int argc, char **argv) {
+    FILE *file = fopen(argv[1], "rb");
+    fseek(file, 0, SEEK_END);
+    size_t size = (size_t)ftell(file);
+    rewind(file);
+    char *api = malloc(size);
+    if (fread(api, 1, size, file) != size) return 1;
+    void *lua = lc_new(api, size);
+    uint64_t current = 0;
+    for (int i = 2; i < argc; i++) {
+        const char *out = "stopped";
+        size_t len = strlen(out);
+        // Ten minutes, where luacast gives a search five seconds.
+        if (lc_call(lua, argv[i], strlen(argv[i]), &current, 0, 600000, &out, &len) != 0 || !strstr(out, "\"ok\":true")) {
+            fprintf(stderr, "%.*s\n", (int)len, out);
+            return 1;
+        }
+    }
+    return 0;
+}
+C
+# -Wl,-w: the linker warns once for each object of Lua, which cargo built for a newer macOS than cc links for.
+cc -O2 -Wl,-w -I "$lua/include" app/lua.c "$tmp/main.c" "$lua/lib/liblua5.4.a" -framework CoreFoundation -lm -o "$tmp/bench"
+"$tmp/bench" app/src/api.lua \
+  "{\"name\":\"bench\",\"entry\":\"$tmp/bench.lua\",\"dir\":\"$tmp\",\"config\":{}}" \
+  '{"op":"search","query":"","keyword":false,"config":{}}'

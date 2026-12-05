@@ -2,7 +2,7 @@
 
 A minimal launcher for macOS. Bring your own features.
 
-- A Rust core of about 1,350 lines
+- A Rust core of about 1,300 lines
 - Most features are Lua files you can read and change
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
 - Settings are one JSON file, `~/.luacast/config.json`

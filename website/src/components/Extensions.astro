@@ -79,7 +79,7 @@ return {
 const gets = [
   ["rows", "A title, and optionally a subtitle, an icon, a score, an action and more actions for the ⌘K menu."],
   ["luacast", "HTTP, JSON, exec, files, a per-extension store and the clipboard."],
-  ["its own process", "Each extension runs in a Lua process of its own. A slow or broken one leaves the others alone."],
+  ["its own thread", "Each extension runs on a thread of its own, with its own Lua state. A slow or broken one leaves the others alone."],
 ];
 const bar = "border-b border-rule bg-page";
 const numbered =
