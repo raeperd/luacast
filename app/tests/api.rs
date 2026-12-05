@@ -48,12 +48,27 @@ fn exec_returns_when_the_program_ends_though_one_it_left_running_holds_its_error
     launcher.install(
         "leave.lua",
         r#"return { search = function(q)
-            local out = luacast.exec("/bin/sh", { "-c", "sleep 20 >/dev/null & echo left" })
+            local out = luacast.exec("/bin/sh", { "-c", "sleep 6 >/dev/null & echo left" })
             return { { title = out:gsub("\n", "") .. " " .. q } }
         end }"#,
     );
     launcher.type_text("running");
     launcher.listed("left running");
+}
+
+#[test]
+fn exec_tells_a_missing_program_from_one_a_signal_ended() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "ends.lua",
+        r#"return { search = function(q)
+            local out, missing, err = luacast.exec("luacast-no-such-program")
+            local _, killed = luacast.exec("/bin/sh", { "-c", "kill -9 $$" })
+            return { { title = q .. " [" .. out .. "] " .. missing .. " " .. tostring(killed) .. " " .. err } }
+        end }"#,
+    );
+    launcher.type_text("ends");
+    launcher.listed("ends [] 127 nil luacast-no-such-program: No such file or directory");
 }
 
 #[test]
