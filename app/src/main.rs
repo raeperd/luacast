@@ -28,10 +28,18 @@ const ICON: f32 = 28.;
 pub enum Event {
     Status(Option<u64>, String),
     RunFinished,
-    Results(u64, Vec<Row>, bool, bool),
+    Search(u64, Search),
     Config,
     Hide,
     Link(String),
+}
+
+/// What became of the live search with that sequence number. The rows are all it has found so
+/// far, best first.
+pub enum Search {
+    Started,
+    Partial(Vec<Row>),
+    Finished(Vec<Row>),
 }
 
 pub fn emit(event: Event) {
@@ -77,7 +85,8 @@ fn main() {
         let controlled = std::env::var_os("LUACAST_CONTROL").is_some();
         let first_run = (!controlled || std::env::var_os("LUACAST_FIRST_RUN").is_some()) && config::create();
         let engine = Engine::start();
-        mac::watch_clipboard(engine.clone());
+        let clip = engine.clone();
+        mac::watch_clipboard(move |read| clip.copied(read));
         let s = Snapshot { status: "Loading extensions…".into(), expanded: true, scale: 1., ..Snapshot::default() };
         let state = Launcher {
             me: me.clone(),
@@ -159,7 +168,7 @@ impl Launcher {
         if let Some(text) = hotkey.as_str() {
             if self.s.visible && self.typed() == text { self.hide() } else { self.show_search(text) }
         } else if let Some(run) = hotkey.get("run").and_then(Value::as_str) {
-            self.engine.query(run.into(), true);
+            self.engine.run_top(run.into());
         }
     }
 
@@ -177,12 +186,16 @@ impl Launcher {
 
     fn on_event(&mut self, event: Event, tx: &mut Tx) {
         match event {
-            Event::Results(seq, rows, searching, reset) if self.engine.is_current(seq) => {
-                if reset {
-                    (self.s.rows, self.s.selected) = (Vec::new(), 0);
-                    self.s.layout.clear();
-                    return tx.scroll_to("results", 0., 0.);
-                }
+            Event::Search(seq, state) if self.engine.is_current(seq) => {
+                let (rows, searching) = match state {
+                    Search::Started => {
+                        (self.s.rows, self.s.selected) = (Vec::new(), 0);
+                        self.s.layout.clear();
+                        return tx.scroll_to("results", 0., 0.);
+                    }
+                    Search::Partial(rows) => (rows, true),
+                    Search::Finished(rows) => (rows, false),
+                };
                 let pinned = (self.s.selected > 0 || self.s.menu.is_some())
                     .then(|| self.s.rows.get(self.s.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
@@ -215,7 +228,7 @@ impl Launcher {
             Event::Config => self.apply_config(),
             Event::Hide => self.hide(),
             Event::Link(url) => self.open_url(&url),
-            Event::Results(..) | Event::Status(..) => {}
+            Event::Search(..) | Event::Status(..) => {}
         }
     }
 
@@ -244,7 +257,7 @@ impl Launcher {
         if std::mem::take(&mut self.rt.search_error) {
             self.s.status = "Ready".into();
         }
-        self.engine.query(self.s.query.clone(), false);
+        self.engine.search(self.s.query.clone());
     }
 
     fn toggle(&mut self) {
@@ -317,7 +330,7 @@ impl Launcher {
             _ if ev.is_command('k') => self.s.menu = (self.s.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
                 self.hide();
-                self.engine.query("luacast Settings".into(), true);
+                self.engine.open_settings();
             }
             _ if self.input.text.is_empty()
                 && let Key::Command(c) = ev.key

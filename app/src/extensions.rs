@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 
-use crate::{Event, config, snapshot};
+use crate::{Event, Search, config, snapshot};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -41,6 +41,7 @@ struct Declared {
     query: bool,
     empty: bool,
     copied: bool,
+    settings: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -60,6 +61,12 @@ struct Reply {
     #[serde(default)]
     effects: Vec<Effect>,
 }
+
+enum Failure {
+    Cancelled,
+    Failed(String),
+}
+use Failure::{Cancelled, Failed};
 
 struct Worker {
     child: Child,
@@ -99,36 +106,39 @@ impl Worker {
         write!(worker.stdin, "{}\n{API_LUA}{init}\n", API_LUA.len())
             .and_then(|()| worker.stdin.flush())
             .map_err(|e| format!("could not initialize lua: {e}"))?;
-        let val = worker.recv(None, TIMEOUT).and_then(unpack).map_err(|e| e.unwrap_or_else(|| "cancelled".into()))?;
+        let val = worker.recv(None, TIMEOUT).and_then(unpack).map_err(|e| match e {
+            Failed(msg) => msg,
+            Cancelled => "cancelled".into(),
+        })?;
         let declared = serde_json::from_value(val).map_err(|e| format!("invalid extension declaration: {e}"))?;
         Ok((worker, declared))
     }
 
-    /// Reads one JSON reply line. `Err(None)` means cancelled; any `Err` means the worker must be restarted.
-    fn recv(&self, cancel: Option<(&AtomicU64, u64)>, limit: Duration) -> Result<Reply, Option<String>> {
+    /// Reads one JSON reply line. Any `Err` means the worker must be restarted.
+    fn recv(&self, cancel: Option<(&AtomicU64, u64)>, limit: Duration) -> Result<Reply, Failure> {
         let deadline = Instant::now() + limit;
         let line = loop {
             if cancel.is_some_and(|(cur, seq)| cur.load(Ordering::SeqCst) != seq) {
-                return Err(None);
+                return Err(Cancelled);
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(Some(format!("timed out after {}s", limit.as_secs())));
+                return Err(Failed(format!("timed out after {}s", limit.as_secs())));
             }
             match self.lines.recv_timeout(Duration::from_millis(10).min(left)) {
                 Ok(Ok(line)) => break line,
-                Ok(Err(e)) => return Err(Some(e.to_string())),
+                Ok(Err(e)) => return Err(Failed(e.to_string())),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Some("extension exited".into())),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Failed("extension exited".into())),
             }
         };
-        serde_json::from_str(&line).map_err(|e| Some(e.to_string()))
+        serde_json::from_str(&line).map_err(|e| Failed(e.to_string()))
     }
 }
 
-fn unpack(reply: Reply) -> Result<Value, Option<String>> {
+fn unpack(reply: Reply) -> Result<Value, Failure> {
     apply_effects(reply.effects);
-    if reply.ok { Ok(reply.value) } else { Err(Some(reply.error.unwrap_or_else(|| "extension error".into()))) }
+    if reply.ok { Ok(reply.value) } else { Err(Failed(reply.error.unwrap_or_else(|| "extension error".into()))) }
 }
 
 struct Vm {
@@ -139,18 +149,18 @@ struct Vm {
 }
 
 impl Vm {
-    fn invoke(&mut self, seq: Option<u64>, limit: Duration, req: Value) -> Result<Value, Option<String>> {
+    fn invoke(&mut self, seq: Option<u64>, limit: Duration, req: Value) -> Result<Value, Failure> {
         let cancel = seq.map(|s| (&*self.current, s));
         if cancel.is_some_and(|(cur, s)| cur.load(Ordering::SeqCst) != s) {
-            return Err(None);
+            return Err(Cancelled);
         }
         if self.worker.is_none() {
-            self.worker = Some(Worker::spawn(&self.name, &self.entry).map_err(Some)?.0);
+            self.worker = Some(Worker::spawn(&self.name, &self.entry).map_err(Failed)?.0);
         }
         let worker = self.worker.as_mut().unwrap();
         if let Err(e) = writeln!(worker.stdin, "{req}").and_then(|()| worker.stdin.flush()) {
             self.worker = None;
-            return Err(Some(e.to_string()));
+            return Err(Failed(e.to_string()));
         }
         let reply = match worker.recv(cancel, limit) {
             Ok(reply) => reply,
@@ -162,18 +172,29 @@ impl Vm {
         unpack(reply)
     }
 
-    fn call_live<T: serde::de::DeserializeOwned>(&mut self, seq: u64, live: bool, req: Value) -> Option<T> {
-        let out = self
-            .invoke(live.then_some(seq), TIMEOUT, req)
-            .and_then(|v| serde_json::from_value(v).map_err(|e| Some(e.to_string())));
+    /// `seq` is the live search the call is part of: the call gives up when a newer search starts,
+    /// and its failure shows in the status bar. A background call has none and fails silently.
+    fn call<T: serde::de::DeserializeOwned>(&mut self, seq: Option<u64>, req: Value) -> Option<T> {
+        let out =
+            self.invoke(seq, TIMEOUT, req).and_then(|v| serde_json::from_value(v).map_err(|e| Failed(e.to_string())));
         match out {
             Ok(v) => Some(v),
-            Err(Some(msg)) if live => {
-                self.fail(Some(seq), &msg);
+            Err(Failed(msg)) if seq.is_some() => {
+                self.fail(seq, &msg);
                 None
             }
             Err(_) => None,
         }
+    }
+
+    fn run(&mut self, req: Value) {
+        match self.invoke(None, RUN_TIMEOUT, req) {
+            Ok(Value::Bool(false)) => return,
+            Ok(_) => {}
+            Err(Failed(msg)) => self.fail(None, &msg),
+            Err(Cancelled) => {}
+        }
+        crate::emit(Event::RunFinished);
     }
 
     fn fail(&self, seq: Option<u64>, err: &str) {
@@ -190,7 +211,6 @@ pub struct Engine {
     dir: PathBuf,
     bundled: Option<PathBuf>,
     extensions: Mutex<BTreeMap<String, Extension>>,
-    next_seq: AtomicU64,
     current: Arc<AtomicU64>,
 }
 
@@ -201,13 +221,8 @@ impl Engine {
         let bundled = std::env::var_os("LUACAST_BUILTIN_DIR")
             .map(PathBuf::from)
             .or_else(|| Some(std::env::current_exe().ok()?.parent()?.join("../Resources/extensions")));
-        let engine = Arc::new(Self {
-            dir,
-            bundled,
-            extensions: Mutex::default(),
-            next_seq: AtomicU64::new(0),
-            current: Arc::new(AtomicU64::new(0)),
-        });
+        let engine =
+            Arc::new(Self { dir, bundled, extensions: Mutex::default(), current: Arc::new(AtomicU64::new(0)) });
         let watcher = engine.clone();
         thread::spawn(move || watcher.boot_and_watch());
         engine
@@ -217,74 +232,74 @@ impl Engine {
         self.current.load(Ordering::SeqCst) == seq
     }
 
-    /// Searches all matching extensions: with `run_top`, performs the top row in the background;
-    /// otherwise streams sorted batches to the launcher UI.
-    pub fn query(self: &Arc<Self>, mut query: String, run_top: bool) {
-        let seq = self.next_seq.fetch_add(1, Ordering::SeqCst) + 1;
-        if !run_top {
-            self.current.store(seq, Ordering::SeqCst);
-        }
+    /// The live search: cancels the one before it and streams its rows to the launcher.
+    pub fn search(self: &Arc<Self>, query: String) {
+        let seq = self.current.fetch_add(1, Ordering::SeqCst) + 1;
         let engine = self.clone();
         thread::spawn(move || {
-            let live = !run_top;
-            if live {
-                if !engine.is_current(seq) {
-                    return;
-                }
-                crate::emit(Event::Results(seq, Vec::new(), true, true));
+            if !engine.is_current(seq) {
+                return;
             }
-            let exts: Vec<Extension> = engine.extensions.lock().unwrap().values().cloned().collect();
-            for ext in exts.iter().filter(|e| e.declared.query) {
-                let ((tx, rx), q) = (mpsc::channel(), query.clone());
-                ext.send(move |vm| {
-                    let req = json!({ "op": "query", "query": q, "config": *config::raw() });
-                    _ = tx.send(vm.call_live::<Option<String>>(seq, live, req).flatten());
-                });
-                query = rx.recv().ok().flatten().unwrap_or(query);
-            }
-            let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
-            let kw = exts.iter().any(|e| e.declared.keyword.as_deref() == Some(first)).then_some(first);
-            let text = if kw.is_some() { rest.trim() } else { query.trim() };
-            let (tx, rx) = mpsc::channel::<Vec<snapshot::Row>>();
-            let matching = exts.iter().filter(|e| {
-                kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
-                    e.declared.keyword.as_deref() == Some(k)
-                })
-            });
-            for ext in matching {
-                let (q, has_kw, tx) = (text.to_string(), kw.is_some(), tx.clone());
-                ext.send(move |vm| {
-                    if !live || vm.current.load(Ordering::SeqCst) == seq {
-                        let req = json!({ "op": "search", "query": q, "keyword": has_kw, "config": *config::raw() });
-                        if let Some(found) = vm.call_live(seq, live, req) {
-                            _ = tx.send(found);
-                        }
-                    }
-                });
-            }
-            drop(tx);
+            crate::emit(Event::Search(seq, Search::Started));
             let mut rows: Vec<snapshot::Row> = Vec::new();
-            for batch in rx {
-                if live && !engine.is_current(seq) {
+            for batch in engine.ask(query, Some(seq)) {
+                if !engine.is_current(seq) {
                     return;
                 }
                 if batch.is_empty() {
                     continue;
                 }
                 rows.extend(batch);
-                rows.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.source.cmp(&b.source)));
-                if live {
-                    crate::emit(Event::Results(seq, rows.clone(), true, false));
-                }
+                rows.sort_by(rank);
+                crate::emit(Event::Search(seq, Search::Partial(rows.clone())));
             }
-            if run_top {
-                if let Some(top) = rows.into_iter().next() {
-                    engine.run(&top.source, top.id, 0);
-                }
-            } else if engine.is_current(seq) {
-                crate::emit(Event::Results(seq, rows, false, false));
+            if engine.is_current(seq) {
+                crate::emit(Event::Search(seq, Search::Finished(rows)));
             }
         });
+    }
+
+    /// Performs the top row of a search in the background, leaving the live search and its rows alone.
+    pub fn run_top(self: &Arc<Self>, query: String) {
+        let engine = self.clone();
+        thread::spawn(move || {
+            if let Some(top) = engine.ask(query, None).into_iter().flatten().min_by(rank) {
+                engine.run(&top.source, top.id, 0);
+            }
+        });
+    }
+
+    /// Lets the `query` hooks rewrite the query, then asks every extension it matches for rows: one
+    /// batch arrives as each extension answers. `seq` is as in `Vm::call`.
+    fn ask(&self, mut query: String, seq: Option<u64>) -> mpsc::Receiver<Vec<snapshot::Row>> {
+        let exts: Vec<Extension> = self.extensions.lock().unwrap().values().cloned().collect();
+        for ext in exts.iter().filter(|e| e.declared.query) {
+            let ((tx, rx), q) = (mpsc::channel(), query.clone());
+            ext.send(move |vm| {
+                let req = json!({ "op": "query", "query": q, "config": *config::raw() });
+                _ = tx.send(vm.call::<Option<String>>(seq, req).flatten());
+            });
+            query = rx.recv().ok().flatten().unwrap_or(query);
+        }
+        let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
+        let kw = exts.iter().any(|e| e.declared.keyword.as_deref() == Some(first)).then_some(first);
+        let text = if kw.is_some() { rest.trim() } else { query.trim() };
+        let (tx, rx) = mpsc::channel();
+        let matching = exts.iter().filter(|e| {
+            kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
+                e.declared.keyword.as_deref() == Some(k)
+            })
+        });
+        for ext in matching {
+            let (q, has_kw, tx) = (text.to_string(), kw.is_some(), tx.clone());
+            ext.send(move |vm| {
+                let req = json!({ "op": "search", "query": q, "keyword": has_kw, "config": *config::raw() });
+                if let Some(found) = vm.call(seq, req) {
+                    _ = tx.send(found);
+                }
+            });
+        }
+        rx
     }
 
     pub fn loaded(&self) -> Vec<snapshot::Extension> {
@@ -299,7 +314,7 @@ impl Engine {
                 let copy = copy.clone();
                 ext.send(move |vm| {
                     let req = json!({ "op": "copied", "copy": copy, "config": *config::raw() });
-                    if let Err(Some(msg)) = vm.invoke(None, TIMEOUT, req) {
+                    if let Err(Failed(msg)) = vm.invoke(None, TIMEOUT, req) {
                         vm.fail(None, &msg);
                     }
                 });
@@ -309,16 +324,13 @@ impl Engine {
 
     pub fn run(&self, source: &str, id: usize, extra: usize) {
         if let Some(ext) = self.extensions.lock().unwrap().get(source) {
-            ext.send(move |vm| {
-                let req = json!({ "op": "run", "id": id, "extra": extra, "config": *config::raw() });
-                match vm.invoke(None, RUN_TIMEOUT, req) {
-                    Ok(Value::Bool(false)) => return,
-                    Ok(_) => {}
-                    Err(Some(msg)) => vm.fail(None, &msg),
-                    Err(None) => {}
-                }
-                crate::emit(Event::RunFinished);
-            });
+            ext.send(move |vm| vm.run(json!({ "op": "run", "id": id, "extra": extra, "config": *config::raw() })));
+        }
+    }
+
+    pub fn open_settings(&self) {
+        for ext in self.extensions.lock().unwrap().values().filter(|e| e.declared.settings) {
+            ext.send(|vm| vm.run(json!({ "op": "settings", "config": *config::raw() })));
         }
     }
 
@@ -445,6 +457,10 @@ fn apply_effects(effects: Vec<Effect>) {
             Effect::ConfigSet { key, value } => config::set(&key, value),
         }
     }
+}
+
+fn rank(a: &snapshot::Row, b: &snapshot::Row) -> std::cmp::Ordering {
+    b.score.total_cmp(&a.score).then_with(|| a.source.cmp(&b.source))
 }
 
 fn lua_bin() -> PathBuf {

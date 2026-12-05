@@ -3,7 +3,6 @@
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::{self, NonNull};
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -19,7 +18,7 @@ use objc2_foundation::{NSArray, NSData, NSDictionary, NSPoint, NSString, NSURL};
 use rune::{DisplayId, DisplayTarget, OverlayPlacement};
 use serde_json::{Value, json};
 
-use crate::{config, extensions::Engine};
+use crate::config;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -66,7 +65,9 @@ pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
     }
 }
 
-pub fn watch_clipboard(engine: Arc<Engine>) {
+/// `copied` is handed a way to read the pasteboard, not what is on it, so that nothing is read
+/// when nobody wants it.
+pub fn watch_clipboard(copied: impl Fn(&dyn Fn() -> Option<Value>) + Send + 'static) {
     thread::spawn(move || {
         let pb = NSPasteboard::generalPasteboard();
         let mut seen = pb.changeCount();
@@ -76,7 +77,7 @@ pub fn watch_clipboard(engine: Arc<Engine>) {
             if count != seen {
                 seen = count;
                 if config::get().clipboard_history {
-                    engine.copied(|| autoreleasepool(|_| read_pasteboard(&pb)));
+                    copied(&|| autoreleasepool(|_| read_pasteboard(&pb)));
                 }
             }
         }
