@@ -43,6 +43,20 @@ fn exec_returns_stdout_and_status() {
 }
 
 #[test]
+fn exec_returns_when_the_program_ends_though_one_it_left_running_holds_its_error_output() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "leave.lua",
+        r#"return { search = function(q)
+            local out = luacast.exec("/bin/sh", { "-c", "sleep 20 >/dev/null & echo left" })
+            return { { title = out:gsub("\n", "") .. " " .. q } }
+        end }"#,
+    );
+    launcher.type_text("running");
+    launcher.listed("left running");
+}
+
+#[test]
 fn bundled_extension_loads_and_a_user_one_replaces_it() {
     let mut launcher = Launcher::builder().bundled(&[("greet.lua", &echo("bundled"))]).start();
     launcher.type_text("hi");
