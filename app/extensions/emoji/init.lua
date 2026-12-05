@@ -87,12 +87,9 @@ end
 
 return {
   keyword = "emoji",
+  keyword_only = true,
 
-  search = function(q, ctx)
-    -- The app also runs keyword extensions on plain searches; emoji are listed only for `emoji`.
-    if not ctx.keyword then
-      return {}
-    end
+  search = function(q)
     local tone = tones[luacast.config.skin_tone]
     local pins = luacast.store.get("pins") or {}
     q = q:lower()

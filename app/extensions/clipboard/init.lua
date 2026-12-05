@@ -101,11 +101,11 @@ end
 
 return {
   keyword = "clip",
+  keyword_only = true,
   copied = record,
 
-  search = function(q, ctx)
-    -- The app also runs keyword extensions on plain searches; the history is listed only for `clip`.
-    if not ctx.keyword or luacast.config.clipboard_history == false then
+  search = function(q)
+    if luacast.config.clipboard_history == false then
       return {}
     end
     q = q:lower()
