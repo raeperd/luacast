@@ -279,6 +279,83 @@ fn a_busy_loop_stops_when_the_user_types_again() {
 }
 
 #[test]
+fn a_stopped_search_keeps_what_the_extension_remembers() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "count.lua",
+        r#"local searches = 0
+           return { search = function(q)
+             searches = searches + 1
+             -- A loop that catches the error that stops it has to end as well.
+             if q == "spin" then while true do pcall(function() while true do end end) end end
+             return { { title = "search " .. searches } }
+           end }"#,
+    );
+    launcher.type_text("spin");
+    thread::sleep(Duration::from_millis(200));
+    launcher.type_text("after");
+    assert_eq!(launcher.results("after").titles(), ["search 2"]);
+}
+
+#[test]
+fn a_program_an_extension_runs_stops_when_the_user_types_again() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "wait.lua",
+        r#"return { search = function(q)
+             if q == "wait" then luacast.exec("/bin/sleep", { 86123 }) end
+             return { { title = "ok " .. q } }
+           end }"#,
+    );
+    let sleeping = || Command::new("pgrep").args(["-f", "sleep 86123"]).output().unwrap().status.success();
+    launcher.type_text("wait");
+    wait_until("the program to start", sleeping);
+    launcher.type_text("after");
+    assert_eq!(launcher.results("after").titles(), ["ok after"]);
+    wait_until("the program to stop", || !sleeping());
+}
+
+#[test]
+fn a_search_is_told_when_the_user_has_typed_again() {
+    let mut launcher = Launcher::start();
+    let log = launcher.home.join("stale.log");
+    launcher.install(
+        "stale.lua",
+        &format!(
+            r#"return {{ search = function(q, ctx)
+                 if q == "first" then
+                   luacast.sleep(5000)
+                   if ctx.cancelled() then io.open({log:?}, "a"):close() end
+                 end
+                 return {{ {{ title = tostring(ctx.cancelled()) }} }}
+               end }}"#
+        ),
+    );
+    // A stale search is stopped at its next 1000th instruction, which now and then comes before
+    // it has written the file.
+    for _ in 0..20 {
+        launcher.type_text("first");
+        thread::sleep(Duration::from_millis(100));
+        launcher.type_text("then");
+        assert_eq!(launcher.results("then").titles(), ["false"]);
+        if log.exists() {
+            return;
+        }
+    }
+    panic!("no stale search saw that it was cancelled");
+}
+
+#[test]
+fn an_extension_cannot_quit_the_app() {
+    let mut launcher = Launcher::start();
+    launcher.install("quit.lua", r#"return { search = function(q) os.exit(1) end }"#);
+    let after = launcher.snapshot().status_events;
+    launcher.type_text("bye");
+    let failed = launcher.status("Error in quit.lua", after);
+    assert!(failed.status.contains("exit"), "{}", failed.status);
+}
+
+#[test]
 fn korean_composition_searches_and_commits() {
     let mut launcher = Launcher::start();
     launcher.install("ime.lua", &echo("ime"));

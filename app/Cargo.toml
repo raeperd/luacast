@@ -8,7 +8,6 @@ publish = false
 [dependencies]
 # Rune has no release: every Rune line, the patches included, pins the same `dev` revision.
 rune = { git = "https://github.com/anomalyco/rune", rev = "a781228377ff30e0335d26a5ed57d6c16e78d3c0", default-features = false, features = ["accessibility", "embedded-fonts", "metal-backend", "png", "svg"] }
-libc = "0.2"
 notify = "9"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSImageRep", "NSPasteboard", "NSPasteboardItem", "NSWindow", "NSScreen"] }
@@ -20,6 +19,7 @@ objc2-core-foundation = "0.3"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSGeometry", "NSString", "NSURL"] }
 
 [build-dependencies]
+cc = "1"
 lua-src = "551"
 
 [patch.crates-io]

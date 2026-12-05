@@ -1,5 +1,5 @@
-// Standalone Lua 5.4 interpreter bundled with luacast, adding five POSIX/macOS primitives
-// (_sys.exec, _sys.fs_list, _sys.fs_stat, _sys.plist_read, _sys.sleep) that standard Lua lacks. Zero dependency on Rust.
+// Lua 5.4 as luacast links it in. Each extension has a state of its own that only its own thread
+// calls, which is why the call in progress can live in a thread-local. Nothing here calls Rust.
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,6 +24,71 @@
 #include "lualib.h"
 
 extern char **environ;
+
+enum { LC_OK, LC_ERROR, LC_CANCELLED, LC_TIMED_OUT };
+
+static _Thread_local struct {
+    const uint64_t *current; // the launcher's newest search
+    uint64_t seq;            // the search this call answers, or 0 when no search makes it stale
+    uint64_t deadline;       // on the clock of now(), in nanoseconds
+    int stop;                // LC_CANCELLED or LC_TIMED_OUT, once the call has to end
+} call;
+
+// The clock of Rust's Instant: time the Mac is asleep does not count against a call.
+static uint64_t now(void) {
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+
+static int stop_reason(void) {
+    if (!call.stop) {
+        if (call.seq && __atomic_load_n(call.current, __ATOMIC_SEQ_CST) != call.seq) {
+            call.stop = LC_CANCELLED;
+        } else if (now() > call.deadline) {
+            call.stop = LC_TIMED_OUT;
+        }
+    }
+    return call.stop;
+}
+
+static int stop_error(lua_State *L) {
+    return luaL_error(L, call.stop == LC_CANCELLED ? "cancelled" : "timed out");
+}
+
+// Lua code cannot be interrupted from outside its thread, so it asks every HOOK_EVERY instructions.
+#define HOOK_EVERY 1000
+
+static void hook(lua_State *L, lua_Debug *ar) {
+    (void)ar;
+    if (!stop_reason()) return;
+    // From here on every instruction asks, so a loop that catches the error in a pcall is stopped
+    // at its first instruction outside one.
+    lua_sethook(L, hook, LUA_MASKCOUNT, 1);
+    stop_error(L);
+}
+
+static int sys_stopped(lua_State *L) {
+    lua_pushboolean(L, stop_reason());
+    return 1;
+}
+
+// How long a sleep or a running program goes without asking whether its call has to end.
+#define POLL_MS 10
+
+// False when the search it slept in went stale; an error when the call ran out of time.
+static int sys_sleep(lua_State *L) {
+    lua_Number ms = luaL_checknumber(L, 1);
+    // No call lasts a day, and a larger or a NaN count of nanoseconds does not fit the clock.
+    uint64_t until = now() + (uint64_t)((ms < 86400e3 ? ms : 86400e3) * 1e6);
+    for (uint64_t at; (at = now()) < until;) {
+        if (stop_reason() == LC_TIMED_OUT) return stop_error(L);
+        if (stop_reason()) break;
+        uint64_t left = until - at;
+        struct timespec slice = { 0, (long)(left < POLL_MS * 1000000 ? left : POLL_MS * 1000000) };
+        nanosleep(&slice, NULL);
+    }
+    lua_pushboolean(L, !call.stop);
+    return 1;
+}
 
 static int sys_fs_list(lua_State *L) {
     const char *path = luaL_checkstring(L, 1);
@@ -242,8 +308,10 @@ static void read_ready(struct output *o) {
 }
 
 // exec(program, argument...) runs the program found on PATH and returns what it printed, its exit
-// status (nil when a signal ended it) and what it printed as errors.
+// status (nil when a signal ended it) and what it printed as errors. A call that has to end kills
+// the program and everything it started.
 static int sys_exec(lua_State *L) {
+    if (stop_reason()) return stop_error(L);
     int n = lua_gettop(L);
     const char **argv = lua_newuserdatauv(L, (size_t)(n + 1) * sizeof *argv, 0);
     for (int i = 0; i < n; i++) argv[i] = luaL_checkstring(L, i + 1);
@@ -256,16 +324,25 @@ static int sys_exec(lua_State *L) {
         close(out[1]);
         return luaL_error(L, "exec: %s", strerror(errno));
     }
+    // A program another extension starts with io.popen at this moment must not hold these open.
+    for (int i = 0; i < 2; i++) {
+        fcntl(out[i], F_SETFD, FD_CLOEXEC);
+        fcntl(err[i], F_SETFD, FD_CLOEXEC);
+    }
     posix_spawn_file_actions_t files;
     posix_spawn_file_actions_init(&files);
     posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
     posix_spawn_file_actions_adddup2(&files, out[1], 1);
     posix_spawn_file_actions_adddup2(&files, err[1], 2);
-    // The program gets none of this process's other open files: a copy of a pipe's writing end
-    // in a program it leaves running would keep the output from ever ending.
+    // The program leads a process group of its own, so killing the group ends what it started. It
+    // gets none of luacast's open files, and SIGPIPE as a program expects it: Rust ignores it.
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    sigset_t defaults;
+    sigemptyset(&defaults);
+    sigaddset(&defaults, SIGPIPE);
+    posix_spawnattr_setsigdefault(&attr, &defaults);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF);
     pid_t pid;
     int failed = posix_spawnp(&pid, argv[0], &files, &attr, (char *const *)argv, environ);
     posix_spawn_file_actions_destroy(&files);
@@ -286,9 +363,14 @@ static int sys_exec(lua_State *L) {
     // Done once the program has closed its output and ended, as io.popen was. Its error output
     // may stay open in a program it left running, so that is read only as far as it has come.
     while (outputs[0].fd >= 0 || waitpid(pid, &status, WNOHANG) == 0) {
+        if (stop_reason()) {
+            kill(-pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            break;
+        }
         struct pollfd ready[2] = { { outputs[0].fd, POLLIN, 0 }, { outputs[1].fd, POLLIN, 0 } };
         // Once the output has ended only the program's end is awaited, and that comes at once.
-        if (poll(ready, 2, outputs[0].fd >= 0 ? -1 : 1) > 0) {
+        if (poll(ready, 2, outputs[0].fd >= 0 ? POLL_MS : 1) > 0) {
             for (int i = 0; i < 2; i++) {
                 if (ready[i].revents) read_ready(&outputs[i]);
             }
@@ -299,60 +381,63 @@ static int sys_exec(lua_State *L) {
     for (int i = 0; i < 2; i++) {
         if (outputs[i].fd >= 0) close(outputs[i].fd);
     }
-    lua_pushlstring(L, outputs[0].data, outputs[0].len);
-    if (WIFEXITED(status)) {
-        lua_pushinteger(L, WEXITSTATUS(status));
-    } else {
-        lua_pushnil(L);
+    if (!call.stop) {
+        lua_pushlstring(L, outputs[0].data, outputs[0].len);
+        if (WIFEXITED(status)) {
+            lua_pushinteger(L, WEXITSTATUS(status));
+        } else {
+            lua_pushnil(L);
+        }
+        lua_pushlstring(L, outputs[1].data, outputs[1].len);
     }
-    lua_pushlstring(L, outputs[1].data, outputs[1].len);
     free(outputs[0].data);
     free(outputs[1].data);
-    return 3;
+    return call.stop ? stop_error(L) : 3;
 }
 
-static int sys_sleep(lua_State *L) {
-    lua_Number ms = luaL_checknumber(L, 1);
-    if (ms > 0) {
-        double secs = ms / 1000.0;
-        time_t whole = (time_t)secs;
-        long nsec = (long)((secs - (double)whole) * 1e9);
-        if (nsec < 0) nsec = 0;
-        if (nsec > 999999999L) nsec = 999999999L;
-        struct timespec ts = { whole, nsec };
-        nanosleep(&ts, NULL);
-    }
-    return 0;
-}
-
-int main(int argc, char **argv) {
+// A state with api.lua compiled at stack index 1.
+lua_State *lc_new(const char *api, size_t len) {
     lua_State *L = luaL_newstate();
-    if (!L) return 1;
     luaL_openlibs(L);
-
     luaL_Reg sys[] = {
-        { "exec", sys_exec },
-        { "fs_list", sys_fs_list },
-        { "fs_stat", sys_fs_stat },
-        { "plist_read", sys_plist_read },
-        { "sleep", sys_sleep },
+        { "exec", sys_exec },       { "fs_list", sys_fs_list }, { "fs_stat", sys_fs_stat },
+        { "plist_read", sys_plist_read }, { "sleep", sys_sleep }, { "stopped", sys_stopped },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);
     lua_setglobal(L, "_sys");
+    luaL_loadbuffer(L, api, len, "=api.lua");
+    return L;
+}
 
-    int status = LUA_OK;
-    if (argc >= 3 && strcmp(argv[1], "-e") == 0) {
-        status = luaL_dostring(L, argv[2]);
-    } else if (argc >= 2) {
-        status = luaL_dofile(L, argv[1]);
+// Calls the function at stack index 1 with `arg` and points `out` at the string it returned, or
+// for LC_ERROR at why it failed; `out` lasts until the next call. api.lua takes the init message
+// and returns its reply and the function that answers requests, which takes over index 1. The
+// call ends early, as LC_CANCELLED or LC_TIMED_OUT, once `*current` is no longer `seq` (unless
+// `seq` is 0) or `limit_ms` has passed.
+int lc_call(lua_State *L, const char *arg, size_t len, const uint64_t *current, uint64_t seq, uint32_t limit_ms,
+            const char **out, size_t *out_len) {
+    call.current = current;
+    call.seq = seq;
+    call.deadline = now() + (uint64_t)limit_ms * 1000000;
+    call.stop = 0;
+    if (stop_reason()) return call.stop;
+    lua_sethook(L, hook, LUA_MASKCOUNT, HOOK_EVERY);
+    lua_settop(L, 1);
+    lua_pushvalue(L, 1);
+    lua_pushlstring(L, arg, len);
+    int failed = lua_pcall(L, 1, 2, 0) != LUA_OK;
+    if (!failed && lua_isfunction(L, -1)) {
+        lua_replace(L, 1);
+    } else if (!failed) {
+        lua_pop(L, 1);
     }
-    if (status != LUA_OK) {
-        const char *msg = lua_tostring(L, -1);
-        fprintf(stderr, "%s\n", msg ? msg : "lua error");
-        lua_close(L);
-        return 1;
+    if (call.stop) return call.stop;
+    *out = lua_tolstring(L, -1, out_len);
+    if (!*out) {
+        *out = "the extension did not answer with text";
+        *out_len = strlen(*out);
+        return LC_ERROR;
     }
-    lua_close(L);
-    return 0;
+    return failed ? LC_ERROR : LC_OK;
 }

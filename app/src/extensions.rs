@@ -1,11 +1,10 @@
-// Each extension runs in its own standalone Lua 5.4 subprocess, driven over one-way JSON lines on
-// stdin/stdout so Lua never calls back into Rust. Only the latest foreground search counts.
+// Each extension runs on its own thread with its own Lua 5.4 state, linked in from lua.c and driven
+// by one-way JSON strings, so Lua never calls back into Rust. Only the latest foreground search
+// counts.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
+use std::ffi::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -19,7 +18,22 @@ use crate::{Event, Search, config, snapshot};
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
 const API_LUA: &str = include_str!("api.lua");
-const BOOTSTRAP: &str = r#"local n=tonumber(io.read("l"));assert(load(io.read(n),"=api.lua"))()"#;
+
+// lua.c says what the first two do; the third is Lua's own.
+unsafe extern "C" {
+    fn lc_new(api: *const c_char, len: usize) -> *mut c_void;
+    fn lc_call(
+        lua: *mut c_void,
+        arg: *const c_char,
+        len: usize,
+        current: *const u64,
+        seq: u64,
+        limit_ms: u32,
+        out: *mut *const c_char,
+        out_len: *mut usize,
+    ) -> c_int;
+    fn lua_close(lua: *mut c_void);
+}
 
 #[derive(Clone)]
 struct Extension {
@@ -29,7 +43,7 @@ struct Extension {
 }
 
 impl Extension {
-    fn send(&self, f: impl FnOnce(&mut Vm) + Send + 'static) {
+    fn send(&self, f: impl FnOnce(&Vm) + Send + 'static) {
         _ = self.jobs.send(Box::new(f));
     }
 }
@@ -68,113 +82,57 @@ enum Failure {
 }
 use Failure::{Cancelled, Failed};
 
-struct Worker {
-    child: Child,
-    stdin: ChildStdin,
-    lines: mpsc::Receiver<io::Result<String>>,
-}
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
-        _ = self.child.wait();
-    }
-}
-
-impl Worker {
-    fn spawn(name: &str, entry: &Path) -> Result<(Self, Declared), String> {
-        let mut child = Command::new(lua_bin())
-            .args(["-e", BOOTSTRAP])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .map_err(|e| format!("could not start lua: {e}"))?;
-        let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-        let (tx, lines) = mpsc::channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let mut worker = Self { child, stdin, lines };
-        let (dir, schema) = (config::data_dir(), config::schema());
-        let init = json!({ "name": name, "entry": entry, "dir": dir, "config": *config::raw(), "schema": schema });
-        write!(worker.stdin, "{}\n{API_LUA}{init}\n", API_LUA.len())
-            .and_then(|()| worker.stdin.flush())
-            .map_err(|e| format!("could not initialize lua: {e}"))?;
-        let val = worker.recv(None, TIMEOUT).and_then(unpack).map_err(|e| match e {
-            Failed(msg) => msg,
-            Cancelled => "cancelled".into(),
-        })?;
-        let declared = serde_json::from_value(val).map_err(|e| format!("invalid extension declaration: {e}"))?;
-        Ok((worker, declared))
-    }
-
-    /// Reads one JSON reply line. Any `Err` means the worker must be restarted.
-    fn recv(&self, cancel: Option<(&AtomicU64, u64)>, limit: Duration) -> Result<Reply, Failure> {
-        let deadline = Instant::now() + limit;
-        let line = loop {
-            if cancel.is_some_and(|(cur, seq)| cur.load(Ordering::SeqCst) != seq) {
-                return Err(Cancelled);
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(Failed(format!("timed out after {}s", limit.as_secs())));
-            }
-            match self.lines.recv_timeout(Duration::from_millis(10).min(left)) {
-                Ok(Ok(line)) => break line,
-                Ok(Err(e)) => return Err(Failed(e.to_string())),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Failed("extension exited".into())),
-            }
-        };
-        serde_json::from_str(&line).map_err(|e| Failed(e.to_string()))
-    }
-}
-
-fn unpack(reply: Reply) -> Result<Value, Failure> {
-    apply_effects(reply.effects);
-    if reply.ok { Ok(reply.value) } else { Err(Failed(reply.error.unwrap_or_else(|| "extension error".into()))) }
-}
-
 struct Vm {
     name: String,
-    entry: PathBuf,
     current: Arc<AtomicU64>,
-    worker: Option<Worker>,
+    lua: *mut c_void,
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        unsafe { lua_close(self.lua) };
+    }
 }
 
 impl Vm {
-    fn invoke(&mut self, seq: Option<u64>, limit: Duration, req: Value) -> Result<Value, Failure> {
-        let cancel = seq.map(|s| (&*self.current, s));
-        if cancel.is_some_and(|(cur, s)| cur.load(Ordering::SeqCst) != s) {
-            return Err(Cancelled);
-        }
-        if self.worker.is_none() {
-            self.worker = Some(Worker::spawn(&self.name, &self.entry).map_err(Failed)?.0);
-        }
-        let worker = self.worker.as_mut().unwrap();
-        if let Err(e) = writeln!(worker.stdin, "{req}").and_then(|()| worker.stdin.flush()) {
-            self.worker = None;
-            return Err(Failed(e.to_string()));
-        }
-        let reply = match worker.recv(cancel, limit) {
-            Ok(reply) => reply,
-            Err(e) => {
-                self.worker = None;
-                return Err(e);
-            }
+    /// Calls into Lua, stopping it once `limit` has passed or the search `seq` is no longer the
+    /// current one.
+    fn invoke(&self, seq: Option<u64>, limit: Duration, req: Value) -> Result<Value, Failure> {
+        let (req, mut out, mut len) = (req.to_string(), std::ptr::null(), 0);
+        let status = unsafe {
+            lc_call(
+                self.lua,
+                req.as_ptr().cast(),
+                req.len(),
+                self.current.as_ptr(),
+                // Searches count from 1, so 0 is no search.
+                seq.unwrap_or(0),
+                limit.as_millis() as u32,
+                &mut out,
+                &mut len,
+            )
         };
-        unpack(reply)
+        let text = || unsafe { std::slice::from_raw_parts(out.cast::<u8>(), len) };
+        // lua.c's LC_OK, LC_ERROR, LC_CANCELLED and LC_TIMED_OUT.
+        match status {
+            0 => {
+                let reply: Reply = serde_json::from_slice(text()).map_err(|e| Failed(e.to_string()))?;
+                apply_effects(reply.effects);
+                if reply.ok {
+                    Ok(reply.value)
+                } else {
+                    Err(Failed(reply.error.unwrap_or_else(|| "extension error".into())))
+                }
+            }
+            1 => Err(Failed(String::from_utf8_lossy(text()).into())),
+            2 => Err(Cancelled),
+            _ => Err(Failed(format!("timed out after {}s", limit.as_secs()))),
+        }
     }
 
     /// `seq` is the live search the call is part of: the call gives up when a newer search starts,
     /// and its failure shows in the status bar. A background call has none and fails silently.
-    fn call<T: serde::de::DeserializeOwned>(&mut self, seq: Option<u64>, req: Value) -> Option<T> {
+    fn call<T: serde::de::DeserializeOwned>(&self, seq: Option<u64>, req: Value) -> Option<T> {
         let out =
             self.invoke(seq, TIMEOUT, req).and_then(|v| serde_json::from_value(v).map_err(|e| Failed(e.to_string())));
         match out {
@@ -187,7 +145,7 @@ impl Vm {
         }
     }
 
-    fn run(&mut self, req: Value) {
+    fn run(&self, req: Value) {
         match self.invoke(None, RUN_TIMEOUT, req) {
             Ok(Value::Bool(false)) => return,
             Ok(_) => {}
@@ -205,7 +163,7 @@ impl Vm {
     }
 }
 
-type Job = Box<dyn FnOnce(&mut Vm) + Send>;
+type Job = Box<dyn FnOnce(&Vm) + Send>;
 
 pub struct Engine {
     dir: PathBuf,
@@ -428,19 +386,23 @@ fn run_vm(
     loaded: mpsc::Sender<Result<Declared, String>>,
     queue: mpsc::Receiver<Job>,
 ) {
-    let worker = match Worker::spawn(&name, &entry) {
-        Ok((worker, declared)) => {
-            _ = loaded.send(Ok(declared));
-            worker
-        }
-        Err(msg) => {
-            _ = loaded.send(Err(msg));
-            return;
-        }
-    };
-    let mut vm = Vm { name, entry, current, worker: Some(worker) };
+    let vm = Vm { name, current, lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) } };
+    let (dir, schema) = (config::data_dir(), config::schema());
+    let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "config": *config::raw(), "schema": schema });
+    let declared = vm
+        .invoke(None, TIMEOUT, init)
+        .and_then(|v| serde_json::from_value(v).map_err(|e| Failed(format!("invalid extension declaration: {e}"))));
+    let declared = declared.map_err(|failure| match failure {
+        Failed(msg) => msg,
+        Cancelled => "cancelled".into(),
+    });
+    let failed = declared.is_err();
+    _ = loaded.send(declared);
+    if failed {
+        return;
+    }
     for job in queue {
-        job(&mut vm);
+        job(&vm);
     }
 }
 
@@ -461,13 +423,6 @@ fn apply_effects(effects: Vec<Effect>) {
 
 fn rank(a: &snapshot::Row, b: &snapshot::Row) -> std::cmp::Ordering {
     b.score.total_cmp(&a.score).then_with(|| a.source.cmp(&b.source))
-}
-
-fn lua_bin() -> PathBuf {
-    std::env::var_os("LUACAST_LUA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_exe().ok()?.parent().map(|p| p.join("lua")).filter(|p| p.is_file()))
-        .unwrap_or_else(|| PathBuf::from(env!("LUACAST_LUA_BIN")))
 }
 
 fn list_dir(dir: &Path) -> Vec<String> {
