@@ -50,32 +50,43 @@ pub fn emit(event: Event) {
 
 static SEND: OnceLock<Box<dyn Fn(Event) + Send + Sync>> = OnceLock::new();
 
-#[derive(Default)]
-struct Runtime {
-    images: Option<ImageCache>,
-    icons: HashMap<String, Image>,
-    search_error: bool,
-    active: bool,
-    hidden_at: Option<Instant>,
-    applied: Option<Arc<config::Settings>>,
-    shortcuts: Vec<ShortcutId>,
-    empty_rows: bool,
-    placed: Option<Placement>,
-}
-
 struct Launcher {
     me: AppHandle<Launcher>,
     engine: Arc<Engine>,
     input: TextEdit,
+    images: Option<ImageCache>,
+    icons: HashMap<String, Image>,
+    status: String,
+    status_events: u64,
+    search_error: bool,
+    runs_finished: u64,
+    /// The query the engine was last asked for, which trails what the input shows.
+    searched: String,
+    searching: bool,
+    rows: Vec<Row>,
+    empty_rows: bool,
+    selected: usize,
+    menu: Option<usize>,
+    visible: bool,
+    active: bool,
+    hidden_at: Option<Instant>,
+    expanded: bool,
+    placed: Option<Placement>,
+    scale: f32,
+    welcome: bool,
+    /// The theme `view` last drew. Only `view` can read the system's appearance, so it records
+    /// the result here for `snapshot`.
     dark: Cell<bool>,
-    s: Snapshot,
-    rt: Runtime,
+    applied: Option<Arc<config::Settings>>,
+    shortcuts: Vec<ShortcutId>,
+    hotkey: Option<String>,
+    hotkeys: Vec<String>,
 }
 
 fn main() {
     rune::run_windows_with_args(RunOptions { accessory: true }, std::env::args().skip(1), |_| {
         let spec = AppSpec::<Launcher> {
-            setup: Some(|l, waker: Waker| l.rt.images = Some(ImageCache::new(waker))),
+            setup: Some(|l, waker: Waker| l.images = Some(ImageCache::new(waker))),
             poll: Some(|l, _, _| l.search_typed()),
             ..AppSpec::new("luacast", (640., 420.), || unreachable!(), view)
         };
@@ -87,14 +98,34 @@ fn main() {
         let engine = Engine::start();
         let clip = engine.clone();
         mac::watch_clipboard(move |read| clip.copied(read));
-        let s = Snapshot { status: "Loading extensions…".into(), expanded: true, scale: 1., ..Snapshot::default() };
         let state = Launcher {
             me: me.clone(),
             engine,
             input: TextEdit::new(""),
+            images: None,
+            icons: HashMap::new(),
+            status: "Loading extensions…".into(),
+            status_events: 0,
+            search_error: false,
+            runs_finished: 0,
+            searched: String::new(),
+            searching: false,
+            rows: Vec::new(),
+            empty_rows: false,
+            selected: 0,
+            menu: None,
+            visible: false,
+            active: false,
+            hidden_at: None,
+            expanded: true,
+            placed: None,
+            scale: 1.,
+            welcome: false,
             dark: Cell::new(true),
-            s,
-            rt: Runtime::default(),
+            applied: None,
+            shortcuts: Vec::new(),
+            hotkey: None,
+            hotkeys: Vec::new(),
         };
         if controlled {
             let control = me.clone();
@@ -107,11 +138,11 @@ fn main() {
         me.update(move |l, _| {
             l.apply_config();
             if first_run {
-                l.s.welcome = true;
+                l.welcome = true;
                 l.show();
             }
         });
-        let app = app.init(move || state).on_focus(|l, f, _| l.rt.active = f).on_open_url(|l, u, _| l.open_url(u));
+        let app = app.init(move || state).on_focus(|l, f, _| l.active = f).on_open_url(|l, u, _| l.open_url(u));
         let panel = WindowOptions::launcher_panel().macos(|n: MacWindowOptions| n.corner_radius(12.).level(101));
         vec![WindowSpec::from_app("launcher", app).configured_options(panel).into()] as Vec<rune::AnyWindowSpec>
     });
@@ -119,8 +150,8 @@ fn main() {
 
 impl Launcher {
     fn set_status(&mut self, message: String, search_error: bool) {
-        (self.s.status, self.rt.search_error) = (message, search_error);
-        self.s.status_events += 1;
+        (self.status, self.search_error) = (message, search_error);
+        self.status_events += 1;
     }
 
     fn bind(&mut self, acc: &str, f: impl Fn(&mut Launcher, &mut Tx) + Send + Sync + 'static) -> bool {
@@ -130,34 +161,34 @@ impl Launcher {
             .and_then(|s| self.me.register_shortcut(s, f).map_err(|e| format!("{e:?}")));
         let ok = reg.is_ok();
         match reg {
-            Ok(id) => self.rt.shortcuts.push(id),
+            Ok(id) => self.shortcuts.push(id),
             Err(e) => self.set_status(format!("Error in config: hotkey {acc:?}: {e}"), false),
         }
         ok
     }
 
     fn apply_config(&mut self) {
-        let (cfg, prev) = (config::get(), self.rt.applied.as_deref());
+        let (cfg, prev) = (config::get(), self.applied.as_deref());
         if prev.is_none_or(|p| p.launch_at_login != cfg.launch_at_login) {
             mac::launch_at_login(cfg.launch_at_login);
         }
         if prev.is_none_or(|p| p.hotkey != cfg.hotkey || p.hotkeys != cfg.hotkeys) {
-            self.rt.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
+            self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
             let bound = self.bind(&cfg.hotkey, |l, _| l.toggle());
-            (self.s.hotkey, self.s.hotkeys) = (bound.then(|| cfg.hotkey.clone()), Vec::new());
+            (self.hotkey, self.hotkeys) = (bound.then(|| cfg.hotkey.clone()), Vec::new());
             for (acc, val) in &cfg.hotkeys {
                 let val = val.clone();
                 if self.bind(acc, move |l, _| l.press(&val)) {
-                    self.s.hotkeys.push(acc.clone());
+                    self.hotkeys.push(acc.clone());
                 }
             }
-            self.s.hotkeys.sort();
+            self.hotkeys.sort();
         }
-        self.rt.applied = Some(cfg);
+        self.applied = Some(cfg);
     }
 
     fn show_search(&mut self, text: &str) {
-        if !self.s.visible {
+        if !self.visible {
             self.show();
         }
         self.input.replace_text(text);
@@ -166,7 +197,7 @@ impl Launcher {
 
     fn press(&mut self, hotkey: &Value) {
         if let Some(text) = hotkey.as_str() {
-            if self.s.visible && self.typed() == text { self.hide() } else { self.show_search(text) }
+            if self.visible && self.typed() == text { self.hide() } else { self.show_search(text) }
         } else if let Some(run) = hotkey.get("run").and_then(Value::as_str) {
             self.engine.run_top(run.into());
         }
@@ -189,34 +220,33 @@ impl Launcher {
             Event::Search(seq, state) if self.engine.is_current(seq) => {
                 let (rows, searching) = match state {
                     Search::Started => {
-                        (self.s.rows, self.s.selected) = (Vec::new(), 0);
-                        self.s.layout.clear();
+                        (self.rows, self.selected) = (Vec::new(), 0);
                         return tx.scroll_to("results", 0., 0.);
                     }
                     Search::Partial(rows) => (rows, true),
                     Search::Finished(rows) => (rows, false),
                 };
-                let pinned = (self.s.selected > 0 || self.s.menu.is_some())
-                    .then(|| self.s.rows.get(self.s.selected).map(|r| (r.source.clone(), r.id)))
+                let pinned = (self.selected > 0 || self.menu.is_some())
+                    .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
-                if let Some(images) = &self.rt.images {
+                if let Some(images) = &self.images {
                     let load =
                         |p: &str| if p.ends_with(".app") { images.app_icon(p, ICON) } else { images.file(p, ICON, 2.) };
                     for icon in rows.iter().filter_map(|r| r.icon.as_deref()) {
-                        self.rt.icons.entry(icon.into()).or_insert_with(|| load(icon));
+                        self.icons.entry(icon.into()).or_insert_with(|| load(icon));
                     }
                 }
                 let auto = !config::get().compact;
                 if !rows.is_empty() && auto {
                     self.set_expanded(true);
                 }
-                (self.s.rows, self.s.searching) = (rows, searching);
+                (self.rows, self.searching) = (rows, searching);
                 if let Some((src, id)) = pinned {
-                    self.s.selected = self.s.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
+                    self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
                 }
-                if !searching && self.s.query.is_empty() {
-                    self.rt.empty_rows = !self.s.rows.is_empty();
-                    if !self.rt.empty_rows && auto {
+                if !searching && self.searched.is_empty() {
+                    self.empty_rows = !self.rows.is_empty();
+                    if !self.empty_rows && auto {
                         self.set_expanded(false);
                     }
                 }
@@ -224,7 +254,7 @@ impl Launcher {
             Event::Status(seq, msg) if seq.is_none_or(|s| self.engine.is_current(s)) => {
                 self.set_status(msg, seq.is_some());
             }
-            Event::RunFinished => self.s.runs_finished += 1,
+            Event::RunFinished => self.runs_finished += 1,
             Event::Config => self.apply_config(),
             Event::Hide => self.hide(),
             Event::Link(url) => self.open_url(&url),
@@ -242,7 +272,7 @@ impl Launcher {
 
     fn search_typed(&mut self) -> bool {
         let typed = self.typed();
-        if typed == self.s.query {
+        if typed == self.searched {
             return false;
         }
         self.search(typed);
@@ -253,42 +283,42 @@ impl Launcher {
         if !query.is_empty() {
             self.set_expanded(true);
         }
-        (self.s.menu, self.s.query, self.s.searching) = (None, query, true);
-        if std::mem::take(&mut self.rt.search_error) {
-            self.s.status = "Ready".into();
+        (self.menu, self.searched, self.searching) = (None, query, true);
+        if std::mem::take(&mut self.search_error) {
+            self.status = "Ready".into();
         }
-        self.engine.search(self.s.query.clone());
+        self.engine.search(self.searched.clone());
     }
 
     fn toggle(&mut self) {
-        if self.s.visible { self.hide() } else { self.show() }
+        if self.visible { self.hide() } else { self.show() }
     }
 
     fn place(&self) {
-        if let Some((d, r)) = self.rt.placed.as_ref().map(|p| p.target(self.s.expanded)) {
+        if let Some((d, r)) = self.placed.as_ref().map(|p| p.target(self.expanded)) {
             self.me.place(d, r);
         }
     }
 
     fn show(&mut self) {
         let cfg = config::get();
-        if self.rt.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
-            (self.s.rows, self.s.selected) = (Vec::new(), 0);
+        if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
+            (self.rows, self.selected) = (Vec::new(), 0);
             self.input.replace_text("");
             self.search(String::new());
         }
-        (self.input.focused, self.s.scale, self.s.visible) = (true, cfg.scale, true);
-        self.rt.placed = Placement::choose(&cfg);
-        self.s.expanded = !self.input.text.is_empty() || (!cfg.compact && self.rt.empty_rows);
+        (self.input.focused, self.scale, self.visible) = (true, cfg.scale, true);
+        self.placed = Placement::choose(&cfg);
+        self.expanded = !self.input.text.is_empty() || (!cfg.compact && self.empty_rows);
         self.place();
         self.me.show();
         self.me.focus();
     }
 
     fn set_expanded(&mut self, expanded: bool) {
-        if self.s.expanded != expanded {
-            self.s.expanded = expanded;
-            if let Some(p) = &mut self.rt.placed {
+        if self.expanded != expanded {
+            self.expanded = expanded;
+            if let Some(p) = &mut self.placed {
                 p.resized();
             }
             self.place();
@@ -296,22 +326,22 @@ impl Launcher {
     }
 
     fn hide(&mut self) {
-        if let Some(p) = &self.rt.placed {
+        if let Some(p) = &self.placed {
             p.hidden();
         }
-        (self.s.menu, self.rt.hidden_at, self.s.visible, self.s.welcome) = (None, Some(Instant::now()), false, false);
+        (self.menu, self.hidden_at, self.visible, self.welcome) = (None, Some(Instant::now()), false, false);
         self.me.hide();
     }
 
     fn on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let ctrl = |c| ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt && matches!(&ev.key, Key::Text(t) if t == c);
         let (down, up) = (ev.key == Key::Down || ctrl("n"), ev.key == Key::Up || ctrl("p"));
-        if let Some(i) = self.s.menu {
+        if let Some(i) = self.menu {
             match () {
-                _ if down => self.s.menu = Some((i + 1).min(self.actions().map_or(0, |a| a.len() - 1))),
-                _ if up => self.s.menu = Some(i.saturating_sub(1)),
+                _ if down => self.menu = Some((i + 1).min(self.actions().map_or(0, |a| a.len() - 1))),
+                _ if up => self.menu = Some(i.saturating_sub(1)),
                 _ if ev.key == Key::Enter => self.perform(i + 1),
-                _ if ev.key == Key::Escape => self.s.menu = None,
+                _ if ev.key == Key::Escape => self.menu = None,
                 _ => return false,
             }
             return true;
@@ -319,15 +349,15 @@ impl Launcher {
         match () {
             _ if down => {
                 self.set_expanded(true);
-                if self.s.selected + 1 < self.s.rows.len() {
-                    self.select(self.s.selected + 1, tx);
+                if self.selected + 1 < self.rows.len() {
+                    self.select(self.selected + 1, tx);
                 }
             }
-            _ if up => self.select(self.s.selected.saturating_sub(1), tx),
+            _ if up => self.select(self.selected.saturating_sub(1), tx),
             _ if ev.key == Key::Escape && self.input.text.is_empty() => self.hide(),
             _ if ev.key == Key::Escape => self.input.replace_text(""),
             _ if ev.key == Key::Enter && ev.mods.cmd => self.perform(1),
-            _ if ev.is_command('k') => self.s.menu = (self.s.expanded && self.actions().is_some()).then_some(0),
+            _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
                 self.hide();
                 self.engine.open_settings();
@@ -336,8 +366,8 @@ impl Launcher {
                 && let Key::Command(c) = ev.key
                 && let Some(d) = c.to_digit(10).filter(|&d| d > 0) =>
             {
-                if (d as usize) <= self.s.rows.len() {
-                    self.s.selected = d as usize - 1;
+                if (d as usize) <= self.rows.len() {
+                    self.selected = d as usize - 1;
                     self.perform(0);
                 }
             }
@@ -347,16 +377,16 @@ impl Launcher {
     }
 
     fn actions(&self) -> Option<&[String]> {
-        self.s.rows.get(self.s.selected).map(|r| r.actions.as_slice()).filter(|a| !a.is_empty())
+        self.rows.get(self.selected).map(|r| r.actions.as_slice()).filter(|a| !a.is_empty())
     }
 
     fn select(&mut self, index: usize, tx: &mut Tx) {
-        (self.s.selected, self.s.menu) = (index, None);
+        (self.selected, self.menu) = (index, None);
         tx.scroll_into_view(format!("row-{index}"));
     }
 
     fn perform(&mut self, extra: usize) {
-        let Some(row) = self.s.rows.get(self.s.selected).filter(|r| self.s.expanded && extra <= r.actions.len()) else {
+        let Some(row) = self.rows.get(self.selected).filter(|r| self.expanded && extra <= r.actions.len()) else {
             return;
         };
         self.engine.run(&row.source, row.id, extra);
@@ -364,7 +394,7 @@ impl Launcher {
     }
 
     fn icon<'a>(&'a self, row: &'a Row) -> Option<(&'a str, &'a Image)> {
-        row.icon.as_deref().and_then(|p| self.rt.icons.get(p).map(|img| (p, img)))
+        row.icon.as_deref().and_then(|p| self.icons.get(p).map(|img| (p, img)))
     }
 
     fn control(&mut self, command: &str, tx: &mut Tx) {
@@ -409,16 +439,27 @@ impl Launcher {
         let row_icon =
             |r: &Row| self.icon(r).filter(|(p, i)| !p.ends_with(".app") || i.size().is_some()).map(|(p, _)| p.into());
         Snapshot {
+            status: self.status.clone(),
+            status_events: self.status_events,
+            runs_finished: self.runs_finished,
             query: self.typed(),
             composing: self.input.is_composing(),
-            active: self.s.visible.then_some(self.rt.active),
-            rows: self.s.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect(),
+            searching: self.searching,
+            visible: self.visible,
+            active: self.visible.then_some(self.active),
+            rows: self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect(),
+            selected: self.selected,
+            menu: self.menu,
             actions_hint: self.actions().is_some(),
-            position: self.rt.placed.as_ref().map(|p| p.at),
+            scale: self.scale,
+            expanded: self.expanded,
+            position: self.placed.as_ref().map(|p| p.at),
+            welcome: self.welcome,
             theme: if self.dark.get() { "dark" } else { "light" }.into(),
+            hotkey: self.hotkey.clone(),
             extensions: self.engine.loaded(),
+            hotkeys: self.hotkeys.clone(),
             config: (*config::raw()).clone(),
-            ..self.s.clone()
         }
     }
 }
@@ -450,7 +491,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         Theme::Dark => true,
     };
     launcher.dark.set(dark);
-    cx.zoom(launcher.s.scale);
+    cx.zoom(launcher.scale);
     let [bg, deep, border, line, fg, muted, placeholder, selected, bar_fill, on_bar] = (if dark {
         [0x0f172a, 0x020617, 0x1e293b, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0x1e293b, 0xffffff, 0x111a36]
     } else {
@@ -463,7 +504,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let item_row = move |h, r, on| {
         row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { selected } else { Color::TRANSPARENT })
     };
-    let hint = if launcher.s.welcome {
+    let hint = if launcher.welcome {
         format!("Press {} to open luacast", cfg.hotkey)
     } else {
         "Search applications and extensions…".into()
@@ -482,23 +523,19 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .on_input_change(|l: &mut Launcher, _| _ = l.search_typed())
         .on_submit(|l: &mut Launcher, _| l.perform(0));
     let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-        launcher.s.rows.len(),
+        launcher.rows.len(),
         44.,
         |_: &Launcher, i| format!("row-{i}").into(),
         move |l, i| {
-            let (item, key) = (&l.s.rows[i], format!("row-{i}"));
+            let item = &l.rows[i];
             let mut icon = el().size(ICON, ICON);
             if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {
                 icon = icon.pixels_fit(img.pixels(), SurfaceFit::Fit);
             }
             let titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
-            item_row(44., 22., i == l.s.selected)
+            item_row(44., 22., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
-                .on_layout_tx(move |l: &mut Launcher, f, tx| {
-                    l.s.layout.insert(key.clone(), f);
-                    tx.live_only();
-                })
                 .child(icon)
                 .child(titles.child(label(&item.subtitle, small, muted)))
                 .child(text(item.source.clone()).font(small).color(muted))
@@ -507,7 +544,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let results = col().key("results").w_full().grow(1.).px(8.).scroll(ScrollSpec::default()).child(rows);
     let mut body = col().w_full().grow(1.).min_h(0.).py(8.).child(results);
     let actions = launcher.actions();
-    if let (Some(chosen), Some(actions)) = (launcher.s.menu, actions) {
+    if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
         let menu = box_(20.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
         let menu = actions
             .iter()
@@ -516,7 +553,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         body = body.child(menu);
     }
     let mut status = row().w_full().px(16.).py(6.).gap(12.).border_sides([1., 0., 0., 0.], line);
-    status = status.child(label(&launcher.s.status, small, muted).grow(1.).align_y(Align::Center));
+    status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
     if actions.is_some() {
         status = status.child(text("⌘K Actions").font(small).color(muted));
     }
@@ -533,5 +570,5 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         bar = bar.window_drag();
     }
     let window = box_(12.).w_full().h_full().gradient(bg, deep);
-    if launcher.s.expanded { window.child(bar).child(body).child(status) } else { window.child(bar) }
+    if launcher.expanded { window.child(bar).child(body).child(status) } else { window.child(bar) }
 }

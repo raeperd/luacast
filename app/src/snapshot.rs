@@ -2,9 +2,8 @@
 // Key names and order are grepped by `scripts/verify-hotkey-focus.sh`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
-#[derive(Clone, Default, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub status: String,
@@ -21,7 +20,6 @@ pub struct Snapshot {
     pub actions_hint: bool,
     pub scale: f32,
     pub expanded: bool,
-    pub layout: HashMap<String, [f32; 4]>,
     pub position: Option<[f32; 2]>,
     pub welcome: bool,
     pub theme: String,
