@@ -207,7 +207,8 @@ local function running(now)
         found[path] = pid
       end
     end
-    pids, asked = found, os.time()
+    pids = found
+    asked = os.time()
   end
   return pids
 end

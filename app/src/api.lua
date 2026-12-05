@@ -495,7 +495,7 @@ local api = {
   dir = init.dir,
   exec = exec,
   sleep = function(ms)
-    return ms <= 0 or sys.sleep(ms)
+    return not (ms > 0) or sys.sleep(ms)
   end,
   http = {
     get = function(url)
@@ -837,10 +837,12 @@ local function search(query, keyword)
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
   local bucket, rows = {}, {}
   buckets[#buckets + 1] = bucket
-  if #buckets > 8 then
-    for _, id in ipairs(table.remove(buckets, 1)) do
+  -- The oldest goes only once its callbacks are gone, so a search stopped here forgets none.
+  while #buckets > 8 do
+    for _, id in ipairs(buckets[1]) do
       callbacks[id] = nil
     end
+    table.remove(buckets, 1)
   end
   for at, item in ipairs(type(found) == "table" and found or {}) do
     local title, actions, fns = item.title .. "", {}, {}

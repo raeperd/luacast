@@ -50,20 +50,21 @@ static int stop_reason(void) {
     return call.stop;
 }
 
-static int stop_error(lua_State *L) {
-    return luaL_error(L, call.stop == LC_CANCELLED ? "cancelled" : "timed out");
-}
-
 // Lua code cannot be interrupted from outside its thread, so it asks every HOOK_EVERY instructions.
 #define HOOK_EVERY 1000
 
+static void hook(lua_State *L, lua_Debug *ar);
+
+static int stop_error(lua_State *L) {
+    // From here on every instruction asks, so code that catches the error in a pcall is stopped
+    // at its next instruction.
+    lua_sethook(L, hook, LUA_MASKCOUNT, 1);
+    return luaL_error(L, call.stop == LC_CANCELLED ? "cancelled" : "timed out");
+}
+
 static void hook(lua_State *L, lua_Debug *ar) {
     (void)ar;
-    if (!stop_reason()) return;
-    // From here on every instruction asks, so a loop that catches the error in a pcall is stopped
-    // at its first instruction outside one.
-    lua_sethook(L, hook, LUA_MASKCOUNT, 1);
-    stop_error(L);
+    if (stop_reason()) stop_error(L);
 }
 
 static int sys_stopped(lua_State *L) {
@@ -74,9 +75,11 @@ static int sys_stopped(lua_State *L) {
 // How long a sleep or a running program goes without asking whether its call has to end.
 #define POLL_MS 10
 
-// False when the search it slept in went stale; an error when the call ran out of time.
+// False when the search it slept in went stale, which leaves the code told so HOOK_EVERY
+// instructions to wrap up; an error when the call ran out of time.
 static int sys_sleep(lua_State *L) {
     lua_Number ms = luaL_checknumber(L, 1);
+    int told = call.stop;
     // No call lasts a day, and a larger or a NaN count of nanoseconds does not fit the clock.
     uint64_t until = now() + (uint64_t)((ms < 86400e3 ? ms : 86400e3) * 1e6);
     for (uint64_t at; (at = now()) < until;) {
@@ -86,6 +89,7 @@ static int sys_sleep(lua_State *L) {
         struct timespec slice = { 0, (long)(left < POLL_MS * 1000000 ? left : POLL_MS * 1000000) };
         nanosleep(&slice, NULL);
     }
+    if (call.stop && !told) lua_sethook(L, hook, LUA_MASKCOUNT, HOOK_EVERY);
     lua_pushboolean(L, !call.stop);
     return 1;
 }
@@ -377,7 +381,7 @@ static int sys_exec(lua_State *L) {
         }
     }
     struct pollfd left = { outputs[1].fd, POLLIN, 0 };
-    while (outputs[1].fd >= 0 && poll(&left, 1, 0) > 0) read_ready(&outputs[1]);
+    while (outputs[1].fd >= 0 && !stop_reason() && poll(&left, 1, 0) > 0) read_ready(&outputs[1]);
     for (int i = 0; i < 2; i++) {
         if (outputs[i].fd >= 0) close(outputs[i].fd);
     }
