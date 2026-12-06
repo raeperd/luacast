@@ -54,7 +54,7 @@ local commands = {
     local decoded, release = pcall(luacast.json.decode, ok and status == 200 and body or "")
     luacast.open(decoded and release.html_url or repo .. "/releases")
   end },
-  -- ⌘, runs this row. The settings with no row of their own below are edited in the file.
+  -- The settings with no row of their own below are edited in the file.
   { title = "luacast Settings", run = open_config },
   { title = "About luacast", run = function() luacast.open(repo) end },
   { title = "Quit luacast", run = function() luacast.open("luacast://quit") end },
@@ -87,6 +87,8 @@ for _, setting in ipairs({
 end
 
 return {
+  -- ⌘, in the launcher.
+  settings = open_config,
   search = function(q)
     -- Counts characters, not the bytes of a multi-byte one.
     if select(2, q:gsub("[^\128-\191]", "")) < 2 then
