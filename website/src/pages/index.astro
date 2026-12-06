@@ -4,14 +4,18 @@ import icon from "../assets/icon.svg?url";
 import Build from "../components/Build.astro";
 import Builtins from "../components/Builtins.astro";
 import Crescent from "../components/Crescent.astro";
+import Download from "../components/Download.astro";
 import Extensions from "../components/Extensions.astro";
 import Keys from "../components/Keys.astro";
 import Launcher from "../components/Launcher.astro";
 import Pairs from "../components/Pairs.astro";
 import Section from "../components/Section.astro";
+import cargo from "../../../app/Cargo.toml?raw";
 import "../styles/global.css";
 
 const repo = "https://github.com/raeperd/luacast";
+// What the download is: release.yml refuses a tag that is not this version.
+const version = cargo.match(/^version = "(.*)"$/m)![1];
 const description =
   "A minimal launcher for macOS. A Rust core of about 1,450 lines, and most features are Lua files you can read and change.";
 // What the header and a phone's section row link to: an id, which names its view timeline too, and a label.
@@ -51,10 +55,17 @@ const config = `{
   "favorites": ["Calendar", "Safari"],
   "disabled": ["emoji"]
 }`;
-// Every key in SCHEMA in app/src/config.rs: its default, followed by its other values where there
-// are only a few, and what it is for where the name does not say.
+// Every key in SCHEMA in app/src/config.rs, then the ones read outside it, by config.rs and by the
+// clipboard, emoji, files and calculator extensions: its default, followed by its other values where
+// there are only a few, and what it is for where the name does not say, as HTML. A shortcut's
+// names are the ones Rune's parser takes (shortcuts/parse.rs), and Rune registers no shortcut
+// without ctrl, alt or cmd but a function key.
 const keys = [
-  ["hotkey", `"ctrl+alt+space"`, "The shortcut that opens the launcher."],
+  [
+    "hotkey",
+    `"ctrl+alt+space"`,
+    `The shortcut that opens the launcher: <code>ctrl</code>, <code>alt</code> or <code>cmd</code>, with or without <code>shift</code>, then a letter, a digit, <code>f1</code> to <code>f24</code> or a name such as <code>space</code>, joined by <code>+</code>. Two more: <code>"cmd+shift+k"</code>, <code>"alt+f1"</code>.`,
+  ],
   ["theme", "dark, light, system"],
   ["size", "default, large, larger"],
   ["window_mode", "expanded, compact"],
@@ -67,6 +78,10 @@ const keys = [
   ["disabled", "[]", "Names of extensions to turn off."],
   ["aliases", "{}", "An app's name, and another name to find it by."],
   ["hotkeys", "{}", "A shortcut, and the search it opens."],
+  ["clipboard_history", "true, false", "Records what you copy, for <code>clip</code>."],
+  ["skin_tone", "light, medium-light, medium, medium-dark, dark", "For emoji. It has no default."],
+  ["files_in_launcher", "false, true", "Lists files in every search, not only after <code>file</code>."],
+  ["number_format", "1,234.56, 1.234,56", "How the calculator writes a result."],
 ];
 // What scripts/package.sh needs, each with how to check for it and where to get it. The app it builds
 // asks for macOS 11 in its Info.plist, and the script builds for the Mac it runs on.
@@ -76,9 +91,6 @@ const needs = [
   ["Xcode command line tools", "<code>xcode-select -p</code> prints a path when you have them. If not, run <code>xcode-select --install</code>."],
 ];
 const link = "text-ink underline hover:decoration-ink";
-// The page's primary action, in the hero and again where installing is explained: a picked chip's
-// bar, at the size of a launcher row.
-const download = "inline-flex min-h-12 items-center rounded-full bg-bar px-6 font-medium text-on-bar hover:bg-bar/85 active:bg-bar/70";
 const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]";
 ---
 
@@ -132,10 +144,11 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
           <span class="max-lg:max-w-[44ch] max-lg:text-base">The Rust core is about 1,450 lines, and most features are Lua files you can read and change.</span>
         </p>
         <div class="flex flex-col items-start gap-3 max-lg:order-first">
-          <a href={`${repo}/releases/latest`} class={download}>Download for macOS</a>
+          <Download repo={repo} />
           <p class="text-sm text-soft">
-            For Apple silicon, signed and notarized. An early build, open source under the{" "}
-            <a href={`${repo}/blob/main/LICENSE`} class={link}>MIT license</a>. Or <a href="#install" class={link}>build it from source</a>.
+            v{version} for Apple silicon, signed and notarized. It can be behind what this page shows; a{" "}
+            <a href="#install" class={link}>build from source</a> is not. Open source under the{" "}
+            <a href={`${repo}/blob/main/LICENSE`} class={link}>MIT license</a>.
           </p>
         </div>
         <a href={repo} class="-mx-1 -my-2.5 px-1 py-2.5 font-medium underline hover:decoration-ink">
@@ -201,12 +214,12 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
                     {keys.map(([key, values, purpose]) => (
                       <div class="sm:contents">
                         <dt class="font-mono text-xs/5 text-ink">{key}</dt>
-                        <dd><code>{values}</code> {purpose}</dd>
+                        <dd><code class="whitespace-normal">{values}</code> {purpose && <Fragment set:html={purpose} />}</dd>
                       </div>
                     ))}
                   </dl>
                   <p class="mt-2">
-                    <a href={`${repo}/blob/main/app/src/config.rs`} class={link}>config.rs</a> is where luacast reads them.
+                    <a href={`${repo}/blob/main/app/src/config.rs`} class={link}>config.rs</a> is where luacast reads its own. An extension reads its keys from the same file.
                   </p>
                 </dd>
               </div>
@@ -236,17 +249,18 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
       <section id="install" class="border-t border-rule pt-16 lg:pt-28" style="view-timeline-name: --install">
         <div class="mx-auto grid max-w-6xl items-start gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
           <h2 class="font-display text-h2 text-balance">Download it, or build it.</h2>
-          <!-- release.yml signs and notarizes the image on an Apple silicon runner, and the image
-               holds the app alone, with no link to the Applications folder beside it. -->
+          <!-- release.yml signs and notarizes the image on an Apple silicon runner. scripts/package.sh
+               puts a link to the Applications folder beside the app, and an image built before it
+               did holds the app alone. -->
           <div class="flex max-w-[46ch] flex-col items-start gap-4">
-            <a href={`${repo}/releases/latest`} class={download}>Download for macOS</a>
+            <Download repo={repo} />
             <p class="text-soft">
-              The latest release has <code>luacast.dmg</code>, signed and notarized, for Apple silicon. Open it, drag luacast to your Applications folder, then open luacast.
+              <code>luacast.dmg</code> is v{version}, signed and notarized, for Apple silicon, and can be behind what this page shows. Open it, drag luacast to your Applications folder, then open luacast.
             </p>
           </div>
           <div class="flex flex-col gap-4">
             <h3 class="font-display text-h3">Or build it from source</h3>
-            <p class="max-w-[46ch] text-soft">The build is main, which can be ahead of the latest release. It needs three things.</p>
+            <p class="max-w-[46ch] text-soft">The build is main, which is what this page shows. It needs three things.</p>
             <dl class="max-w-[46ch] border-t border-rule [&_a]:text-ink [&_a]:underline [&_a]:hover:decoration-ink">
               {
                 needs.map(([name, how]) => (
@@ -276,6 +290,13 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
                  that Launch at Login: On adds to ~/Library/LaunchAgents, and Off deletes. -->
             <p class="max-w-[46ch] text-base text-soft">
               To quit it, type <code>quit</code> in the launcher and pick Quit luacast. To remove it, pick Launch at Login: Off if you turned that on, quit, then move the app and <code>~/.luacast</code> to the Trash.
+            </p>
+            <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),
+                 and nothing in the app checks or asks for the access macOS wants for that. The
+                 system extension's rows are osascript, and the app's Info.plist and entitlements
+                 name Apple Events for them. -->
+            <p class="max-w-[46ch] text-base text-soft">
+              A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
             </p>
             <!-- Rune registers the shortcut exclusively, which fails while another app holds it, and
                  its answer to a second `open` never shows a launcher panel. main.rs answers the link. -->

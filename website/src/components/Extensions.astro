@@ -92,6 +92,7 @@ const gets = [
   ["rows", "A title, and optionally a subtitle, an icon, a score, an action and more actions for the ⌘K menu."],
   ["luacast", "HTTP, JSON, exec, files, a per-extension store and the clipboard."],
   ["its own thread", "Each extension runs on a thread of its own, with its own Lua state. A slow or broken one leaves the others alone."],
+  ["errors", "A file that does not load, or an error in a search or a row's action, shows in the launcher's status bar. A call is stopped after 5 seconds, a row's action after 30."],
 ];
 // Tailwind only emits a class it finds written out, so the one that shows example n is spelled here.
 const shown = [
