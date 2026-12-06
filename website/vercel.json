@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "if [ \"$VERCEL_GIT_COMMIT_REF\" = main ]; then b=$VERCEL_GIT_PREVIOUS_SHA; else git fetch -q --depth=100 https://github.com/raeperd/luacast main && b=$(git merge-base FETCH_HEAD HEAD); fi; [ -n \"$b\" ] && git diff --quiet $b HEAD -- . ../app/Cargo.toml || exit 1"
+  "ignoreCommand": "if [ \"$VERCEL_GIT_COMMIT_REF\" = main ]; then b=$VERCEL_GIT_PREVIOUS_SHA; else git fetch -q --depth=100 https://github.com/raeperd/luacast main && b=$(git merge-base FETCH_HEAD HEAD); fi; [ \"$b\" ] && git diff --quiet $b HEAD -- . ../app/Cargo.toml || exit 1"
 }
