@@ -1,7 +1,6 @@
 -- luacast's own commands: its settings, config file and folders, backups, updates, quitting.
 local repo = "https://github.com/raeperd/luacast"
 local dir = luacast.dir
--- Only opening the config file needs the file itself: where the app looks for it, as `config::path()` has it.
 local config_file = dir .. "/config.json"
 
 local function open_config()
@@ -26,12 +25,10 @@ local commands = {
     local out = backup_dir() .. "/luacast-backup-" .. os.date("%Y-%m-%d-%H%M") .. ".zip"
     -- Clipboard history is history, not setup: its file and its folder stay out. -y keeps symbolic
     -- links as links.
-    local args = { "-c", 'cd "$1" && shift && exec /usr/bin/zip -qry "$@"', "sh", dir, out, ".", "-x" }
-    for _, name in ipairs({ "clipboard.json", "clipboard" }) do
-      args[#args + 1] = name
-      args[#args + 1] = name .. "/*"
-    end
-    local _, status, err = luacast.exec("/bin/sh", args)
+    local _, status, err = luacast.exec("/bin/sh", {
+      "-c", 'cd "$1" && shift && exec /usr/bin/zip -qry "$@"', "sh",
+      dir, out, ".", "-x", "clipboard.json", "clipboard", "clipboard/*",
+    })
     assert(status == 0, err)
     luacast.open(out, "reveal")
   end },
@@ -90,8 +87,7 @@ return {
   -- ⌘, in the launcher.
   settings = open_config,
   search = function(q)
-    -- Counts characters, not the bytes of a multi-byte one.
-    if select(2, q:gsub("[^\128-\191]", "")) < 2 then
+    if (utf8.len(q) or 0) < 2 then
       return {}
     end
     local rows = {}

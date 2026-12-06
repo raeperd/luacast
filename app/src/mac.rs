@@ -1,4 +1,4 @@
-// macOS platform glue: pasteboard, Cmd+V paste, Finder timestamps, LaunchAgent, and window placement.
+// macOS platform glue: pasteboard, Cmd+V paste, LaunchAgent, and window placement.
 
 use std::ffi::c_void;
 use std::path::PathBuf;

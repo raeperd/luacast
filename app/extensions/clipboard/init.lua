@@ -121,9 +121,9 @@ return {
     local rows = {}
     -- A colour's swatch is a one-colour SVG in the history's folder, kept while an entry has the colour.
     local swatches, kept = luacast.dir .. "/clipboard/colors/", {}
-    local entries = {}
+    local saved, entries = history(), {}
     for _, pinned in ipairs({ true, false }) do
-      for _, entry in ipairs(history()) do
+      for _, entry in ipairs(saved) do
         if (entry.pinned == true) == pinned then
           entries[#entries + 1] = entry
         end
