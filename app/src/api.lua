@@ -9,7 +9,7 @@ if devnull then
 end
 io.output(io.stderr)
 io.stdout = io.stderr
-local sys = _sys
+local sys = assert(_sys, "api.lua needs _sys from the bundled lua binary (app/lua.c)")
 _sys = nil
 function print(...)
   local parts = {}
@@ -506,42 +506,12 @@ local function config_valid(field, v)
   return true
 end
 
-local function fs_list_raw(path)
-  if sys then
-    return sys.fs_list(path)
-  end
-  local out, status = exec("/bin/ls", { "-A1", "--", path })
-  local names = {}
-  if status == 0 then
-    for line in out:gmatch("[^\n]+") do
-      names[#names + 1] = line
-    end
-  end
-  return names
-end
-
-local function fs_stat_raw(path)
-  if sys then
-    return sys.fs_stat(path)
-  end
-  local real, rcode = exec("/bin/realpath", { path })
-  if rcode ~= 0 then return nil end
-  local out, scode = exec("/usr/bin/stat", { "-L", "-f", "%Fm %Fc", "--", path })
-  if scode ~= 0 then return nil end
-  local m, a = out:match("^(%S+)%s+(%S+)")
-  return real:gsub("\n$", ""), tonumber(m), tonumber(a)
-end
-
 local api = {
   dir = init.dir,
   exec = exec,
   sleep = function(ms)
     if ms > 0 then
-      if sys then
-        sys.sleep(ms)
-      else
-        exec("/bin/sleep", { string.format("%.3f", ms / 1000) })
-      end
+      sys.sleep(ms)
     end
     return true
   end,
@@ -597,7 +567,7 @@ local api = {
   fs = {
     expand = expand,
     stat = function(path)
-      local real, modified, added = fs_stat_raw(expand(path))
+      local real, modified, added = sys.fs_stat(expand(path))
       if real then
         return { real = real, modified = modified, added = added }
       end
@@ -608,7 +578,7 @@ local api = {
         error("fs.list cannot order by " .. string.format("%q", order), 0)
       end
       local path = expand(dir)
-      local names = fs_list_raw(path)
+      local names = sys.fs_list(path)
       for at, file in ipairs(names) do
         names[at] = nfc(file)
       end
@@ -616,7 +586,7 @@ local api = {
       if order == "newest" then
         local times, at = {}, {}
         for i, file in ipairs(names) do
-          local real, modified = fs_stat_raw(path .. "/" .. file)
+          local real, modified = sys.fs_stat(path .. "/" .. file)
           times[file], at[file] = real and modified or -math.huge, i
         end
         table.sort(names, function(a, b)
