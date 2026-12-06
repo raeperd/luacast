@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::BufRead;
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use rune::{
     Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
@@ -18,6 +18,7 @@ use rune::{
 };
 use serde_json::Value;
 
+use config::Theme;
 use extensions::Engine;
 use mac::Placement;
 use snapshot::{Row, Snapshot};
@@ -48,7 +49,7 @@ struct Runtime {
     search_error: bool,
     active: bool,
     hidden_at: Option<Instant>,
-    applied: Option<Arc<config::Raw>>,
+    applied: Option<Arc<config::Settings>>,
     shortcuts: Vec<ShortcutId>,
     empty_rows: bool,
     placed: Option<Placement>,
@@ -127,19 +128,15 @@ impl Launcher {
     }
 
     fn apply_config(&mut self) {
-        let (cfg, prev) = (config::raw(), self.rt.applied.as_deref());
-        let login = config::bool_or(&cfg, "launch_at_login", false);
-        if prev.is_none_or(|p| config::bool_or(p, "launch_at_login", false) != login) {
-            mac::launch_at_login(login);
+        let (cfg, prev) = (config::get(), self.rt.applied.as_deref());
+        if prev.is_none_or(|p| p.launch_at_login != cfg.launch_at_login) {
+            mac::launch_at_login(cfg.launch_at_login);
         }
-        let hk = config::str_or(&cfg, "hotkey", "ctrl+alt+space");
-        let changed = |p: &config::Raw| {
-            config::str_or(p, "hotkey", "ctrl+alt+space") != hk || p.get("hotkeys") != cfg.get("hotkeys")
-        };
-        if prev.is_none_or(changed) {
+        if prev.is_none_or(|p| p.hotkey != cfg.hotkey || p.hotkeys != cfg.hotkeys) {
             self.rt.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
-            (self.s.hotkey, self.s.hotkeys) = (self.bind(hk, |l, _| l.toggle()).then(|| hk.into()), Vec::new());
-            for (acc, val) in cfg.get("hotkeys").and_then(Value::as_object).into_iter().flatten() {
+            let bound = self.bind(&cfg.hotkey, |l, _| l.toggle());
+            (self.s.hotkey, self.s.hotkeys) = (bound.then(|| cfg.hotkey.clone()), Vec::new());
+            for (acc, val) in &cfg.hotkeys {
                 let val = val.clone();
                 if self.bind(acc, move |l, _| l.press(&val)) {
                     self.s.hotkeys.push(acc.clone());
@@ -196,7 +193,7 @@ impl Launcher {
                         self.rt.icons.entry(icon.into()).or_insert_with(|| load(icon));
                     }
                 }
-                let auto = config::str_or(&config::raw(), "window_mode", "expanded") != "compact";
+                let auto = !config::get().compact;
                 if !rows.is_empty() && auto {
                     self.set_expanded(true);
                 }
@@ -261,17 +258,15 @@ impl Launcher {
     }
 
     fn show(&mut self) {
-        let cfg = config::raw();
-        let keep = Duration::from_secs(config::u64_or(&cfg, "keep_query_seconds", 0));
-        if self.rt.hidden_at.is_none_or(|at| at.elapsed() >= keep) {
+        let cfg = config::get();
+        if self.rt.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
             (self.s.rows, self.s.selected) = (Vec::new(), 0);
             self.input.replace_text("");
             self.search(String::new());
         }
-        (self.input.focused, self.s.scale, self.s.visible) = (true, config::scale(&cfg), true);
+        (self.input.focused, self.s.scale, self.s.visible) = (true, cfg.scale, true);
         self.rt.placed = Placement::choose(&cfg);
-        let auto = config::str_or(&cfg, "window_mode", "expanded") != "compact";
-        self.s.expanded = !self.input.text.is_empty() || (auto && self.rt.empty_rows);
+        self.s.expanded = !self.input.text.is_empty() || (!cfg.compact && self.rt.empty_rows);
         self.place();
         self.me.show();
         self.me.focus();
@@ -387,7 +382,7 @@ impl Launcher {
                 _ => bad(),
             },
             "open" => self.open_url(arg),
-            "hotkey" => match config::raw().get("hotkeys").and_then(|h| h.get(arg)) {
+            "hotkey" => match config::get().hotkeys.get(arg) {
                 Some(hk) => self.press(hk),
                 None => bad(),
             },
@@ -435,11 +430,11 @@ fn key_event(name: &str) -> Option<KeyEvent> {
 }
 
 fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
-    let cfg = config::raw();
-    let dark = match config::str_or(&cfg, "theme", "dark") {
-        "light" => false,
-        "system" => cx.system_dark(),
-        _ => true,
+    let cfg = config::get();
+    let dark = match cfg.theme {
+        Theme::Light => false,
+        Theme::System => cx.system_dark(),
+        Theme::Dark => true,
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.s.scale);
@@ -456,7 +451,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { selected } else { Color::TRANSPARENT })
     };
     let hint = if launcher.s.welcome {
-        format!("Press {} to open luacast", config::str_or(&cfg, "hotkey", "ctrl+alt+space"))
+        format!("Press {} to open luacast", cfg.hotkey)
     } else {
         "Search applications and extensions…".into()
     };
@@ -521,7 +516,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let pill =
         row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(crescent).child(field);
     let mut bar = row().w_full().px(8.).py(6.).child(pill);
-    if config::bool_or(&cfg, "drag_to_move", false) {
+    if cfg.drag_to_move {
         bar = bar.window_drag();
     }
     let window = box_(12.).w_full().h_full().gradient(bg, deep);

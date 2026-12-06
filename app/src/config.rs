@@ -1,58 +1,122 @@
-// Settings in <data dir>/config.json: one shared JSON map, loaded once and reloaded on file changes.
+// Settings in <data dir>/config.json: parsed into `Settings` on load and on every file change.
 
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, RwLock};
+use std::time::Duration;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 pub type Raw = Map<String, Value>;
 
-static CURRENT: LazyLock<RwLock<Arc<Raw>>> = LazyLock::new(|| RwLock::new(load()));
+const HOTKEY: &str = "ctrl+alt+space";
 
-pub fn raw() -> Arc<Raw> {
+// `config_valid` in api.lua matches these names as serialized; `string` and `boolean` are also Lua's type names.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    String,
+    Boolean,
+    Uint,
+    OneOf(&'static [&'static str]),
+    Strings,
+    StringMap,
+    // A map to what a hotkey presses: a query to type, or `{ "run": id }`.
+    Actions,
+}
+
+// A key that is not listed takes any value: extensions keep their own settings here.
+const SCHEMA: &[(&str, Kind)] = &[
+    ("hotkey", Kind::String),
+    ("theme", Kind::OneOf(&["dark", "light", "system"])),
+    ("size", Kind::OneOf(&["default", "large", "larger"])),
+    ("window_mode", Kind::OneOf(&["expanded", "compact"])),
+    ("keep_query_seconds", Kind::Uint),
+    ("launch_at_login", Kind::Boolean),
+    ("drag_to_move", Kind::Boolean),
+    ("app_dirs", Kind::Strings),
+    ("hidden", Kind::Strings),
+    ("favorites", Kind::Strings),
+    ("disabled", Kind::Strings),
+    ("aliases", Kind::StringMap),
+    ("hotkeys", Kind::Actions),
+];
+
+pub enum Theme {
+    Dark,
+    Light,
+    System,
+}
+
+pub struct Settings {
+    pub hotkey: String,
+    pub hotkeys: Raw,
+    pub theme: Theme,
+    pub scale: f32,
+    pub compact: bool,
+    pub keep_query: Duration,
+    pub launch_at_login: bool,
+    pub drag_to_move: bool,
+    pub clipboard_history: bool,
+    pub disabled: Vec<String>,
+    raw: Arc<Raw>,
+}
+
+static CURRENT: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| RwLock::new(load()));
+
+pub fn get() -> Arc<Settings> {
     CURRENT.read().unwrap().clone()
+}
+// The whole file, for the keys only extensions know.
+pub fn raw() -> Arc<Raw> {
+    get().raw.clone()
 }
 pub fn reload() {
     *CURRENT.write().unwrap() = load();
 }
-pub fn str_or<'a>(r: &'a Raw, k: &str, d: &'a str) -> &'a str {
-    r.get(k).and_then(Value::as_str).unwrap_or(d)
-}
-pub fn bool_or(r: &Raw, k: &str, d: bool) -> bool {
-    r.get(k).and_then(Value::as_bool).unwrap_or(d)
-}
-pub fn u64_or(r: &Raw, k: &str, d: u64) -> u64 {
-    r.get(k).and_then(Value::as_u64).unwrap_or(d)
+// What a worker checks a `luacast.config` write against, before the write reaches `set`.
+pub fn schema() -> Value {
+    SCHEMA.iter().map(|(field, kind)| (field.to_string(), json!(kind))).collect::<Raw>().into()
 }
 
-pub fn scale(r: &Raw) -> f32 {
-    match r.get("size").and_then(Value::as_str) {
-        Some("large") => 1.1,
-        Some("larger") => 1.2,
-        _ => 1.,
+fn parse(raw: Raw) -> Settings {
+    let str = |k: &str| raw.get(k).and_then(Value::as_str);
+    let flag = |k: &str, default| raw.get(k).and_then(Value::as_bool).unwrap_or(default);
+    let disabled = raw.get("disabled").and_then(Value::as_array).into_iter().flatten();
+    Settings {
+        hotkey: str("hotkey").unwrap_or(HOTKEY).into(),
+        hotkeys: raw.get("hotkeys").and_then(Value::as_object).cloned().unwrap_or_default(),
+        theme: match str("theme") {
+            Some("light") => Theme::Light,
+            Some("system") => Theme::System,
+            _ => Theme::Dark,
+        },
+        scale: match str("size") {
+            Some("large") => 1.1,
+            Some("larger") => 1.2,
+            _ => 1.,
+        },
+        compact: str("window_mode") == Some("compact"),
+        keep_query: Duration::from_secs(raw.get("keep_query_seconds").and_then(Value::as_u64).unwrap_or(0)),
+        launch_at_login: flag("launch_at_login", false),
+        drag_to_move: flag("drag_to_move", false),
+        clipboard_history: flag("clipboard_history", true),
+        disabled: disabled.filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        raw: Arc::new(raw),
     }
 }
 
-pub fn disabled(r: &Raw) -> Vec<String> {
-    let a = r.get("disabled").and_then(Value::as_array);
-    a.into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
-}
-
 fn valid(field: &str, v: &Value) -> bool {
-    let strs = |a: &Vec<Value>| a.iter().all(Value::is_string);
-    match field {
-        "hotkey" => v.is_string(),
-        "theme" => matches!(v.as_str(), Some("dark" | "light" | "system")),
-        "size" => matches!(v.as_str(), Some("default" | "large" | "larger")),
-        "window_mode" => matches!(v.as_str(), Some("expanded" | "compact")),
-        "keep_query_seconds" => v.as_u64().is_some(),
-        "launch_at_login" | "drag_to_move" => v.is_boolean(),
-        "app_dirs" | "hidden" | "favorites" | "disabled" => v.as_array().is_some_and(strs),
-        "aliases" => v.as_object().is_some_and(|o| o.values().all(Value::is_string)),
-        "hotkeys" => v
+    match SCHEMA.iter().find(|(f, _)| *f == field).map(|(_, kind)| kind) {
+        Some(Kind::String) => v.is_string(),
+        Some(Kind::Boolean) => v.is_boolean(),
+        Some(Kind::Uint) => v.as_u64().is_some(),
+        Some(Kind::OneOf(options)) => v.as_str().is_some_and(|s| options.contains(&s)),
+        Some(Kind::Strings) => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+        Some(Kind::StringMap) => v.as_object().is_some_and(|o| o.values().all(Value::is_string)),
+        Some(Kind::Actions) => v
             .as_object()
             .is_some_and(|o| o.values().all(|v| v.is_string() || v.get("run").and_then(Value::as_str).is_some())),
-        _ => true,
+        None => true,
     }
 }
 
@@ -67,9 +131,9 @@ pub fn set(field: &str, value: impl serde::Serialize) {
         return;
     }
     file.insert(field.into(), value);
-    *CURRENT.write().unwrap() = Arc::new(file.clone());
     _ = std::fs::create_dir_all(path.parent().unwrap());
     _ = std::fs::write(&path, serde_json::to_string_pretty(&file).unwrap() + "\n");
+    *CURRENT.write().unwrap() = Arc::new(parse(file));
 }
 
 pub fn create() -> bool {
@@ -78,13 +142,13 @@ pub fn create() -> bool {
         return false;
     }
     _ = std::fs::create_dir_all(path.parent().unwrap());
-    _ = std::fs::write(&path, "{\n  \"hotkey\": \"ctrl+alt+space\"\n}\n");
+    _ = std::fs::write(&path, format!("{{\n  \"hotkey\": \"{HOTKEY}\"\n}}\n"));
     true
 }
 
-fn load() -> Arc<Raw> {
+fn load() -> Arc<Settings> {
     let bytes = std::fs::read(data_dir().join("config.json")).ok();
-    Arc::new(bytes.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
+    Arc::new(parse(bytes.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()))
 }
 
 pub fn data_dir() -> PathBuf {

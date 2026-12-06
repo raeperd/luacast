@@ -75,7 +75,7 @@ pub fn watch_clipboard(engine: Arc<Engine>) {
             let count = pb.changeCount();
             if count != seen {
                 seen = count;
-                if config::bool_or(&config::raw(), "clipboard_history", true) {
+                if config::get().clipboard_history {
                     engine.copied(|| autoreleasepool(|_| read_pasteboard(&pb)));
                 }
             }
@@ -143,10 +143,11 @@ pub struct Placement {
     opened: [f32; 2],
     pub at: [f32; 2],
     scale: f32,
+    drag_to_move: bool,
 }
 
 impl Placement {
-    pub fn choose(cfg: &config::Raw) -> Option<Self> {
+    pub fn choose(cfg: &config::Settings) -> Option<Self> {
         let displays = rune::displays();
         let showing = |x: f32, y: f32| {
             displays.iter().find(move |d| {
@@ -155,7 +156,8 @@ impl Placement {
             })
         };
         let pos_file = config::data_dir().join("position.json");
-        let saved = config::bool_or(cfg, "drag_to_move", false)
+        let saved = cfg
+            .drag_to_move
             .then(|| serde_json::from_slice::<Value>(&std::fs::read(&pos_file).ok()?).ok())
             .flatten()
             .and_then(|v| Some([v.get("x")?.as_f64()? as f32, v.get("y")?.as_f64()? as f32]));
@@ -170,9 +172,9 @@ impl Placement {
         });
         let d = at_saved.map(|(d, _)| d).or_else(|| showing(px, py)).or_else(|| displays.iter().find(|d| d.primary))?;
         let [left, top, width, height] = d.native_bounds().map(|v| v as f32);
-        let scale = config::scale(cfg);
+        let (scale, drag_to_move) = (cfg.scale, cfg.drag_to_move);
         let at = at_saved.map_or([left + (width - 640. * scale) / 2., top + (height - 420. * scale) / 2.], |(_, p)| p);
-        Some(Self { display: d.id.clone()?, origin: [left, top], opened: at, at, scale })
+        Some(Self { display: d.id.clone()?, origin: [left, top], opened: at, at, scale, drag_to_move })
     }
 
     pub fn target(&self, expanded: bool) -> (DisplayTarget, OverlayPlacement) {
@@ -201,7 +203,7 @@ impl Placement {
         let f = win.frame();
         let now = [f.origin.x as f32, (top - f.origin.y - f.size.height) as f32];
         let moved = (now[0] - self.opened[0]).abs() > 1. || (now[1] - self.opened[1]).abs() > 1.;
-        (config::bool_or(&config::raw(), "drag_to_move", false) && moved).then_some(now)
+        (self.drag_to_move && moved).then_some(now)
     }
 }
 

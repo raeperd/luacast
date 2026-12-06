@@ -93,7 +93,8 @@ impl Worker {
             }
         });
         let mut worker = Self { child, stdin, lines };
-        let init = json!({ "name": name, "entry": entry, "dir": config::data_dir(), "config": *config::raw() });
+        let (dir, schema) = (config::data_dir(), config::schema());
+        let init = json!({ "name": name, "entry": entry, "dir": dir, "config": *config::raw(), "schema": schema });
         write!(worker.stdin, "{}\n{API_LUA}{init}\n", API_LUA.len())
             .and_then(|()| worker.stdin.flush())
             .map_err(|e| format!("could not initialize lua: {e}"))?;
@@ -338,7 +339,7 @@ impl Engine {
         let Ok(_w) = watch else {
             return crate::emit(Event::Status(None, format!("Error in extensions: {}", watch.unwrap_err())));
         };
-        let mut disabled = config::disabled(&config::raw());
+        let mut disabled = config::get().disabled.clone();
         crate::emit(Event::Status(None, "Ready".into()));
 
         let canon = data.canonicalize().unwrap_or_else(|_| data.clone());
@@ -360,7 +361,7 @@ impl Engine {
             if cfg_changed {
                 config::reload();
                 crate::emit(Event::Config);
-                let now = config::disabled(&config::raw());
+                let now = config::get().disabled.clone();
                 for n in now.iter().chain(&disabled).filter(|n| now.contains(n) != disabled.contains(n)) {
                     dirty.insert(n.clone());
                 }
@@ -371,7 +372,7 @@ impl Engine {
     }
 
     fn reload(&self, name: &str) {
-        if config::disabled(&config::raw()).iter().any(|d| d == name) {
+        if config::get().disabled.iter().any(|d| d == name) {
             if self.extensions.lock().unwrap().remove(name).is_some() {
                 crate::emit(Event::Status(None, format!("Disabled {name}")));
             }

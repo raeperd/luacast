@@ -417,7 +417,7 @@ end
 
 local init = json_decode(assert(proto_in:read("l")), false)
 local name, entry = init.name, init.entry
-local current_config, effects, call_timeout = init.config or {}, {}, 5
+local current_config, config_schema, effects, call_timeout = init.config or {}, init.schema, {}, 5
 local home = os.getenv("HOME")
 
 local function sh_quote(s)
@@ -482,36 +482,28 @@ local function is_str_array(v)
 end
 
 local function config_valid(field, v)
-  if field == "hotkey" then
-    return type(v) == "string"
-  elseif field == "theme" then
-    return v == "dark" or v == "light" or v == "system"
-  elseif field == "size" then
-    return v == "default" or v == "large" or v == "larger"
-  elseif field == "window_mode" then
-    return v == "expanded" or v == "compact"
-  elseif field == "keep_query_seconds" then
+  local kind = config_schema[field]
+  if kind == nil then
+    return pcall(json_encode, v, false)
+  elseif type(kind) == "table" then
+    for _, option in ipairs(kind.one_of) do
+      if v == option then return true end
+    end
+    return false
+  elseif kind == "uint" then
     return math.type(v) == "integer" and v >= 0
-  elseif field == "launch_at_login" or field == "drag_to_move" then
-    return type(v) == "boolean"
-  elseif field == "app_dirs" or field == "hidden" or field == "favorites" or field == "disabled" then
+  elseif kind == "strings" then
     return is_str_array(v)
-  elseif field == "aliases" then
-    if type(v) ~= "table" or v == JSON_NULL then return false end
-    for k, val in pairs(v) do
-      if type(k) ~= "string" or type(val) ~= "string" then return false end
-    end
-    return true
-  elseif field == "hotkeys" then
-    if type(v) ~= "table" or v == JSON_NULL then return false end
-    for k, val in pairs(v) do
-      if type(k) ~= "string" or not (type(val) == "string" or (type(val) == "table" and val ~= JSON_NULL and type(val.run) == "string")) then
-        return false
-      end
-    end
-    return true
+  elseif kind == "string" or kind == "boolean" then
+    return type(v) == kind
+  elseif type(v) ~= "table" or v == JSON_NULL then
+    return false
   end
-  return pcall(json_encode, v, false)
+  for k, val in pairs(v) do
+    local run = kind == "actions" and type(val) == "table" and val ~= JSON_NULL and type(val.run) == "string"
+    if type(k) ~= "string" or not (type(val) == "string" or run) then return false end
+  end
+  return true
 end
 
 local function fs_list_raw(path)
@@ -650,7 +642,8 @@ local api = {
       if config_valid(key, value) then
         current_config[key] = value
         local sent = value
-        if (key == "aliases" or key == "hotkeys") and next(value) == nil then
+        local kind = config_schema[key]
+        if (kind == "string_map" or kind == "actions") and next(value) == nil then
           sent = {}
           JSON_OBJECTS[sent] = true
         end
