@@ -356,25 +356,23 @@ fn a_program_an_extension_runs_stops_when_the_user_types_again() {
 }
 
 #[test]
-fn a_search_is_told_when_the_user_has_typed_again() {
+fn a_sleeping_search_is_told_when_the_user_has_typed_again() {
     let mut launcher = Launcher::start();
     let log = launcher.home.join("stale.log");
     launcher.install(
         "stale.lua",
         &format!(
-            r#"return {{ search = function(q, ctx)
-                 if q == "first" then
-                   if not luacast.sleep(5000) and ctx.cancelled() then io.open({log:?}, "a"):close() end
-                 end
-                 return {{ {{ title = tostring(ctx.cancelled()) }} }}
+            r#"return {{ search = function(q)
+                 if q == "first" and not luacast.sleep(5000) then io.open({log:?}, "a"):close() end
+                 return {{ {{ title = q }} }}
                end }}"#
         ),
     );
     launcher.type_text("first");
     thread::sleep(Duration::from_millis(100));
     launcher.type_text("then");
-    assert_eq!(launcher.results("then").titles(), ["false"]);
-    assert!(log.exists(), "the stale search did not see that it was cancelled");
+    assert_eq!(launcher.results("then").titles(), ["then"]);
+    assert!(log.exists(), "the stale search was not told that it was cancelled");
 }
 
 #[test]

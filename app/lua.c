@@ -67,11 +67,6 @@ static void hook(lua_State *L, lua_Debug *ar) {
     if (stop_reason()) stop_error(L);
 }
 
-static int sys_stopped(lua_State *L) {
-    lua_pushboolean(L, stop_reason());
-    return 1;
-}
-
 // How long a sleep or a running program goes without asking whether its call has to end.
 #define POLL_MS 10
 
@@ -404,8 +399,8 @@ lua_State *lc_new(const char *api, size_t len) {
     lua_State *L = luaL_newstate();
     luaL_openlibs(L);
     luaL_Reg sys[] = {
-        { "exec", sys_exec },       { "fs_list", sys_fs_list }, { "fs_stat", sys_fs_stat },
-        { "plist_read", sys_plist_read }, { "sleep", sys_sleep }, { "stopped", sys_stopped },
+        { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_stat", sys_fs_stat },
+        { "plist_read", sys_plist_read }, { "sleep", sys_sleep },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);
