@@ -10,8 +10,10 @@ interface Props {
 const { id, title, pairs } = Astro.props;
 ---
 
-<div id={id} class="scroll-mt-6" style={`view-timeline-name: --${id}`}>
+<div id={id} class="scroll-mt-6">
   <h3 class="border-b border-rule pb-3 font-display text-h3">{title}</h3>
+  <!-- The glyphs, named before the keys that use them: a touch screen shows no tooltip. -->
+  <p class="flex flex-wrap gap-x-2 gap-y-1 border-b border-rule py-3 text-sm">{["⌃", "⌥", "⌘", "↵"].map((key) => <Keys chord={key} named />)}</p>
   <dl>
     {
       pairs.map(([term, meaning]) => (
@@ -24,6 +26,4 @@ const { id, title, pairs } = Astro.props;
       ))
     }
   </dl>
-  <!-- The glyphs, named once where every key is listed. -->
-  <p class="flex flex-wrap gap-x-2 gap-y-1 pt-3 text-sm">{["⌃", "⌥", "⌘", "↵"].map((key) => <Keys chord={key} named />)}</p>
 </div>

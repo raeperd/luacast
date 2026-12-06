@@ -23,7 +23,7 @@ const sections = [
   ["features", "Features"],
   ["extensions", "Extensions"],
   ["left-out", "Left out"],
-  ["keys", "Keys"],
+  ["files", "Setup"],
   ["install", "Install"],
 ];
 // What is not built in, and what to do instead: first what luacast shipped and took out, with the
@@ -59,8 +59,9 @@ const config = `{
 // clipboard, emoji, files and calculator extensions: its default, followed by its other values where
 // there are only a few, and what it is for where the name does not say, as HTML. A shortcut's
 // names are the ones Rune's parser takes (shortcuts/parse.rs), and Rune registers no shortcut
-// without ctrl, alt or cmd but a function key.
-const keys = [
+// without ctrl, alt or cmd but a function key. A hotkey's value is a search to open, or in
+// `{ "run": … }` one whose top row is done with the launcher hidden (`press` in main.rs).
+const settings = [
   [
     "hotkey",
     `"ctrl+alt+space"`,
@@ -76,8 +77,12 @@ const keys = [
   ["hidden", "[]", "Names of apps to leave out."],
   ["favorites", "[]", "Names of apps an empty search lists first."],
   ["disabled", "[]", "Names of extensions to turn off."],
-  ["aliases", "{}", "An app's name, and another name to find it by."],
-  ["hotkeys", "{}", "A shortcut, and the search it opens."],
+  ["aliases", "{}", `An app's name, and another name to find it by: <code class="whitespace-normal">{ "Safari": "sf" }</code>.`],
+  [
+    "hotkeys",
+    "{}",
+    `A shortcut, and the search it opens: <code class="whitespace-normal">{ "ctrl+alt+c": "clip " }</code>. With <code>run</code> it does that search's first row instead: <code class="whitespace-normal">{ "ctrl+alt+l": { "run": "lock screen" } }</code>.`,
+  ],
   ["clipboard_history", "true, false", "Records what you copy, for <code>clip</code>."],
   ["skin_tone", "light, medium-light, medium, medium-dark, dark", "For emoji. It has no default."],
   ["files_in_launcher", "false, true", "Lists files in every search, not only after <code>file</code>."],
@@ -92,6 +97,8 @@ const needs = [
 ];
 const link = "text-ink underline hover:decoration-ink";
 const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]";
+// The install section's two columns again, so a row of help lines up with what is over it.
+const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_7fr]";
 ---
 
 <!doctype html>
@@ -208,18 +215,18 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
                   <Code code={config} lang="json" theme="css-variables" wrap tabindex="-1" class="text-xs/5 sm:text-[0.8125rem]/6" />
                 </dd>
                 <dd class="text-sm text-soft sm:col-start-2">
-                  <p>Every key is optional. Its default comes first, then its other values where there are only a few.</p>
-                  <!-- A phone has no room for a column as wide as the longest key, so there a key sits over its values. -->
+                  <p>Every setting is optional. Its default comes first, then its other values where there are only a few.</p>
+                  <!-- A phone has no room for a column as wide as the longest name, so there a name sits over its values. -->
                   <dl class="mt-2 grid gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-1">
-                    {keys.map(([key, values, purpose]) => (
+                    {settings.map(([name, values, purpose]) => (
                       <div class="sm:contents">
-                        <dt class="font-mono text-xs/5 text-ink">{key}</dt>
+                        <dt class="font-mono text-xs/5 text-ink">{name}</dt>
                         <dd><code class="whitespace-normal">{values}</code> {purpose && <Fragment set:html={purpose} />}</dd>
                       </div>
                     ))}
                   </dl>
                   <p class="mt-2">
-                    <a href={`${repo}/blob/main/app/src/config.rs`} class={link}>config.rs</a> is where luacast reads its own. An extension reads its keys from the same file.
+                    <a href={`${repo}/blob/main/app/src/config.rs`} class={link}>config.rs</a> is where luacast reads its own. An extension reads its settings from the same file.
                   </p>
                 </dd>
               </div>
@@ -276,8 +283,49 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
             </p>
           </div>
           <Build repo={repo} />
+          <!-- What the footer's Help link lands on. A term sits under the headings above it, and what
+               to do under the download and the commands. -->
+          <div id="help" class="scroll-mt-6 lg:col-span-2 lg:mt-8">
+            <h3 class="border-b border-rule pb-3 font-display text-h3">Help</h3>
+            <dl>
+              <div class={help}>
+                <dt class="font-medium">Quit</dt>
+                <dd class="max-w-[46ch] text-soft">Type <code>quit</code> in the launcher and pick Quit luacast.</dd>
+              </div>
+              <!-- The row opens the latest release's page, and nothing in the app replaces the app. -->
+              <div class={help}>
+                <dt class="font-medium">Update</dt>
+                <dd class="max-w-[46ch] text-soft">Type <code>update</code> and pick Check for Updates. It opens the latest release on GitHub: luacast does not update itself.</dd>
+              </div>
+              <!-- Unasked, the app writes inside ~/.luacast and one file outside it: the LaunchAgent
+                   that Launch at Login: On adds to ~/Library/LaunchAgents, and Off deletes. -->
+              <div class={help}>
+                <dt class="font-medium">Remove</dt>
+                <dd class="max-w-[46ch] text-soft">Pick Launch at Login: Off if you turned that on, quit, then move the app and <code>~/.luacast</code> to the Trash.</dd>
+              </div>
+              <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),
+                   and nothing in the app checks or asks for the access macOS wants for that. The
+                   system extension's rows are osascript, and the app's Info.plist and entitlements
+                   name Apple Events for them. -->
+              <div class={help}>
+                <dt class="font-medium">Permissions</dt>
+                <dd class="max-w-[46ch] text-soft">
+                  A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
+                </dd>
+              </div>
+              <!-- Rune registers the shortcut exclusively, which fails while another app holds it, and
+                   its answer to a second `open` never shows a launcher panel. main.rs answers the
+                   link, which has a line to itself: it is too long to share one on a phone. -->
+              <div class={help}>
+                <dt class="font-medium">If the keys open nothing</dt>
+                <dd class="max-w-[46ch] text-soft">
+                  luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher. This does: <code class="mt-1 block">open "luacast://search?text="</code>
+                </dd>
+              </div>
+            </dl>
+          </div>
         </div>
-        <!-- The page ends where the build does: on the hero's bar, empty, for the visitor's own search. -->
+        <!-- The page ends where installing does: on the hero's bar, empty, for the visitor's own search. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
           <div class="mb-[1em] flex flex-col gap-2 pr-5">
             <p class="font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
@@ -285,23 +333,6 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
             </p>
             <p class="max-w-[46ch] text-base text-soft">
               The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys. <a href="#keys" class:list={[link, "whitespace-nowrap"]}>See all keys</a>.
-            </p>
-            <!-- Unasked, the app writes inside ~/.luacast and one file outside it: the LaunchAgent
-                 that Launch at Login: On adds to ~/Library/LaunchAgents, and Off deletes. -->
-            <p class="max-w-[46ch] text-base text-soft">
-              To quit it, type <code>quit</code> in the launcher and pick Quit luacast. To remove it, pick Launch at Login: Off if you turned that on, quit, then move the app and <code>~/.luacast</code> to the Trash.
-            </p>
-            <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),
-                 and nothing in the app checks or asks for the access macOS wants for that. The
-                 system extension's rows are osascript, and the app's Info.plist and entitlements
-                 name Apple Events for them. -->
-            <p class="max-w-[46ch] text-base text-soft">
-              A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
-            </p>
-            <!-- Rune registers the shortcut exclusively, which fails while another app holds it, and
-                 its answer to a second `open` never shows a launcher panel. main.rs answers the link. -->
-            <p class="max-w-[46ch] text-base text-soft">
-              If the keys open nothing, luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher; <code>open "luacast://search?text="</code> does.
             </p>
           </div>
           <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] text-on-bar">
@@ -317,6 +348,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         <p class="mr-auto py-3 max-sm:w-full max-sm:pb-0">
           luacast is built with Rust, Lua 5.4 and <a href="https://github.com/anomalyco/rune" class={link}>Rune</a>, a native UI framework.
         </p>
+        <a href="#help" class="-mx-2 px-2 py-3 hover:text-ink">Help</a>
         <a href="#top" class="-mx-1 px-1 py-3 hover:text-ink">Back to top</a>
         <a href={repo} class:list={[link, "-mx-1 px-1 py-3"]}>GitHub</a>
         <a href={`${repo}/issues`} class:list={[link, "-mx-1 px-1 py-3"]}>Issues</a>
