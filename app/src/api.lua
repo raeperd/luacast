@@ -36,6 +36,11 @@ local JSON_NULL = setmetatable({}, {
   __metatable = false,
 })
 local JSON_OBJECTS = setmetatable({}, { __mode = "k" })
+local function json_object(t)
+  t = t or {}
+  JSON_OBJECTS[t] = true
+  return t
+end
 
 local ESC = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 for b = 0, 31 do
@@ -99,9 +104,6 @@ local function encode_val(v, pretty, depth, buf, n, visiting)
       local s = tostring(v)
       if tonumber(s) ~= v then
         s = string.format("%.17g", v)
-      end
-      if find(s, ",", 1, true) then
-        s = (s:gsub(",", "."))
       end
       buf[n + 1] = s
     end
@@ -264,59 +266,30 @@ end
 
 local function parse_num(s, i)
   local start = i
-  local b = byte(s, i)
-  if b == 45 then
-    i = i + 1
-    b = byte(s, i)
+  local _, j = find(s, "^%-?0", i)
+  if not j then
+    _, j = find(s, "^%-?[1-9]%d*", i)
   end
-  if b == 48 then
-    i = i + 1
-    b = byte(s, i)
-  elseif b and b >= 49 and b <= 57 then
-    i = i + 1
-    b = byte(s, i)
-    while b and b >= 48 and b <= 57 do
-      i = i + 1
-      b = byte(s, i)
-    end
-  else
+  if not j then
     error("invalid JSON at byte " .. start, 0)
   end
-  if b == 46 then
-    i = i + 1
-    b = byte(s, i)
-    if not (b and b >= 48 and b <= 57) then
+  i = j + 1
+  if byte(s, i) == 46 then
+    _, j = find(s, "^%.%d+", i)
+    if not j then
       error("invalid JSON number at byte " .. start, 0)
     end
-    i = i + 1
-    b = byte(s, i)
-    while b and b >= 48 and b <= 57 do
-      i = i + 1
-      b = byte(s, i)
-    end
+    i = j + 1
   end
+  local b = byte(s, i)
   if b == 101 or b == 69 then
-    i = i + 1
-    b = byte(s, i)
-    if b == 43 or b == 45 then
-      i = i + 1
-      b = byte(s, i)
-    end
-    if not (b and b >= 48 and b <= 57) then
+    _, j = find(s, "^[eE][%+%-]?%d+", i)
+    if not j then
       error("invalid JSON number at byte " .. start, 0)
     end
-    i = i + 1
-    b = byte(s, i)
-    while b and b >= 48 and b <= 57 do
-      i = i + 1
-      b = byte(s, i)
-    end
+    i = j + 1
   end
-  local raw = sub(s, start, i - 1)
-  local num = tonumber(raw)
-  if not num and find(raw, ".", 1, true) then
-    num = tonumber((raw:gsub("%.", ",")))
-  end
+  local num = tonumber(sub(s, start, i - 1))
   if not num or num == math.huge or num == -math.huge then
     error("JSON number out of range at byte " .. start, 0)
   end
@@ -409,14 +382,7 @@ end
 
 local function reply(msg)
   local ok, encoded = pcall(json_encode, msg, false)
-  if not ok then
-    local err = tostring(encoded)
-    if not utf8.len(err) then
-      err = sanitize_utf8(err)
-    end
-    encoded = '{"ok":false,"error":"' .. err:gsub('[%z\1-\31\\"]', ESC) .. '","effects":[]}'
-  end
-  return encoded
+  return ok and encoded or json_encode({ ok = false, error = tostring(encoded), effects = {} }, false)
 end
 
 local init = json_decode((...), false)
@@ -458,17 +424,6 @@ local function nfc(text)
   return utf8.char(table.unpack(out))
 end
 
-local function is_str_array(v)
-  if type(v) ~= "table" or v == JSON_NULL then return false end
-  local n, max_i = 0, 0
-  for k, val in pairs(v) do
-    if math.type(k) ~= "integer" or k < 1 or type(val) ~= "string" then return false end
-    if k > max_i then max_i = k end
-    n = n + 1
-  end
-  return max_i == n
-end
-
 local function config_valid(field, v)
   local kind = config_schema[field]
   if kind == nil then
@@ -480,18 +435,36 @@ local function config_valid(field, v)
     return false
   elseif kind == "uint" then
     return math.type(v) == "integer" and v >= 0
-  elseif kind == "strings" then
-    return is_str_array(v)
   elseif kind == "string" or kind == "boolean" then
     return type(v) == kind
   elseif type(v) ~= "table" or v == JSON_NULL then
     return false
+  elseif kind == "strings" then
+    local n, max_i = 0, 0
+    for k, val in pairs(v) do
+      if math.type(k) ~= "integer" or k < 1 or type(val) ~= "string" then return false end
+      if k > max_i then max_i = k end
+      n = n + 1
+    end
+    return max_i == n
   end
   for k, val in pairs(v) do
     local run = kind == "actions" and type(val) == "table" and val ~= JSON_NULL and type(val.run) == "string"
     if type(k) ~= "string" or not (type(val) == "string" or run) then return false end
   end
   return true
+end
+
+local function copy_effect(fn_name, paste)
+  return function(text, media)
+    if type(text) ~= "string" then
+      error(fn_name .. " expects a string", 0)
+    end
+    if media ~= nil and type(media) ~= "string" then
+      error(fn_name .. " media must be a string", 0)
+    end
+    effects[#effects + 1] = { kind = "clipboard", text = text, media = media, paste = paste }
+  end
 end
 
 local api = {
@@ -517,11 +490,7 @@ local api = {
   },
   json = {
     null = JSON_NULL,
-    object = function(t)
-      t = t or {}
-      JSON_OBJECTS[t] = true
-      return t
-    end,
+    object = json_object,
     decode = function(s)
       return json_decode(s, true)
     end,
@@ -529,26 +498,8 @@ local api = {
       return json_encode(v, true)
     end,
   },
-  clipboard = {
-    write = function(t, k)
-      if type(t) ~= "string" then
-        error("clipboard.write expects a string", 0)
-      end
-      if k ~= nil and type(k) ~= "string" then
-        error("clipboard.write media must be a string", 0)
-      end
-      effects[#effects + 1] = { kind = "clipboard", text = t, media = k, paste = false }
-    end,
-  },
-  paste = function(t, k)
-    if type(t) ~= "string" then
-      error("paste expects a string", 0)
-    end
-    if k ~= nil and type(k) ~= "string" then
-      error("paste media must be a string", 0)
-    end
-    effects[#effects + 1] = { kind = "clipboard", text = t, media = k, paste = true }
-  end,
+  clipboard = { write = copy_effect("clipboard.write", false) },
+  paste = copy_effect("paste", true),
   fs = {
     expand = expand,
     stat = function(path)
@@ -599,8 +550,7 @@ local api = {
         local sent = value
         local kind = config_schema[key]
         if (kind == "string_map" or kind == "actions") and next(value) == nil then
-          sent = {}
-          JSON_OBJECTS[sent] = true
+          sent = json_object()
         end
         effects[#effects + 1] = { kind = "config_set", key = key, value = sent }
       end
@@ -694,19 +644,11 @@ function api.match(query, name, phrases, loose)
   end
   if (not best or best < 55) and phrases then
     for _, phrase in ipairs(phrases) do
-      local lower = phrase:lower():match("^%s*(.*)")
-      if lower:sub(1, #needle) == needle then
-        best = 55
-        break
-      end
-      for pos in lower:gmatch("%s+()") do
-        if lower:sub(pos, pos + #needle - 1) == needle then
-          best = 55
-          break
+      local padded = " " .. phrase:lower()
+      for pos in padded:gmatch("%s+()") do
+        if padded:sub(pos, pos + #needle - 1) == needle then
+          return 55
         end
-      end
-      if best == 55 then
-        break
       end
     end
   end
@@ -739,7 +681,7 @@ api.store = {
     local values = stored()
     values[key] = value
     if next(values) == nil then
-      JSON_OBJECTS[values] = true
+      json_object(values)
     end
     local file = io.open(store, "w")
     if not file then
@@ -876,7 +818,7 @@ local function run(id, extra)
   if callback then
     callback()
   end
-  return callback ~= nil and callback ~= false
+  return callback ~= nil
 end
 
 local declared = {

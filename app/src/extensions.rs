@@ -292,25 +292,24 @@ impl Engine {
         }
     }
 
+    fn dirs(&self) -> impl Iterator<Item = &Path> {
+        [Some(self.dir.as_path()), self.bundled.as_deref()].into_iter().flatten()
+    }
+
     fn boot_and_watch(&self) {
-        let names: BTreeSet<String> = [Some(&self.dir), self.bundled.as_ref()]
-            .into_iter()
-            .flatten()
-            .flat_map(|d| list_dir(d))
-            .filter(|n| !n.starts_with('.'))
-            .collect();
+        let names: BTreeSet<String> = self.dirs().flat_map(list_dir).filter(|n| !n.starts_with('.')).collect();
         names.iter().for_each(|n| self.reload(n));
 
         let (data, (tx, rx)) = (config::data_dir(), mpsc::channel());
-        let watch = (|| -> notify::Result<_> {
+        let _w = match (|| -> notify::Result<_> {
             let mut w = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
                 ev.into_iter().flat_map(|e| e.paths).for_each(|p| _ = tx.send(p));
             })?;
             w.watch(&data, RecursiveMode::Recursive)?;
             Ok(w)
-        })();
-        let Ok(_w) = watch else {
-            return crate::emit(Event::Status(None, format!("Error in extensions: {}", watch.unwrap_err())));
+        })() {
+            Ok(w) => w,
+            Err(e) => return crate::emit(Event::Status(None, format!("Error in extensions: {e}"))),
         };
         let mut disabled = config::get().disabled.clone();
         crate::emit(Event::Status(None, "Ready".into()));
@@ -335,9 +334,7 @@ impl Engine {
                 config::reload();
                 crate::emit(Event::Config);
                 let now = config::get().disabled.clone();
-                for n in now.iter().chain(&disabled).filter(|n| now.contains(n) != disabled.contains(n)) {
-                    dirty.insert(n.clone());
-                }
+                dirty.extend(now.symmetric_difference(&disabled).cloned());
                 disabled = now;
             }
             dirty.iter().for_each(|n| self.reload(n));
@@ -345,13 +342,13 @@ impl Engine {
     }
 
     fn reload(&self, name: &str) {
-        if config::get().disabled.iter().any(|d| d == name) {
+        if config::get().disabled.contains(name) {
             if self.extensions.lock().unwrap().remove(name).is_some() {
                 crate::emit(Event::Status(None, format!("Disabled {name}")));
             }
             return;
         }
-        let entry = [Some(&self.dir), self.bundled.as_ref()].into_iter().flatten().find_map(|dir| {
+        let entry = self.dirs().find_map(|dir| {
             let path = dir.join(name);
             let entry = if path.is_dir() { path.join("init.lua") } else { path };
             (entry.is_file() && entry.extension().is_some_and(|e| e == "lua")).then_some(entry)
@@ -369,12 +366,13 @@ impl Engine {
                 self.extensions.lock().unwrap().insert(name.into(), Extension { jobs, declared, bundled });
                 crate::emit(Event::Status(None, format!("Loaded {name} in {} ms", started.elapsed().as_millis())));
             }
-            Ok(Err(msg)) => {
+            other => {
                 self.extensions.lock().unwrap().remove(name);
-                let line = msg.lines().next().unwrap_or_default();
-                crate::emit(Event::Status(None, format!("Error in {name}: {line}")));
+                if let Ok(Err(msg)) = other {
+                    let line = msg.lines().next().unwrap_or_default();
+                    crate::emit(Event::Status(None, format!("Error in {name}: {line}")));
+                }
             }
-            Err(_) => _ = self.extensions.lock().unwrap().remove(name),
         }
     }
 }
@@ -391,18 +389,16 @@ fn run_vm(
     let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "config": *config::raw(), "schema": schema });
     let declared = vm
         .invoke(None, TIMEOUT, init)
-        .and_then(|v| serde_json::from_value(v).map_err(|e| Failed(format!("invalid extension declaration: {e}"))));
-    let declared = declared.map_err(|failure| match failure {
-        Failed(msg) => msg,
-        Cancelled => "cancelled".into(),
-    });
-    let failed = declared.is_err();
-    _ = loaded.send(declared);
-    if failed {
-        return;
-    }
-    for job in queue {
-        job(&vm);
+        .and_then(|v| serde_json::from_value(v).map_err(|e| Failed(format!("invalid extension declaration: {e}"))))
+        .map_err(|failure| match failure {
+            Failed(msg) => msg,
+            Cancelled => "cancelled".into(),
+        });
+    let ok = declared.is_ok();
+    if loaded.send(declared).is_ok() && ok {
+        for job in queue {
+            job(&vm);
+        }
     }
 }
 

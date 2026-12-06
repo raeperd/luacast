@@ -10,11 +10,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -130,33 +128,23 @@ static int sys_fs_stat(lua_State *L) {
 #define PLIST_MAX_DEPTH 64
 
 static int push_cf_string(lua_State *L, CFStringRef str) {
-    CFIndex len = CFStringGetLength(str);
-    if (len == 0) {
-        lua_pushliteral(L, "");
-        return 1;
-    }
-    CFRange range = CFRangeMake(0, len);
+    CFRange range = CFRangeMake(0, CFStringGetLength(str));
     CFIndex used = 0;
-    if (CFStringGetBytes(str, range, kCFStringEncodingUTF8, '?', false, NULL, 0, &used) != len) {
+    if (CFStringGetBytes(str, range, kCFStringEncodingUTF8, '?', false, NULL, 0, &used) != range.length) {
         return 0;
     }
-    char stack_buf[256];
-    char *buf = (size_t)used <= sizeof(stack_buf) ? stack_buf : malloc((size_t)used);
-    if (!buf) return 0;
+    luaL_Buffer b;
+    char *buf = luaL_buffinitsize(L, &b, (size_t)used);
     CFIndex written = 0;
-    CFIndex converted = CFStringGetBytes(
-        str, range, kCFStringEncodingUTF8, '?', false, (UInt8 *)buf, used, &written);
-    if (converted != len) {
-        if (buf != stack_buf) free(buf);
+    if (CFStringGetBytes(str, range, kCFStringEncodingUTF8, '?', false, (UInt8 *)buf, used, &written) != range.length) {
         return 0;
     }
-    lua_pushlstring(L, buf, (size_t)written);
-    if (buf != stack_buf) free(buf);
+    luaL_pushresultsize(&b, (size_t)written);
     return 1;
 }
 
 static int push_cf_value(lua_State *L, CFTypeRef val, int depth) {
-    if (!val || depth > PLIST_MAX_DEPTH || !lua_checkstack(L, 4)) return 0;
+    if (!val || depth > PLIST_MAX_DEPTH || !lua_checkstack(L, 5)) return 0;
     int base = lua_gettop(L);
     CFTypeID tid = CFGetTypeID(val);
     if (tid == CFStringGetTypeID()) {
@@ -208,30 +196,23 @@ static int push_cf_value(lua_State *L, CFTypeRef val, int depth) {
     if (tid == CFDictionaryGetTypeID()) {
         CFDictionaryRef dict = (CFDictionaryRef)val;
         CFIndex count = CFDictionaryGetCount(dict);
-        lua_createtable(L, 0, count < INT_MAX ? (int)count : INT_MAX);
-        if (count == 0) return 1;
-        const void **keys = malloc((size_t)count * sizeof(void *));
-        const void **vals = malloc((size_t)count * sizeof(void *));
-        if (!keys || !vals) {
-            free(keys);
-            free(vals);
-            lua_settop(L, base);
-            return 0;
+        if (count == 0) {
+            lua_newtable(L);
+            return 1;
         }
+        const void **pairs = lua_newuserdatauv(L, (size_t)count * 2 * sizeof(void *), 0);
+        const void **keys = pairs, **vals = pairs + count;
         CFDictionaryGetKeysAndValues(dict, keys, vals);
+        lua_createtable(L, 0, count < INT_MAX ? (int)count : INT_MAX);
         for (CFIndex i = 0; i < count; i++) {
             if (!keys[i] || CFGetTypeID(keys[i]) != CFStringGetTypeID()) continue;
-            if (!push_cf_string(L, (CFStringRef)keys[i]) ||
-                !push_cf_value(L, vals[i], depth + 1)) {
-                free(keys);
-                free(vals);
+            if (!push_cf_string(L, (CFStringRef)keys[i]) || !push_cf_value(L, vals[i], depth + 1)) {
                 lua_settop(L, base);
                 return 0;
             }
             lua_rawset(L, -3);
         }
-        free(keys);
-        free(vals);
+        lua_remove(L, -2);
         return 1;
     }
     lua_pushnil(L);
@@ -239,49 +220,22 @@ static int push_cf_value(lua_State *L, CFTypeRef val, int depth) {
 }
 
 static int sys_plist_read(lua_State *L) {
-    const char *path = luaL_checkstring(L, 1);
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        lua_pushnil(L);
-        return 1;
+    size_t path_len;
+    const char *path = luaL_checklstring(L, 1, &path_len);
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+        kCFAllocatorDefault, (const UInt8 *)path, (CFIndex)path_len, false);
+    CFReadStreamRef stream = url ? CFReadStreamCreateWithFile(kCFAllocatorDefault, url) : NULL;
+    if (url) CFRelease(url);
+    CFPropertyListRef plist = NULL;
+    if (stream && CFReadStreamOpen(stream)) {
+        plist = CFPropertyListCreateWithStream(
+            kCFAllocatorDefault, stream, 0, kCFPropertyListImmutable, NULL, NULL);
+        CFReadStreamClose(stream);
     }
-    struct stat st;
-    if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
-        fclose(f);
-        lua_pushnil(L);
-        return 1;
-    }
-    size_t size = (size_t)st.st_size;
-    uint8_t *buf = malloc(size);
-    if (!buf) {
-        fclose(f);
-        lua_pushnil(L);
-        return 1;
-    }
-    size_t nread = fread(buf, 1, size, f);
-    int io_err = ferror(f);
-    fclose(f);
-    if (io_err || nread == 0) {
-        free(buf);
-        lua_pushnil(L);
-        return 1;
-    }
-    CFDataRef data = CFDataCreate(kCFAllocatorDefault, buf, (CFIndex)nread);
-    free(buf);
-    if (!data) {
-        lua_pushnil(L);
-        return 1;
-    }
-    CFPropertyListRef plist = CFPropertyListCreateWithData(
-        kCFAllocatorDefault, data, kCFPropertyListImmutable, NULL, NULL);
-    CFRelease(data);
-    if (!plist) {
-        lua_pushnil(L);
-        return 1;
-    }
+    if (stream) CFRelease(stream);
     int top = lua_gettop(L);
-    int ok = push_cf_value(L, plist, 0);
-    CFRelease(plist);
+    int ok = plist && push_cf_value(L, plist, 0);
+    if (plist) CFRelease(plist);
     if (!ok) {
         lua_settop(L, top);
         lua_pushnil(L);
@@ -323,7 +277,7 @@ static int sys_exec(lua_State *L) {
         close(out[1]);
         return luaL_error(L, "exec: %s", strerror(errno));
     }
-    // A program another extension starts with io.popen at this moment must not hold these open.
+    // Another thread spawning a child at this moment must not inherit these.
     for (int i = 0; i < 2; i++) {
         fcntl(out[i], F_SETFD, FD_CLOEXEC);
         fcntl(err[i], F_SETFD, FD_CLOEXEC);
@@ -359,7 +313,7 @@ static int sys_exec(lua_State *L) {
 
     struct output outputs[2] = { { .fd = out[0] }, { .fd = err[0] } };
     int status = 0;
-    // Done once the program has closed its output and ended, as io.popen was. Its error output
+    // Done once the program has closed its output and ended. Its error output
     // may stay open in a program it left running, so that is read only as far as it has come.
     while (outputs[0].fd >= 0 || waitpid(pid, &status, WNOHANG) == 0) {
         if (stop_reason()) {
@@ -381,13 +335,13 @@ static int sys_exec(lua_State *L) {
         if (outputs[i].fd >= 0) close(outputs[i].fd);
     }
     if (!call.stop) {
-        lua_pushlstring(L, outputs[0].data, outputs[0].len);
+        lua_pushlstring(L, outputs[0].data ? outputs[0].data : "", outputs[0].len);
         if (WIFEXITED(status)) {
             lua_pushinteger(L, WEXITSTATUS(status));
         } else {
             lua_pushnil(L);
         }
-        lua_pushlstring(L, outputs[1].data, outputs[1].len);
+        lua_pushlstring(L, outputs[1].data ? outputs[1].data : "", outputs[1].len);
     }
     free(outputs[0].data);
     free(outputs[1].data);

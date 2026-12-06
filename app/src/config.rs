@@ -1,5 +1,6 @@
 // Settings in <data dir>/config.json: parsed into `Settings` on load and on every file change.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
@@ -57,7 +58,7 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub drag_to_move: bool,
     pub clipboard_history: bool,
-    pub disabled: Vec<String>,
+    pub disabled: HashSet<String>,
     raw: Arc<Raw>,
 }
 
@@ -120,8 +121,7 @@ fn valid(field: &str, v: &Value) -> bool {
     }
 }
 
-pub fn set(field: &str, value: impl serde::Serialize) {
-    let value = serde_json::to_value(value).unwrap();
+pub fn set(field: &str, value: Value) {
     let path = data_dir().join("config.json");
     let Ok(mut file) = std::fs::read(&path).map_or_else(|_| Ok(Raw::new()), |b| serde_json::from_slice::<Raw>(&b))
     else {
