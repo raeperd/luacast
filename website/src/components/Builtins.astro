@@ -2,10 +2,8 @@
 // The built-in features as the launcher answers them: what you type, the row that comes back,
 // drawn as Launcher.astro draws its selected row, and what that row does. The page's two kinds of
 // search make the two groups, so each sentence about ranking sits over the rows it describes.
+import Tile from "./Tile.astro";
 
-// A bundled extension's icon.svg is the icon of its rows in the app too. apps has none: an app's
-// row shows the app's own icon, which the hero stands in for with a letter tile.
-const icons = import.meta.glob<string>("../../../app/extensions/*/icon.svg", { query: "?raw", import: "default", eager: true });
 // What you type, the row's title, subtitle and source extension, and what the row does.
 const groups = [
   {
@@ -37,7 +35,7 @@ const groups = [
   {
     groups.map(({ title, lead, items }) => (
       <div class="row-span-3 grid grid-rows-subgrid gap-y-0">
-        <h3 class="font-display text-xl font-semibold tracking-tight">{title}</h3>
+        <h3 class="font-display text-h3">{title}</h3>
         <p class="mt-2 max-w-[46ch] text-soft">{lead}</p>
         <dl class="mt-6 flex flex-col gap-6">
           {items.map(([typed, row, subtitle, source, does]) => (
@@ -45,13 +43,7 @@ const groups = [
               <!-- The bar's caret after the text, still: this is typed, the row under it is returned. -->
               <dt class="font-mono text-sm/6 font-medium after:ml-0.5 after:inline-block after:h-[1.1em] after:w-px after:bg-ink after:align-text-bottom sm:pt-4">{typed}</dt>
               <dd class="flex h-12 items-center gap-2.5 rounded-full bg-rule pr-3 pl-2 font-system sm:h-14 sm:gap-4 sm:pr-4 sm:pl-3">
-                <span
-                  class:list={[
-                    "grid size-7 shrink-0 place-items-center rounded-md text-sm sm:size-9 sm:text-base [&>svg]:size-2/3 [&>svg]:stroke-soft",
-                    source === "apps" ? "bg-red-500 text-white" : "bg-page",
-                  ]}
-                  set:html={icons[`../../../app/extensions/${source}/icon.svg`] ?? row[0]}
-                />
+                <Tile source={source} letter={row[0]} tone="bg-red-600 text-white" class="size-7 text-sm sm:size-9 sm:text-base" />
                 <span class="min-w-0 grow">
                   <span class="block truncate text-base/5 sm:text-lg/6">{row}</span>
                   <span class="block truncate text-xs/4 text-soft">{subtitle}</span>

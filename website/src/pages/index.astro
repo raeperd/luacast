@@ -32,11 +32,10 @@ const config = `{
   "disabled": ["emoji"]
 }`;
 const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]";
-const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] font-system font-medium";
 ---
 
 <!doctype html>
-<html lang="en" class="scroll-smooth">
+<html lang="en" class="motion-safe:scroll-smooth">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -44,6 +43,12 @@ const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] 
     <meta name="description" content={description} />
     <meta property="og:title" content="luacast" />
     <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:image" content={new URL("/apple-touch-icon.png", Astro.site)} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href={icon} />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -74,7 +79,7 @@ const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] 
             Xcode command line tools.
           </p>
         </div>
-        <a href={repo} class="-my-2.5 py-2.5 font-medium underline decoration-rule underline-offset-4 hover:decoration-ink">
+        <a href={repo} class="-my-2.5 py-2.5 font-medium underline hover:decoration-ink">
           View on GitHub
         </a>
       </Launcher>
@@ -88,7 +93,7 @@ const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] 
       <Section id="left-out" title="What we left out.">
         <p class="mt-4 max-w-[46ch] text-soft">luacast used to ship window management, snippets, notes and quicklinks. They came out, and the Rust core is about 1,450 lines.</p>
         <!-- Each line is what is missing, struck out, and then what to do instead. -->
-        <dl class="mt-10 flex flex-col gap-3 font-display text-xl/snug font-medium tracking-tight sm:text-2xl/snug lg:gap-2 lg:text-3xl/snug">
+        <dl class="mt-10 flex flex-col gap-3 font-display text-lg/snug font-medium tracking-tight sm:text-2xl/snug lg:gap-2 lg:text-3xl/snug">
           {
             leftOut.map(([name, instead]) => (
               <div>
@@ -114,7 +119,7 @@ const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] 
                 <dt class="font-mono text-sm/6">config.json</dt>
                 <dd class="text-soft">The hotkey, theme, window size, favourites and which extensions are off.</dd>
                 <dd class="sm:col-start-2">
-                  <Code code={config} lang="json" themes={{ light: "github-light", dark: "github-dark" }} defaultColor="light-dark()" class="!bg-transparent text-[0.8125rem]/6" />
+                  <Code code={config} lang="json" theme="css-variables" class="text-[0.8125rem]/6" />
                 </dd>
               </div>
               <div class:list={[entry, "border-t border-rule"]}>
@@ -140,7 +145,7 @@ const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] 
       <section id="install" class="border-t border-rule pt-16 lg:pt-28">
         <div class="mx-auto grid max-w-6xl items-end gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
           <div class="flex flex-col gap-4">
-            <h2 class="font-display text-[clamp(2.5rem,6vw,3.75rem)]/[1.05] font-bold tracking-tight text-balance">
+            <h2 class="font-display text-h2 text-balance">
               Build it from source.
             </h2>
             <p class="max-w-[46ch] text-soft">
@@ -151,8 +156,8 @@ const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] 
         </div>
         <!-- The page ends where the build does: on the hero's bar, empty, for the visitor's own search. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-20 lg:pb-28">
-          <p class="mb-[1em] flex flex-wrap items-center gap-[0.3em] pr-5 font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
-            Then press <kbd class={key}>⌃</kbd><kbd class={key}>⌥</kbd><kbd class={key}>Space</kbd>
+          <p class="mb-[1em] pr-5 font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
+            Then press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>
           </p>
           <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] text-on-bar">
             <Crescent class="size-[1.2em] shrink-0" />
