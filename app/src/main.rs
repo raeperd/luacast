@@ -457,7 +457,6 @@ impl Launcher {
             welcome: self.welcome,
             theme: if self.dark.get() { "dark" } else { "light" }.into(),
             hotkey: self.hotkey.clone(),
-            extensions: self.engine.loaded(),
             hotkeys: self.hotkeys.clone(),
             config: (*config::raw()).clone(),
         }

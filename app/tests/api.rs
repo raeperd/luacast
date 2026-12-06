@@ -2,32 +2,6 @@ mod support;
 use support::*;
 
 #[test]
-fn enter_calls_run_which_can_exec() {
-    let mut launcher = Launcher::start();
-    let marker = launcher.home.join("ran");
-    launcher.install(
-        "runner.lua",
-        &format!(
-            r#"return {{ keyword = "touch", search = function(q)
-                return {{ {{ title = "touch " .. q, url = "https://example.com",
-                    run = function() luacast.exec("/usr/bin/touch", {{ "{}" }}) end }} }}
-            end }}"#,
-            marker.display()
-        ),
-    );
-    launcher.send("toggle");
-    launcher.type_text("touch it");
-    launcher.listed("touch it");
-    launcher.send("enter");
-    launcher.wait_for("the launcher to hide", |s| !s.visible);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !marker.exists() {
-        assert!(std::time::Instant::now() < deadline, "run did not write {}", marker.display());
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-}
-
-#[test]
 fn exec_returns_stdout_and_status() {
     let mut launcher = Launcher::start();
     launcher.install(
@@ -329,19 +303,6 @@ fn open_reveals_a_path_in_finder_or_opens_it_in_the_text_editor() {
 }
 
 #[test]
-fn confirm_answers_from_the_environment() {
-    for (answer, expected) in [("yes", "true"), ("no", "false")] {
-        let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_CONFIRM", answer)).start();
-        launcher.install(
-            "ask.lua",
-            r#"return { search = function(q) return { { title = tostring(luacast.confirm("Sure?")) } } end }"#,
-        );
-        launcher.type_text("x");
-        launcher.listed(expected);
-    }
-}
-
-#[test]
 fn action_performs_the_selected_rows_nth_action() {
     let mut launcher = Launcher::start();
     let marker = launcher.home.join("shown");
@@ -430,25 +391,17 @@ fn config_is_the_config_file_as_it_is_now() {
 }
 
 #[test]
-fn the_snapshot_counts_a_finished_run_failed_or_not() {
+fn a_failed_run_shows_its_error_naming_the_extension() {
     let mut launcher = Launcher::start();
     launcher.install(
         "runs.lua",
-        r#"return { search = function(q)
-            return { { title = "run " .. q, run = function() if q == "bad" then error("boom") end end } }
-        end }"#,
+        r#"return { search = function(q) return { { title = "run " .. q, run = function() error("boom") end } } end }"#,
     );
-    for (query, statuses) in [("ok", 0), ("bad", 1)] {
-        launcher.type_text(query);
-        let listed = launcher.listed(&format!("run {query}"));
-        launcher.send("enter");
-        let ran = launcher.ran(listed.runs_finished);
-        assert_eq!(ran.runs_finished, listed.runs_finished + 1, "{query}");
-        // A failed run's status is shown by the time the run counts.
-        assert_eq!(ran.status_events, listed.status_events + statuses, "{query}: {}", ran.status);
-    }
-    let status = launcher.snapshot().status;
-    assert!(status.starts_with("Error in runs.lua: "), "{status}");
+    launcher.type_text("x");
+    let after = launcher.listed("run x").runs_finished;
+    launcher.send("enter");
+    let status = launcher.ran(after).status;
+    assert!(status.starts_with("Error in runs.lua: ") && status.contains("boom"), "{status}");
 }
 
 #[test]

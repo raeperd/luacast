@@ -24,7 +24,6 @@ pub struct Snapshot {
     pub welcome: bool,
     pub theme: String,
     pub hotkey: Option<String>,
-    pub extensions: Vec<Extension>,
     pub hotkeys: Vec<String>,
     pub config: serde_json::Map<String, serde_json::Value>,
 }
@@ -39,10 +38,4 @@ pub struct Row {
     pub icon: Option<String>,
     pub actions: Vec<String>,
     pub score: f64,
-}
-
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct Extension {
-    pub name: String,
-    pub bundled: bool,
 }

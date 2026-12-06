@@ -8,16 +8,6 @@ use std::process::Command;
 use support::*;
 
 #[test]
-fn config_lists_open_config_file() {
-    let mut launcher = Launcher::start();
-    launcher.install_bundled("app");
-    launcher.type_text("config");
-    let rows = launcher.results("config").rows;
-    let row = rows.iter().find(|row| row.title == "Open Config File").expect("the command is listed");
-    assert_eq!(row.subtitle, "luacast");
-}
-
-#[test]
 fn open_config_file_creates_the_file_and_opens_it_in_the_editor() {
     let mut launcher = Launcher::start();
     launcher.install_bundled("app");

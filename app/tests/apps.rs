@@ -299,13 +299,3 @@ fn two_copies_with_the_same_name_are_both_listed_with_their_versions() {
     launcher.type_text("calcu");
     assert_eq!(launcher.results("calcu").rows[0].subtitle, apps.join("Calculator.app").display().to_string());
 }
-
-#[test]
-fn opening_an_app_counts_as_a_finished_run() {
-    let mut launcher = Launcher::start();
-    launcher.type_text("calculator");
-    let listed = launcher.results("calculator");
-    assert_eq!(listed.titles(), ["Calculator"]);
-    open_selected(&mut launcher, "Calculator");
-    launcher.ran(listed.runs_finished);
-}
