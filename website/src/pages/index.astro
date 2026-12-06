@@ -14,13 +14,12 @@ import "../styles/global.css";
 const repo = "https://github.com/raeperd/luacast";
 const description =
   "A minimal launcher for macOS. A Rust core of about 1,450 lines, and most features are Lua files you can read and change.";
-// The sections the header and a phone's section row link to: an id, its label, and the section
-// whose view timeline marks the link, when the id is of something inside one.
+// What the header and a phone's section row link to: an id, which names its view timeline too, and a label.
 const sections = [
   ["features", "Features"],
   ["extensions", "Extensions"],
   ["left-out", "Left out"],
-  ["keys", "Keys", "files"],
+  ["keys", "Keys"],
   ["install", "Install"],
 ];
 // What is not built in, and what to do instead: first what luacast shipped and took out, with the
@@ -80,8 +79,9 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
 ---
 
 <!doctype html>
-<!-- The scroll padding is the height of what stays at the top: the header, or on a phone the section row. -->
-<html lang="en" class="scroll-pt-11 motion-safe:scroll-smooth sm:scroll-pt-14">
+<!-- The scroll padding is the height of what stays at the top, the header or on a phone the section
+     row, and at either end the room a focus ring takes outside what it is on. -->
+<html lang="en" class="scroll-pt-13 scroll-pb-2 motion-safe:scroll-smooth sm:scroll-pt-16">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -103,17 +103,18 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body id="top" class="overflow-x-clip bg-page bg-linear-to-b from-ground to-page bg-size-[100%_48rem] bg-no-repeat font-sans text-ink antialiased">
-    <a href="#main" class="fixed top-2 left-2 z-30 -translate-y-16 rounded-md bg-bar px-4 py-3 text-sm font-medium text-on-bar focus:translate-y-0">Skip to content</a>
+    <a href="#main" class="fixed top-2 left-2 z-30 -translate-y-16 rounded-md bg-bar px-4 py-3 text-sm font-medium text-on-bar hover:underline focus:translate-y-0 active:bg-rule active:text-ink">Skip to content</a>
     <header class="top-0 z-20 border-rule bg-ground sm:sticky sm:border-b">
       <div class="mx-auto flex max-w-6xl items-center gap-6 px-5 py-1.5 text-sm">
-        <a href="#top" class="mr-auto flex items-center gap-2 py-2 font-display text-lg font-semibold">
+        <a href="#top" class="mr-auto -ml-2 flex items-center gap-2 px-2 py-2 font-display text-lg font-semibold hover:text-soft">
           <img src={icon} alt="" class="size-7 rounded-[0.4rem] ring-1 ring-rule" />luacast
         </a>
         <!-- The space between two links is their padding, so the short ones are 44px targets too. -->
         <nav aria-label="Sections" class="-mx-3 flex max-sm:hidden">
-          {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="p-3 text-soft hover:text-ink">{label}</a>)}
+          {sections.map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="p-3 text-soft hover:text-ink">{label}</a>)}
         </nav>
-        <a href={repo} class="py-3 text-soft hover:text-ink">GitHub</a>
+        <!-- Underlined as the page's other links out are: the links beside it stay on the page. -->
+        <a href={repo} class:list={[link, "-mx-1 px-1 py-3"]}>GitHub</a>
       </div>
     </header>
 
@@ -133,15 +134,18 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
             and the Xcode command line tools: <a href="#install" class={link}>how to check and get them</a>.
           </p>
         </div>
-        <a href={repo} class="-my-2.5 py-2.5 font-medium underline hover:decoration-ink">
+        <a href={repo} class="-mx-1 -my-2.5 px-1 py-2.5 font-medium underline hover:decoration-ink">
           View on GitHub
         </a>
       </Launcher>
 
       <!-- A phone's header has no room for the section links, and its first screen none for a second
-           row. So they start under the hero and stay at the top of the screen from there. -->
-      <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex border-y border-rule bg-ground px-3 text-sm sm:hidden">
-        {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="min-w-11 flex-auto py-3 text-center text-soft hover:text-ink">{label}</a>)}
+           row. So they start under the hero and stay at the top of the screen from there. The end
+           links grow half as much as the rest, on their inner side, so the words are evenly apart
+           and start and end at the page's margin. The ring is drawn inside a link: the row is at
+           the screen's top edge. -->
+      <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex border-y border-rule bg-ground px-3 text-sm max-xs:text-[0.8125rem]/5 sm:hidden">
+        {sections.map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="min-w-11 grow py-3 text-center text-soft -outline-offset-2 first:grow-[0.5] first:pl-2 first:text-left last:grow-[0.5] last:pr-2 last:text-right hover:text-ink">{label}</a>)}
       </nav>
 
       <Section id="features" title="It ships with the basics.">
@@ -249,7 +253,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
           <Build repo={repo} />
         </div>
         <!-- The page ends where the build does: on the hero's bar, empty, for the visitor's own search. -->
-        <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-20 lg:pb-28">
+        <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
           <div class="mb-[1em] flex flex-col gap-2 pr-5">
             <p class="font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
               Then press <Keys chord="⌃⌥Space" named />
@@ -276,9 +280,9 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         <p class="mr-auto py-3 max-sm:w-full max-sm:pb-0">
           luacast is built with Rust, Lua 5.4 and <a href="https://github.com/anomalyco/rune" class={link}>Rune</a>, a native UI framework.
         </p>
-        <a href="#top" class="py-3 hover:text-ink">Back to top</a>
-        <a href={repo} class="py-3 hover:text-ink">GitHub</a>
-        <a href={`${repo}/issues`} class="-mx-1 px-1 py-3 hover:text-ink">Issues</a>
+        <a href="#top" class="-mx-1 px-1 py-3 hover:text-ink">Back to top</a>
+        <a href={repo} class:list={[link, "-mx-1 px-1 py-3"]}>GitHub</a>
+        <a href={`${repo}/issues`} class:list={[link, "-mx-1 px-1 py-3"]}>Issues</a>
       </div>
     </footer>
   </body>

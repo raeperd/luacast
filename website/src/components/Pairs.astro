@@ -10,7 +10,7 @@ interface Props {
 const { id, title, pairs } = Astro.props;
 ---
 
-<div id={id} class="scroll-mt-6">
+<div id={id} class="scroll-mt-6" style={`view-timeline-name: --${id}`}>
   <h3 class="border-b border-rule pb-3 font-display text-h3">{title}</h3>
   <dl>
     {

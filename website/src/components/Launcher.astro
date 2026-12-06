@@ -56,11 +56,14 @@ const blink = [
 const query = "col-start-1 row-start-1 flex items-center gap-[0.1em]";
 const caret = "h-[1em] w-[0.06em] bg-on-bar";
 const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
+// Shiki makes every block a tab stop. web.lua scrolls only under 370px, where Chrome and Firefox
+// make a scroller a stop by themselves, so it is one nowhere else.
+const noTabStop = { pre: (node: { properties: Record<string, unknown> }) => void delete node.properties.tabindex };
 ---
 
 <!-- The app icon's bar: it starts at the page's left margin and runs off the right edge. Its text
      size is set here, so the panel under it can measure itself in the bar's ems. -->
-<div class="group/hero pt-4 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-14">
+<div class="group/hero pt-4 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-14">
   <div class="relative z-10 flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight whitespace-nowrap text-on-bar selection:bg-on-bar selection:text-bar">
     <Crescent class="size-[1.2em] shrink-0" />
     <div class="grid">
@@ -92,7 +95,7 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
           searches.map(({ text }, index) => (
             <label class="group/chip flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
               <input type="radio" name="search" id={`search-${index}`} checked={index === 0} class="peer sr-only" />
-              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar peer-focus-visible:focus-ring group-hover/chip:border-ink">
+              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar peer-focus-visible:focus-ring group-hover/chip:border-ink group-active/chip:bg-rule group-active/chip:text-ink peer-checked:group-hover/chip:bg-bar/85 peer-checked:group-active/chip:bg-bar/70 peer-checked:group-active/chip:text-on-bar">
                 {text}
               </span>
             </label>
@@ -100,8 +103,10 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
         }
       </fieldset>
       <!-- Every search is laid in one cell, and web.lua, printed whole, sets its height. A bundled
-           file takes no height of its own: its first 16 lines, more than the cell has room for,
-           fill what its rows leave and fade out at the end. web.lua never scrolls: on a narrow phone it wraps. -->
+           file shows the first lines that fit in it over its own name, which takes two lines on a
+           phone: 10 under one row, and a second row takes the room of three. No Lua wraps, so a
+           line longer than the panel scrolls sideways: with the small right padding web.lua's
+           longest fits a 370px phone, and scrolls on a narrower one. -->
       <div class="grid">
         {
           searches.map(({ rows, enter }, index) => (
@@ -114,7 +119,7 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
                       <span class="block truncate text-base/5 md:text-lg/6">{row.title}</span>
                       <span class="block truncate text-xs/4 text-soft">{row.subtitle}</span>
                     </span>
-                    <span class="text-xs text-soft">{row.source}</span>
+                    <span class="text-xs text-soft max-xs:sr-only">{row.source}</span>
                   </li>
                 ))}
               </ul>
@@ -123,18 +128,17 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
               </p>
               {files[index] ? (
                 <>
-                  <div class="relative min-h-0 flex-1 mask-b-from-[calc(100%-3.5rem)] mask-b-to-[calc(100%-0.5rem)] md:mask-r-from-[calc(100%-4rem)]">
-                    <Code code={files[index].split("\n", 16).join("\n")} lang="lua" theme="css-variables" wrap={null} tabindex="-1" class:list={[code, "absolute inset-0 overflow-hidden! py-3 wrap-anywhere whitespace-pre-wrap md:py-4 md:whitespace-pre"]} />
-                  </div>
-                  <p class:list={[code, "flex flex-wrap justify-between gap-x-4 pb-3 font-mono text-soft md:pb-4"]}>
-                    <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="group/file -my-3.5 py-3.5 text-ink underline outline-none hover:decoration-ink">
-                      <span class="group-focus-visible/file:focus-ring">app/extensions/{rows[0].source}/init.lua</span>
+                  <Code code={files[index].split("\n", 13 - 3 * rows.length).join("\n")} lang="lua" theme="css-variables" role="region" aria-label={`app/extensions/${rows[0].source}/init.lua`} class:list={[code, "scroll-shade-x-timeline py-3 md:py-4"]} />
+                  <!-- The link's target is as tall as the line under the file, so the words take the ring and the pressed ground. -->
+                  <p class:list={[code, "mt-auto flex flex-wrap justify-between gap-x-4 border-t border-rule py-2 font-mono text-soft md:py-3"]}>
+                    <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="group/file -my-2 py-2 text-ink underline outline-none hover:decoration-ink active:bg-transparent md:-my-3 md:py-3">
+                      <span class="rounded-sm group-focus-visible/file:focus-ring group-active/file:bg-rule">app/extensions/{rows[0].source}/init.lua</span>
                     </a>
                     {files[index].trimEnd().split("\n").length} lines
                   </p>
                 </>
               ) : (
-                <Code code={web} lang="lua" theme="css-variables" wrap tabindex="-1" class:list={[code, "py-3 max-md:pr-1.5 md:py-4"]} />
+                <Code code={web} lang="lua" theme="css-variables" transformers={[noTabStop]} class:list={[code, "scroll-shade-x-timeline py-3 max-md:pr-1.5 md:py-4"]} />
               )}
             </div>
           ))
