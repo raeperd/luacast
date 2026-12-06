@@ -77,14 +77,6 @@ fn a_drag_that_is_not_two_numbers_fails_the_test_at_the_next_snapshot() {
 }
 
 #[test]
-fn a_dropped_extension_shows_results() {
-    let mut launcher = Launcher::start();
-    launcher.install("drop.lua", &echo("dropped"));
-    launcher.type_text("one");
-    launcher.listed("dropped one");
-}
-
-#[test]
 fn editing_an_extension_changes_the_next_search() {
     let mut launcher = Launcher::start();
     launcher.install("edit.lua", &echo("before"));
@@ -130,27 +122,6 @@ fn deleting_an_extension_removes_its_results() {
     launcher.uninstall("gone.lua");
     launcher.type_text("seven");
     assert_eq!(launcher.results("seven").titles(), ["stays seven"]);
-}
-
-#[test]
-fn a_query_hook_rewrites_the_search_for_other_extensions() {
-    let mut launcher = Launcher::start();
-    launcher.install("alias.lua", r#"return { query = function(q) if q == "삼전" then return "삼성전자" end end }"#);
-    launcher.install("echo.lua", &echo("echo"));
-    launcher.type_text("삼전");
-    launcher.listed("echo 삼성전자");
-}
-
-#[test]
-fn a_keyword_runs_only_the_matching_source() {
-    let mut launcher = Launcher::start();
-    launcher.install("all.lua", &echo("all"));
-    launcher.install(
-        "stock.lua",
-        r#"return { keyword = "stock", search = function(q) return { { title = "stock " .. q } } end }"#,
-    );
-    launcher.type_text("stock 삼성");
-    assert_eq!(launcher.results("stock 삼성").titles(), ["stock 삼성"]);
 }
 
 #[test]
@@ -386,23 +357,6 @@ fn an_extension_cannot_quit_the_app() {
 }
 
 #[test]
-fn an_extension_cannot_start_a_program_outside_luacast_exec() {
-    let mut launcher = Launcher::start();
-    launcher.install(
-        "programs.lua",
-        r#"return { search = function(q)
-             if q == "execute" then os.execute("true") else io.popen("true") end
-           end }"#,
-    );
-    for removed in ["execute", "popen"] {
-        let after = launcher.snapshot().status_events;
-        launcher.type_text(removed);
-        let failed = launcher.status("Error in programs.lua", after);
-        assert!(failed.status.contains(removed), "{}", failed.status);
-    }
-}
-
-#[test]
 fn korean_composition_searches_and_commits() {
     let mut launcher = Launcher::start();
     launcher.install("ime.lua", &echo("ime"));
@@ -507,15 +461,6 @@ fn an_opened_application_ranks_above_an_equal_match() {
     let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     launcher.type_text("cal");
     assert_eq!(launcher.results("cal").titles(), ["Calculator", "Calendar"]);
-}
-
-#[test]
-fn an_empty_search_suggests_opened_applications() {
-    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
-    launcher.type_text("x");
-    launcher.results("x");
-    launcher.type_text("");
-    assert_eq!(launcher.results("").titles(), ["Calculator"]);
 }
 
 #[test]

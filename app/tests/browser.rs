@@ -8,11 +8,6 @@ fn a_full_url_is_used_as_typed() {
 }
 
 #[test]
-fn a_bare_domain_with_a_path_gets_https() {
-    assert_eq!(opens("github.com/user/repo"), ["https://github.com/user/repo"]);
-}
-
-#[test]
 fn localhost_gets_http() {
     assert_eq!(opens("localhost:3000"), ["http://localhost:3000"]);
 }

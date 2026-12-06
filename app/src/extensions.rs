@@ -39,7 +39,6 @@ unsafe extern "C" {
 struct Extension {
     jobs: mpsc::Sender<Job>,
     declared: Declared,
-    bundled: bool,
 }
 
 impl Extension {
@@ -260,11 +259,6 @@ impl Engine {
         rx
     }
 
-    pub fn loaded(&self) -> Vec<snapshot::Extension> {
-        let map = self.extensions.lock().unwrap();
-        map.iter().map(|(n, e)| snapshot::Extension { name: n.clone(), bundled: e.bundled }).collect()
-    }
-
     pub fn copied(&self, copy: impl FnOnce() -> Option<Value>) {
         let hooks: Vec<_> = self.extensions.lock().unwrap().values().filter(|e| e.declared.copied).cloned().collect();
         if let Some(copy) = (!hooks.is_empty()).then(copy).flatten() {
@@ -357,13 +351,13 @@ impl Engine {
             self.extensions.lock().unwrap().remove(name);
             return crate::emit(Event::Status(None, format!("Removed {name}")));
         };
-        let (bundled, started) = (!entry.starts_with(&self.dir), Instant::now());
+        let started = Instant::now();
         let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
         let (current, thread_name) = (self.current.clone(), name.to_string());
         thread::spawn(move || run_vm(thread_name, entry, current, loaded, queue));
         match load_result.recv() {
             Ok(Ok(declared)) => {
-                self.extensions.lock().unwrap().insert(name.into(), Extension { jobs, declared, bundled });
+                self.extensions.lock().unwrap().insert(name.into(), Extension { jobs, declared });
                 crate::emit(Event::Status(None, format!("Loaded {name} in {} ms", started.elapsed().as_millis())));
             }
             other => {

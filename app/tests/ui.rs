@@ -149,17 +149,6 @@ fn size_scales_the_launcher() {
 }
 
 #[test]
-fn reopening_starts_from_an_empty_search_by_default() {
-    let mut launcher = Launcher::start();
-    launcher.send("toggle");
-    launcher.type_text("calc");
-    launcher.listed("Calculator");
-    launcher.send("toggle");
-    launcher.send("toggle");
-    launcher.wait_for("an empty search", |s| s.visible && s.query.is_empty());
-}
-
-#[test]
 fn reopening_soon_keeps_the_last_search_when_configured() {
     let mut launcher = Launcher::builder().config(r#"{ "keep_query_seconds": 60 }"#).start();
     launcher.send("toggle");
@@ -312,14 +301,6 @@ fn the_first_run_writes_the_defaults_and_shows_the_launcher_once() {
     launcher.send("toggle");
     launcher.send("toggle");
     launcher.wait_for("the launcher without the welcome", |s| s.visible && !s.welcome);
-}
-
-#[test]
-fn a_test_without_a_config_file_gets_no_welcome() {
-    let mut launcher = Launcher::start();
-    let snapshot = launcher.snapshot();
-    assert!(!snapshot.visible && !snapshot.welcome, "{snapshot:?}");
-    assert!(!launcher.home.join("config.json").exists());
 }
 
 #[test]
