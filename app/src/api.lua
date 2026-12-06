@@ -4,6 +4,9 @@
 
 -- luacast's own stdin and stdout carry its control protocol, and its process and locale are shared.
 os.exit, os.setlocale = nil, nil
+-- Nothing stops a program these start, so its call outlives a cancel and the time limit, and the
+-- program inherits luacast's open files and ignored SIGPIPE. luacast.exec has neither fault.
+os.execute, io.popen = nil, nil
 local devnull = io.open("/dev/null", "r")
 if devnull then
   io.input(devnull)

@@ -28,8 +28,9 @@ Use Lua 5.4 linked into luacast, not a bundled Lua subprocess.
 
 ## Consequences
 
-- An extension stops only at an instruction count, or inside `luacast.exec` and `luacast.sleep`. A blocking `os.execute`, `io.popen` or `io.read` runs to its end.
+- An extension stops only at an instruction count, or inside `luacast.exec` and `luacast.sleep`. A blocking read, such as `file:read` on a FIFO, runs to its end.
 - A stopped search may leave the extension's own tables half updated, since its Lua state lives on.
 - `os.exit` and `os.setlocale` are removed from extensions, because they would act on the whole app.
+- `os.execute` and `io.popen` are removed too, because nothing could stop the program they start. `luacast.exec` replaces both.
 - Reversing touches `app/src/extensions.rs`, `app/src/api.lua`, `app/lua.c`, `app/build.rs`, `app/Cargo.toml`, `scripts/package.sh` and `scripts/bench-json.sh`.
 - Revisit if an extension crashes or hangs luacast in normal use, or luacast starts installing extensions the user has not read.
