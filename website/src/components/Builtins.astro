@@ -1,0 +1,68 @@
+---
+// The built-in features as the launcher answers them: what you type, the row that comes back,
+// drawn as Launcher.astro draws its selected row, and what that row does. The page's two kinds of
+// search make the two groups, so each sentence about ranking sits over the rows it describes.
+
+// A bundled extension's icon.svg is the icon of its rows in the app too. apps has none: an app's
+// row shows the app's own icon, which the hero stands in for with a letter tile.
+const icons = import.meta.glob<string>("../../../app/extensions/*/icon.svg", { query: "?raw", import: "default", eager: true });
+// What you type, the row's title, subtitle and source extension, and what the row does.
+const groups = [
+  {
+    title: "In every search",
+    lead: "Rows from every source share one list, sorted by score. A direct answer such as 2+2 beats a name match, and the apps you open often move up.",
+    items: [
+      ["cal", "Calendar", "/System/Applications/Calendar.app", "apps", "Opens apps. An empty search lists your favourites and the apps you open most."],
+      ["12% of 80", "9.6", "12% of 80", "calculator", "Calculates, and converts units, currencies and time zones. Enter copies the result."],
+      ["wifi", "Wi-Fi", "System Settings", "settings", "Finds System Settings panes. Enter opens the pane."],
+      ["lock", "Lock Screen", "System Action", "system", "Lock Screen, Sleep, volume, media keys, Empty Trash and more."],
+      ["github.com", "Open in Browser", "https://github.com", "browser", "Opens the address in your default browser."],
+    ],
+  },
+  {
+    title: "Behind a keyword",
+    lead: "A keyword such as emoji or clip followed by a space runs only that extension.",
+    items: [
+      ["emoji rocket", "🚀 rocket", "travel & places transport-air", "emoji", "Lists matching emoji. Enter pastes one into the app you were in."],
+      ["clip", "open dist/luacast.app", "just now · 1 line", "clipboard", "Clipboard history, newest first. Copied files, images and colours are kept too."],
+      ["file invoice", "invoice.pdf", "~/Documents", "files", "Asks Spotlight for files in your home folder."],
+      ["uninstall keynote", "Uninstall Keynote", "3 leftover items", "uninstall", "Moves an app and its leftovers in ~/Library to the Trash, after you confirm."],
+    ],
+  },
+];
+---
+
+<!-- Each group lays its heading, lead and rows on the outer grid's rows, so the two lists start level. -->
+<div class="mt-10 grid gap-x-12 gap-y-14 lg:grid-cols-2">
+  {
+    groups.map(({ title, lead, items }) => (
+      <div class="row-span-3 grid grid-rows-subgrid gap-y-0">
+        <h3 class="font-display text-xl font-semibold tracking-tight">{title}</h3>
+        <p class="mt-2 max-w-[46ch] text-soft">{lead}</p>
+        <dl class="mt-6 flex flex-col gap-6">
+          {items.map(([typed, row, subtitle, source, does]) => (
+            <div class="grid gap-x-4 gap-y-2 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+              <!-- The bar's caret after the text, still: this is typed, the row under it is returned. -->
+              <dt class="font-mono text-sm/6 font-medium after:ml-0.5 after:inline-block after:h-[1.1em] after:w-px after:bg-ink after:align-text-bottom sm:pt-4">{typed}</dt>
+              <dd class="flex h-12 items-center gap-2.5 rounded-full bg-rule pr-3 pl-2 font-system sm:h-14 sm:gap-4 sm:pr-4 sm:pl-3">
+                <span
+                  class:list={[
+                    "grid size-7 shrink-0 place-items-center rounded-md text-sm sm:size-9 sm:text-base [&>svg]:size-2/3 [&>svg]:stroke-soft",
+                    source === "apps" ? "bg-red-500 text-white" : "bg-page",
+                  ]}
+                  set:html={icons[`../../../app/extensions/${source}/icon.svg`] ?? row[0]}
+                />
+                <span class="min-w-0 grow">
+                  <span class="block truncate text-base/5 sm:text-lg/6">{row}</span>
+                  <span class="block truncate text-xs/4 text-soft">{subtitle}</span>
+                </span>
+                <span class="text-xs text-soft">{source}</span>
+              </dd>
+              <dd class="text-soft sm:col-start-2">{does}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    ))
+  }
+</div>
