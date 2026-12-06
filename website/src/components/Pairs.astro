@@ -1,5 +1,5 @@
 ---
-// A titled list of keys, each with what it does. A term's words are chords, but for `or` and `to`.
+// A titled list of keys, each with what it does, as HTML. A term's words are chords, but for `or` and `to`.
 import Keys from "./Keys.astro";
 
 interface Props {
@@ -19,7 +19,7 @@ const { id, title, pairs } = Astro.props;
           <dt class="flex flex-wrap items-center gap-x-1.5 gap-y-1 self-start text-sm/6">
             {term.split(" ").map((chord) => (/^[a-z]+$/.test(chord) ? chord : <Keys chord={chord} />))}
           </dt>
-          <dd class="text-soft">{meaning}</dd>
+          <dd class="text-soft" set:html={meaning} />
         </div>
       ))
     }

@@ -131,6 +131,14 @@
   :where(p, dd) a:focus-visible {
     outline-offset: -2px;
   }
+  /* What you type and where a file is, named in a sentence. A code block's `code` is a child of
+     its `pre` and a build command's of its `li`, so neither is matched. */
+  :where(p, dd) > code {
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    white-space: nowrap;
+  }
   pre {
     scrollbar-width: thin;
   }
