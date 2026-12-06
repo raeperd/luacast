@@ -203,8 +203,10 @@ fn a_running_app_offers_quit_restart_and_force_quit_and_quit_ends_it() {
     }
     assert_eq!(actions, while_running);
     assert!(quit, "Quit did not end Calculator");
-    launcher.type_text("calcu");
-    assert_eq!(launcher.results("calcu").rows[0].actions, always);
+    // A text the loop above never typed: typing the one it ended on searches nothing, and the rows
+    // from before Quit stay.
+    launcher.type_text("calculator");
+    assert_eq!(launcher.results("calculator").rows[0].actions, always);
 }
 
 #[test]
