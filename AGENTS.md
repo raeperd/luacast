@@ -25,7 +25,7 @@ Tests are integration tests against the real app, driven through the harness in 
 
 ## Website
 
-The landing page is an Astro project in `website/`, styled with Tailwind and built from `.astro` components only, with no UI framework and no client script. Run pnpm from `website/`: `pnpm dev` serves it and `pnpm build` must pass. Its text describes what the app does today, so change it with the feature it describes. The Vercel project `luacast` (root directory `website/`) deploys main to https://www.1search.app and builds a preview only for pull requests that change `website/` (`ignoreCommand` in `website/vercel.json`). Vercel's own pull request comments are off; `.github/workflows/website-preview.yml` posts the preview link instead.
+The landing page is an Astro project in `website/`, styled with Tailwind and built from `.astro` components only, with no UI framework and no client script. Run pnpm from `website/`: `pnpm dev` serves it and `pnpm build` must pass. Its text describes what the app does today, so change it with the feature it describes. `public/og.png`, the image a shared link shows, is a picture of the hero: after a change to the hero, `pnpm og` draws it again. The Vercel project `luacast` (root directory `website/`) deploys main to https://www.1search.app and builds a preview only for pull requests that change `website/` (`ignoreCommand` in `website/vercel.json`). Vercel's own pull request comments are off; `.github/workflows/website-preview.yml` posts the preview link instead.
 
 ## Pull requests
 

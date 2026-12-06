@@ -120,6 +120,17 @@
     text-decoration-thickness: max(1px, 0.06em);
     text-underline-offset: 0.25em;
   }
+  /* A link in a line of text is as tall as its font's box, 18 to 20px here. Padding on an inline
+     box moves no line, and makes the link taller than the 24px a pointer target needs. The margin
+     takes the padding back off the words beside it, and the focus ring comes in by as much, so it
+     stays where it was, off the lines above and below. */
+  :where(p, dd) a {
+    margin-inline: -0.25rem;
+    padding: 0.25rem;
+  }
+  :where(p, dd) a:focus-visible {
+    outline-offset: -2px;
+  }
   pre {
     scrollbar-width: thin;
   }
@@ -143,6 +154,12 @@
   kbd + kbd {
     margin-left: 0.2em;
   }
+}
+
+/* The focus ring, for a target that is larger than what it shows: the part that shows takes it. */
+@utility focus-ring {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
 }
 
 /* A horizontal scroller's cue that it has more: a shade at each edge, which a patch of the ground,
