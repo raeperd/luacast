@@ -4,7 +4,7 @@
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use support::*;
 
@@ -57,16 +57,10 @@ fn declining_moves_nothing() {
 fn confirming_moves_the_app_and_its_leftovers_to_the_trash() {
     let mut launcher = start("yes");
     enter(&mut launcher);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while OWNED.iter().any(|path| launcher.home.join(path).exists()) {
-        assert!(
-            Instant::now() < deadline,
-            "still there: {:?} ({})",
-            existing(&launcher.home, &OWNED),
-            launcher.snapshot().status
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    let home = launcher.home.clone();
+    launcher.wait_within(Duration::from_secs(10), "the app and leftovers to be trashed", |_| {
+        OWNED.iter().all(|path| !home.join(path).exists())
+    });
     assert_eq!(existing(&launcher.home, &KEPT).len(), KEPT.len());
 }
 

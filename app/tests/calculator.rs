@@ -3,15 +3,13 @@ mod support;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use support::*;
 
 fn launcher_with_calculator() -> Launcher {
     let mut launcher = Launcher::start();
-    let staged = launcher.home.join("calculator");
-    std::os::unix::fs::symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/extensions/calculator"), &staged).unwrap();
-    launcher.move_in(&staged, "calculator");
+    launcher.install_bundled("calculator");
     launcher
 }
 
@@ -25,12 +23,7 @@ fn arithmetic_shows_the_result_and_enter_copies_it() {
     let mut launcher = launcher_with_calculator();
     launcher.type_text("(3 + 4)*2");
     assert_eq!(calculator_rows(&launcher.listed("14")), [("14", "(3 + 4) × 2")]);
-    launcher.send("enter");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while clipboard() != "14" && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(100));
-    }
-    assert_eq!(clipboard(), "14");
+    copy_selected(&mut launcher, "14");
 }
 
 #[test]
@@ -172,11 +165,7 @@ fn times_are_shown_in_other_time_zones() {
 /// Presses Enter on the selected row and waits for its answer on the clipboard.
 fn copy_selected(launcher: &mut Launcher, expected: &str) {
     launcher.send("enter");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while clipboard() != expected && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(100));
-    }
-    assert_eq!(clipboard(), expected);
+    wait_until("the answer on the clipboard", || clipboard() == expected);
 }
 
 #[test]
@@ -192,12 +181,7 @@ fn copied_answers_are_listed_by_calc_newest_first() {
     launcher.type_text("calc");
     assert_eq!(calculator_rows(&launcher.results("calc")), [("9", "3 × 3"), ("4", "2 + 2")]);
     set_clipboard("something else");
-    launcher.send("enter");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while clipboard() != "9" && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(100));
-    }
-    assert_eq!(clipboard(), "9");
+    copy_selected(&mut launcher, "9");
 }
 
 #[test]

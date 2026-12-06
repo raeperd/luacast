@@ -167,10 +167,7 @@ fn a_running_app_offers_quit_restart_and_force_quit_and_quit_ends_it() {
     assert_eq!(launcher.results("calcu").rows[0].actions, always);
 
     Command::new("open").arg("/System/Applications/Calculator.app").status().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !running() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(100));
-    }
+    wait_until("Calculator to start", running);
     // The launcher learns of the new app on its next run loop turn, so search until it does.
     let while_running = [
         "Show in Finder",
@@ -259,15 +256,9 @@ fn act_on(launcher: &mut Launcher, query: &str, action: &str) {
 
 fn wait_for_config(launcher: &Launcher, check: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
     let file = launcher.home.join("config.json");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let config = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        if let Some(config) = config.filter(|config| check(config)) {
-            return config;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting for the config");
-        thread::sleep(Duration::from_millis(50));
-    }
+    let read = || std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    wait_until("the config", || read().is_some_and(|config| check(&config)));
+    read().unwrap()
 }
 
 #[test]

@@ -197,7 +197,6 @@ impl Engine {
             if !engine.is_current(seq) {
                 return;
             }
-            crate::emit(Event::Search(seq, Search::Started));
             let mut rows: Vec<snapshot::Row> = Vec::new();
             for batch in engine.ask(query, Some(seq)) {
                 if !engine.is_current(seq) {
