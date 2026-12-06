@@ -131,9 +131,9 @@ end
 
 return {
   keyword = "uninstall",
-  search = function(q, ctx)
-    -- The app also runs keyword extensions on plain searches; apps are listed only for `uninstall`.
-    if not ctx.keyword or q == "" then
+  keyword_only = true,
+  search = function(q)
+    if q == "" then
       return {}
     end
     local library = luacast.config.library_dir

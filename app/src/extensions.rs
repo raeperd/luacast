@@ -37,6 +37,7 @@ impl Extension {
 #[derive(Clone, serde::Deserialize)]
 struct Declared {
     keyword: Option<String>,
+    keyword_only: bool,
     query: bool,
     empty: bool,
     copied: bool,
@@ -246,7 +247,9 @@ impl Engine {
             let text = if kw.is_some() { rest.trim() } else { query.trim() };
             let (tx, rx) = mpsc::channel::<Vec<snapshot::Row>>();
             let matching = exts.iter().filter(|e| {
-                kw.map_or(!text.is_empty() || e.declared.empty, |k| e.declared.keyword.as_deref() == Some(k))
+                kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
+                    e.declared.keyword.as_deref() == Some(k)
+                })
             });
             for ext in matching {
                 let (q, has_kw, tx) = (text.to_string(), kw.is_some(), tx.clone());

@@ -32,6 +32,7 @@ scripts/verify-hotkey-focus.sh  # the real shortcut and Korean IME, on an unlock
 ## Extensions
 
 - A file `~/.luacast/extensions/<name>.lua`, or a folder with `init.lua`, returning a table with `search`
+- `keyword_only = true` beside `keyword` keeps the extension out of every search that does not start with its keyword
 - The `luacast` table gives HTTP, JSON, `exec`, files, a store and the clipboard
 - Example: copy `examples/extensions/stock` to `~/.luacast/extensions/` and type `stock 삼성`
 

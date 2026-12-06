@@ -30,8 +30,9 @@ return {
 local api = "https://en.wikipedia.org/w/rest.php/v1/search/title?q="
 return {
   keyword = "wiki",
-  search = function(q, ctx)
-    if not ctx.keyword or q == "" then return {} end
+  keyword_only = true,  -- skipped unless \`wiki\` is typed
+  search = function(q)
+    if q == "" then return {} end
     local body = luacast.http.get(api .. luacast.url.encode(q))
     local rows = {}
     for i, page in ipairs(luacast.json.decode(body).pages) do
@@ -57,8 +58,9 @@ return {
     code: `-- ~/.luacast/extensions/count.lua
 return {
   keyword = "count",
-  search = function(q, ctx)
-    if not ctx.keyword or q == "" then return {} end
+  keyword_only = true,
+  search = function(q)
+    if q == "" then return {} end
     local n = luacast.store.get(q) or 0
     return {
       {

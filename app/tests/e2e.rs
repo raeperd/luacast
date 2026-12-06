@@ -154,6 +154,27 @@ fn a_keyword_runs_only_the_matching_source() {
 }
 
 #[test]
+fn a_keyword_only_extension_is_not_called_on_a_plain_search() {
+    let mut launcher = Launcher::start();
+    let log = launcher.home.join("called.log");
+    launcher.install("all.lua", &echo("all"));
+    launcher.install(
+        "only.lua",
+        &format!(
+            r#"return {{ keyword = "only", keyword_only = true, search = function(q)
+                 local log = io.open({log:?}, "a") log:write(q, "\n") log:close()
+                 return {{ {{ title = "only " .. q }} }}
+               end }}"#
+        ),
+    );
+    launcher.type_text("plain");
+    assert_eq!(launcher.results("plain").titles(), ["all plain"]);
+    launcher.type_text("only this");
+    assert_eq!(launcher.results("only this").titles(), ["only this"]);
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "this\n");
+}
+
+#[test]
 fn a_folder_extension_can_require_its_own_modules() {
     let mut launcher = Launcher::start();
     let staged = launcher.home.join("greeter");

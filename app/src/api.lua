@@ -924,6 +924,7 @@ end
 
 local declared = {
   keyword = type(module.keyword) == "string" and module.keyword or nil,
+  keyword_only = module.keyword_only == true,
   query = module.query ~= nil,
   empty = module.empty == true,
   copied = module.copied ~= nil,
