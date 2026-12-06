@@ -1,7 +1,7 @@
 ---
 // The hero is the launcher at page size. The headline is the text typed in its search bar, the
-// rows that search returns hang under the bar, and under the rows is the Lua file they come from.
-// Radio inputs switch between the searches, so the demo needs no script.
+// example searches and the rows a search returns hang under the bar, and under the rows is the Lua
+// file they come from. Radio inputs switch between the searches, so the demo needs no script.
 import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
 import Keys from "./Keys.astro";
@@ -33,21 +33,29 @@ const searches = [
   { text: "Bring your own search.", rows: [{ tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your default browser." },
   { text: "cal", rows: [app("Calendar", "bg-red-600 text-white"), app("Calculator", "bg-orange-700 text-white")], enter: "opens Calendar." },
   { text: "12% of 80", rows: [{ tone: "", title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
-  { text: "blue", rows: [{ tone: "", title: "Bluetooth", subtitle: "System Settings", source: "settings" }], enter: "opens the pane." },
-  { text: "lock", rows: [{ tone: "", title: "Lock Screen", subtitle: "System Action", source: "system" }], enter: "locks the screen." },
   { text: "emoji rocket", rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: "pastes it into the app you were in." },
 ];
-// Tailwind only emits a class it finds written out, so the one that shows search n is spelled here.
+// Each search's bundled file as it ships, read at build time. web.lua has none: it is printed above.
+const bundled = import.meta.glob<string>("../../../app/extensions/*/init.lua", { query: "?raw", import: "default", eager: true });
+const files = searches.map(({ rows }) => bundled[`../../../app/extensions/${rows[0].source}/init.lua`]);
+// Tailwind only emits a class it finds written out, so the ones for search n are spelled here: the
+// one that shows it, and the one that blinks its caret. The caret blinks a few times and rests, and
+// taking the animation off a search that is not picked starts it again when it is.
 const shown = [
   "group-has-[#search-0:checked]/hero:visible",
   "group-has-[#search-1:checked]/hero:visible",
   "group-has-[#search-2:checked]/hero:visible",
   "group-has-[#search-3:checked]/hero:visible",
-  "group-has-[#search-4:checked]/hero:visible",
-  "group-has-[#search-5:checked]/hero:visible",
+];
+const blink = [
+  "motion-safe:group-has-[#search-0:checked]/hero:animate-caret",
+  "motion-safe:group-has-[#search-1:checked]/hero:animate-caret",
+  "motion-safe:group-has-[#search-2:checked]/hero:animate-caret",
+  "motion-safe:group-has-[#search-3:checked]/hero:animate-caret",
 ];
 const query = "col-start-1 row-start-1 flex items-center gap-[0.1em]";
-const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
+const caret = "h-[1em] w-[0.06em] bg-on-bar";
+const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
 ---
 
 <!-- The app icon's bar: it starts at the page's left margin and runs off the right edge. Its text
@@ -58,13 +66,13 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
     <div class="grid">
       <!-- Another search covers the headline without taking it from a screen reader. -->
       <h1 class:list={[query, "group-has-[input:not(#search-0):checked]/hero:opacity-0"]}>
-        {searches[0].text}<span class={caret}></span>
+        {searches[0].text}<span class:list={[caret, blink[0]]}></span>
       </h1>
       {
         searches.slice(1).map(({ text }, index) => (
           <p aria-hidden="true" class:list={[query, "invisible", shown[index + 1]]}>
             {text}
-            <span class={caret} />
+            <span class:list={[caret, blink[index + 1]]} />
           </p>
         ))
       }
@@ -75,10 +83,34 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
     <!-- The top half-bar of the panel is behind the bar. The left margin is the bar's text offset
          less a row's, so a row's title starts under the headline and its icon under the crescent. -->
     <div class="-mt-[0.95em] ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)]">
+      <!-- The searches come before their rows, so picking one and reading on meets what it returned. -->
+      <fieldset class="flex min-w-0 flex-wrap items-center gap-2 border-b border-rule px-2.5 py-2.5 md:px-5">
+        <legend class="sr-only">Example searches</legend>
+        <span class="font-sans text-xs text-soft">Try</span>
+        {
+          searches.map(({ text }, index) => (
+            <>
+              <input
+                type="radio"
+                name="search"
+                id={`search-${index}`}
+                checked={index === 0}
+                class="sr-only [&:checked+label]:border-bar [&:checked+label]:bg-bar [&:checked+label]:text-on-bar"
+              />
+              <label for={`search-${index}`} class="cursor-pointer rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs hover:border-ink">
+                {text}
+              </label>
+            </>
+          ))
+        }
+      </fieldset>
+      <!-- Every search is laid in one cell, and web.lua, printed whole, sets its height. A bundled
+           file takes no height of its own: its first 16 lines, more than the cell has room for,
+           fill what its rows leave and fade out at the end. -->
       <div class="grid">
         {
           searches.map(({ rows, enter }, index) => (
-            <div class:list={["invisible col-start-1 row-start-1 min-w-0", shown[index]]}>
+            <div class:list={["invisible col-start-1 row-start-1 flex min-w-0 flex-col", shown[index]]}>
               <ul class="p-1 pt-2 md:p-2 md:pt-3">
                 {rows.map((row, selected) => (
                   <li class:list={["flex h-12 items-center gap-2.5 rounded-full pr-3 pl-2 md:h-14 md:gap-4 md:pr-4 md:pl-3", selected === 0 && "bg-rule"]}>
@@ -91,51 +123,28 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
                   </li>
                 ))}
               </ul>
-              <p class="px-3 pt-1 pb-3 text-sm text-soft md:px-5">
+              <p class="border-b border-rule px-3 pt-1 pb-3 text-sm text-soft md:px-5">
                 <Keys chord="↵" class="mr-1.5" />{enter}
               </p>
-              {index === 0 ? (
-                <Code
-                  code={web}
-                  lang="lua"
-                  theme="css-variables"
-                  class="border-t border-rule px-3 py-3 text-xs/[1.125rem] md:px-5 md:py-4 md:text-[0.8125rem]/[1.375rem]"
-                />
+              {files[index] ? (
+                <>
+                  <div class="relative min-h-0 flex-1 mask-b-from-[calc(100%-3.5rem)] mask-b-to-[calc(100%-0.5rem)] md:mask-r-from-[calc(100%-4rem)]">
+                    <Code code={files[index].split("\n", 16).join("\n")} lang="lua" theme="css-variables" wrap={null} tabindex="-1" class:list={[code, "absolute inset-0 overflow-hidden! py-3 wrap-anywhere whitespace-pre-wrap md:py-4 md:whitespace-pre"]} />
+                  </div>
+                  <p class:list={[code, "flex flex-wrap justify-between gap-x-4 pb-3 font-mono text-soft md:pb-4"]}>
+                    <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="text-ink underline hover:decoration-ink">
+                      app/extensions/{rows[0].source}/init.lua
+                    </a>
+                    {files[index].trimEnd().split("\n").length} lines
+                  </p>
+                </>
               ) : (
-                <p class="border-t border-rule px-3 py-3 font-mono text-xs/[1.125rem] text-soft md:px-5 md:py-4 md:text-[0.8125rem]/[1.375rem]">
-                  -- a bundled extension, and a Lua file too
-                  <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="block w-fit text-ink underline hover:decoration-ink">
-                    app/extensions/{rows[0].source}/init.lua
-                  </a>
-                </p>
+                <Code code={web} lang="lua" theme="css-variables" class:list={[code, "py-3 md:py-4"]} />
               )}
             </div>
           ))
         }
       </div>
-      <fieldset class="flex min-w-0 flex-wrap items-center gap-2 border-t border-rule px-2.5 py-2.5 md:px-5">
-        <legend class="sr-only">Example searches</legend>
-        <span class="font-sans text-xs text-soft">Try</span>
-        {
-          searches.map(({ text }, index) => (
-            <>
-              <input
-                type="radio"
-                name="search"
-                id={`search-${index}`}
-                checked={index === 0}
-                class="sr-only [&:checked+label]:border-ink [&:checked+label]:bg-rule"
-              />
-              <label
-                for={`search-${index}`}
-                class="cursor-pointer rounded-full border border-rule px-2.5 py-1 font-mono text-xs hover:border-ink"
-              >
-                {text}
-              </label>
-            </>
-          ))
-        }
-      </fieldset>
     </div>
     <!-- The bar hides the panel's top half-bar, so the copy centres on what shows. -->
     <div class="lg:pt-[0.95em]">
