@@ -19,7 +19,7 @@ fn without_a_config_file_the_defaults_apply() {
 
 #[test]
 fn the_config_file_sets_theme_and_hotkey_and_changes_apply_while_running() {
-    let mut launcher = Launcher::start_with_config(r#"{ "theme": "light", "hotkey": "ctrl+alt+shift+space" }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "theme": "light", "hotkey": "ctrl+alt+shift+space" }"#).start();
     launcher.send("toggle");
     let snapshot = launcher.wait_for("the light theme", |s| s.visible && s.theme == "light" && s.hotkey.is_some());
     assert_eq!(snapshot.hotkey.as_deref(), Some("ctrl+alt+shift+space"));
@@ -68,7 +68,7 @@ fn cmd_comma_opens_the_config_file_in_the_editor() {
 
 #[test]
 fn cmd_digit_opens_that_row_of_an_empty_search() {
-    let mut launcher = Launcher::start_with_opened(&["Calculator.app", "Activity Monitor.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app", "Activity Monitor.app"]).start();
     launcher.send("toggle");
     let snapshot = launcher.wait_for("two suggestions", |s| s.rows.len() == 2 && !s.searching);
     launcher.send("key cmd+2");
@@ -121,7 +121,7 @@ fn cmd_enter_performs_the_first_action() {
 
 #[test]
 fn a_search_hotkey_opens_its_search_and_closes_it_again() {
-    let mut launcher = Launcher::start_with_config(r#"{ "hotkeys": { "ctrl+alt+shift+9": "zq " } }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "hotkeys": { "ctrl+alt+shift+9": "zq " } }"#).start();
     launcher.install(
         "zq.lua",
         r#"return { keyword = "zq", search = function(q) return { { title = "zq list", copy = "zq" } } end }"#,
@@ -136,7 +136,7 @@ fn a_search_hotkey_opens_its_search_and_closes_it_again() {
 
 #[test]
 fn size_scales_the_launcher() {
-    let mut launcher = Launcher::start_with_config(r#"{ "size": "larger" }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "size": "larger" }"#).start();
     launcher.send("toggle");
     launcher.wait_for("the larger size", |s| s.visible && s.scale == 1.2);
     // A new size applies the next time the launcher opens, so window and text stay in step.
@@ -161,7 +161,7 @@ fn reopening_starts_from_an_empty_search_by_default() {
 
 #[test]
 fn reopening_soon_keeps_the_last_search_when_configured() {
-    let mut launcher = Launcher::start_with_config(r#"{ "keep_query_seconds": 60 }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "keep_query_seconds": 60 }"#).start();
     launcher.send("toggle");
     launcher.type_text("calc");
     launcher.listed("Calculator");
@@ -183,7 +183,7 @@ fn a_search_link_opens_the_launcher_with_its_text() {
 
 #[test]
 fn a_setting_set_while_running_is_written_and_applied() {
-    let mut launcher = Launcher::start_with_config(r#"{ "favorites": ["Calculator"] }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "favorites": ["Calculator"] }"#).start();
     let file = launcher.home.join("config.json");
     launcher.send("set theme light");
     launcher.send("set drag_to_move true");
@@ -216,7 +216,7 @@ fn search_hotkeys_set_while_running_register_and_go() {
 
 #[test]
 fn a_compact_launcher_grows_once_there_is_text_or_down() {
-    let mut launcher = Launcher::start_with_config(r#"{ "window_mode": "compact" }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "window_mode": "compact" }"#).start();
     launcher.send("toggle");
     launcher.wait_for("the compact launcher", |s| s.visible && !s.expanded);
     launcher.type_text("calc");
@@ -243,7 +243,7 @@ fn a_launcher_with_nothing_to_suggest_is_just_its_search_field() {
 
 #[test]
 fn a_launcher_with_suggestions_opens_with_its_list() {
-    let mut launcher = Launcher::start_with_opened(&["Calendar.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calendar.app"]).start();
     launcher.send("toggle");
     launcher.wait_for("the suggestions", |s| s.visible && s.expanded && s.titles() == ["Calendar"]);
     launcher.type_text("calc");
@@ -256,9 +256,9 @@ fn a_launcher_with_suggestions_opens_with_its_list() {
 
 #[test]
 fn a_run_hotkey_performs_the_top_row_without_showing_the_launcher() {
-    let mut launcher = Launcher::start_with_config(
+    let mut launcher = Launcher::builder().config(
         r#"{ "hotkeys": { "ctrl+alt+shift+7": { "run": "zz go" }, "ctrl+alt+shift+6": { "run": "nothing matches" } } }"#,
-    );
+    ).start();
     let marker = launcher.home.join("ran");
     launcher.install(
         "zz.lua",
@@ -303,7 +303,7 @@ fn launch_at_login_writes_and_removes_the_launch_agent() {
 
 #[test]
 fn the_first_run_writes_the_defaults_and_shows_the_launcher_once() {
-    let mut launcher = Launcher::start_with(&[], |app| _ = app.env("LUACAST_FIRST_RUN", "1"));
+    let mut launcher = Launcher::builder().command(|app| _ = app.env("LUACAST_FIRST_RUN", "1")).start();
     launcher.wait_for("the welcome", |s| s.visible && s.welcome);
     let config: serde_json::Value =
         serde_json::from_slice(&std::fs::read(launcher.home.join("config.json")).unwrap()).unwrap();
@@ -324,7 +324,7 @@ fn a_test_without_a_config_file_gets_no_welcome() {
 
 #[test]
 fn a_dragged_launcher_opens_where_it_was_left() {
-    let mut launcher = Launcher::start_with_config(r#"{ "drag_to_move": true }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "drag_to_move": true }"#).start();
     std::fs::write(launcher.home.join("position.json"), r#"{ "x": 100, "y": 120 }"#).unwrap();
     launcher.send("toggle");
     let snapshot = launcher.wait_for("the launcher to show", |s| s.visible);
@@ -339,7 +339,7 @@ fn a_dragged_launcher_opens_where_it_was_left() {
 
 #[test]
 fn a_compact_launcher_dragged_then_grown_opens_where_it_was_left() {
-    let mut launcher = Launcher::start_with_config(r#"{ "window_mode": "compact", "drag_to_move": true }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "window_mode": "compact", "drag_to_move": true }"#).start();
     launcher.send("toggle");
     let opened = launcher.wait_for("the compact launcher", |s| s.visible && !s.expanded);
     assert_ne!(opened.position, Some([140., 160.]));
@@ -357,7 +357,7 @@ fn a_compact_launcher_dragged_then_grown_opens_where_it_was_left() {
 
 #[test]
 fn a_position_no_display_shows_is_forgotten() {
-    let mut launcher = Launcher::start_with_config(r#"{ "drag_to_move": true }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "drag_to_move": true }"#).start();
     let file = launcher.home.join("position.json");
     std::fs::write(&file, r#"{ "x": -99999, "y": -99999 }"#).unwrap();
     launcher.send("toggle");

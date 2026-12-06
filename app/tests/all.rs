@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn every_bundled_extension_loads_without_an_error() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     // The status line keeps only the last message, so each extension is loaded once more, as a
     // user extension of the same name, where a load error would show.
     for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/extensions")).unwrap() {
@@ -19,7 +19,7 @@ fn every_bundled_extension_loads_without_an_error() {
 
 #[test]
 fn an_app_name_lists_the_app_above_every_extension_row() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     for app in ["Calculator", "Calendar", "Activity Monitor"] {
         launcher.type_text(app);
         let snapshot = launcher.results(app);
@@ -29,7 +29,7 @@ fn an_app_name_lists_the_app_above_every_extension_row() {
 
 #[test]
 fn direct_answers_come_first() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     for (query, source, title) in [("2+2", "calculator", "4"), ("github.com", "browser", "Open in Browser")] {
         launcher.type_text(query);
         let snapshot = launcher.results(query);
@@ -43,7 +43,7 @@ fn direct_answers_come_first() {
 
 #[test]
 fn settings_and_system_rows_are_listed() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     for (query, source, title) in [("blue", "settings", "Bluetooth"), ("lock", "system", "Lock Screen")] {
         launcher.type_text(query);
         let snapshot = launcher.results(query);
@@ -53,7 +53,7 @@ fn settings_and_system_rows_are_listed() {
 
 #[test]
 fn a_keyword_lists_only_its_extension_rows() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     let _clipboard = SavedClipboard::save();
     set_clipboard("all.rs clipboard entry");
     // The recorder saves a copy to clipboard.json within a moment.
@@ -75,7 +75,7 @@ fn a_keyword_lists_only_its_extension_rows() {
 
 #[test]
 fn a_bundle_identifier_is_not_taken_for_a_web_address() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     launcher.type_text("apple.Calculator");
     let snapshot = launcher.results("apple.Calculator");
     assert_eq!(
@@ -88,7 +88,7 @@ fn a_bundle_identifier_is_not_taken_for_a_web_address() {
 
 #[test]
 fn the_next_search_clears_an_error_from_the_last_one() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     launcher.install(
         "broken.lua",
         r#"return { search = function(q) if q == "boom" then error("bad search") end return {} end }"#,
@@ -101,7 +101,7 @@ fn the_next_search_clears_an_error_from_the_last_one() {
 
 #[test]
 fn an_ordinary_search_finishes_within_a_second() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     for query in ["cal", "not", "saf"] {
         let started = Instant::now();
         launcher.type_text(query);
@@ -112,7 +112,7 @@ fn an_ordinary_search_finishes_within_a_second() {
 
 #[test]
 fn extension_rows_draw_their_extension_icon() {
-    let mut launcher = Launcher::start_with_every_bundled();
+    let mut launcher = Launcher::builder().every_bundled().start();
     for query in ["2+2", "github.com", "blue", "lock", "emoji rocket"] {
         launcher.type_text(query);
         let snapshot = launcher.results(query);
@@ -126,9 +126,10 @@ fn extension_rows_draw_their_extension_icon() {
 
 #[test]
 fn a_run_hotkey_performs_a_bundled_command_without_showing_the_launcher() {
-    let mut launcher = Launcher::start_with_every_bundled_and_config(Some(
-        r#"{ "hotkeys": { "ctrl+alt+shift+f12": { "run": "luacast settings" } } }"#,
-    ));
+    let mut launcher = Launcher::builder()
+        .every_bundled()
+        .config(r#"{ "hotkeys": { "ctrl+alt+shift+f12": { "run": "luacast settings" } } }"#)
+        .start();
     launcher.send("hotkey ctrl+alt+shift+f12");
     assert_eq!(launcher.opened(), ["-t", launcher.home.join("config.json").to_str().unwrap()]);
     assert!(!launcher.snapshot().visible);

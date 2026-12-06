@@ -37,51 +37,50 @@ pub struct Launcher {
 
 impl Launcher {
     pub fn start() -> Self {
-        Self::start_with_opened(&[])
+        Self::builder().start()
     }
 
-    pub fn start_with_opened(opened: &[&str]) -> Self {
-        Self::launch(opened, &[], None, |_| {})
+    pub fn builder<'a>() -> Launch<'a> {
+        Launch { opened: &[], bundled: &[], every_bundled: false, config: None, command: Box::new(|_| {}) }
+    }
+}
+
+/// What a test's app starts with; `start` starts it.
+pub struct Launch<'a> {
+    opened: &'a [&'a str],
+    bundled: &'a [(&'a str, &'a str)],
+    every_bundled: bool,
+    config: Option<&'a str>,
+    command: Box<dyn FnOnce(&mut Command) + 'a>,
+}
+
+impl<'a> Launch<'a> {
+    /// These apps, as file names in `home/apps`, were opened before.
+    pub fn opened(self, opened: &'a [&'a str]) -> Self {
+        Self { opened, ..self }
     }
 
-    /// Starts with these bundled extensions, as (file name, source).
-    pub fn start_with_bundled(bundled: &[(&str, &str)]) -> Self {
-        Self::launch(&[], bundled, None, |_| {})
+    /// These bundled extensions, as (file name, source).
+    pub fn bundled(self, bundled: &'a [(&'a str, &'a str)]) -> Self {
+        Self { bundled, ..self }
     }
 
-    /// Starts the way a user gets the app: every extension in the repo's `app/extensions` loaded.
-    pub fn start_with_every_bundled() -> Self {
-        Self::start_with_every_bundled_and_config(None)
+    /// The way a user gets the app: every extension in the repo's `app/extensions` loaded, in place of `bundled`.
+    pub fn every_bundled(self) -> Self {
+        Self { every_bundled: true, ..self }
     }
 
-    /// Every bundled extension loaded, with this text in the config file when given.
-    pub fn start_with_every_bundled_and_config(config: Option<&str>) -> Self {
-        Self::launch(&[], &[], config, |command| {
-            command.env("LUACAST_BUILTIN_DIR", Path::new(env!("CARGO_MANIFEST_DIR")).join("extensions"));
-        })
+    /// This text in the config file; without it the file does not exist.
+    pub fn config(self, config: &'a str) -> Self {
+        Self { config: Some(config), ..self }
     }
 
-    /// `configure` runs last on the app's command, so it can change the environment set here.
-    pub fn start_with(opened: &[&str], configure: impl FnOnce(&mut Command)) -> Self {
-        Self::launch(opened, &[], None, configure)
+    /// `command` runs last on the app's command, so it can change the environment set in `start`.
+    pub fn command(self, command: impl FnOnce(&mut Command) + 'a) -> Self {
+        Self { command: Box::new(command), ..self }
     }
 
-    /// Starts with this text in the config file; without it the file does not exist.
-    pub fn start_with_config(config: &str) -> Self {
-        Self::launch(&[], &[], Some(config), |_| {})
-    }
-
-    /// Starts with these apps opened before and this text in the config file.
-    pub fn start_with_opened_and_config(opened: &[&str], config: &str) -> Self {
-        Self::launch(opened, &[], Some(config), |_| {})
-    }
-
-    fn launch(
-        opened: &[&str],
-        bundled: &[(&str, &str)],
-        config: Option<&str>,
-        configure: impl FnOnce(&mut Command),
-    ) -> Self {
+    pub fn start(self) -> Launcher {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let home = std::env::temp_dir().join(format!(
             "luacast-e2e-{}-{}",
@@ -97,7 +96,7 @@ impl Launcher {
             home.join("bundled/apps"),
         )
         .unwrap();
-        for (name, source) in bundled {
+        for (name, source) in self.bundled {
             std::fs::write(home.join("bundled").join(name), source).unwrap();
         }
         // Links to real system apps, so results do not depend on what this machine has installed.
@@ -111,7 +110,8 @@ impl Launcher {
             .unwrap();
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64;
-        let usage: serde_json::Map<String, serde_json::Value> = opened
+        let usage: serde_json::Map<String, serde_json::Value> = self
+            .opened
             .iter()
             .map(|app| {
                 (home.join("apps").join(app).display().to_string(), serde_json::json!({ "count": 1, "at": now }))
@@ -119,7 +119,7 @@ impl Launcher {
             .collect();
         std::fs::write(home.join("usage.json"), serde_json::to_vec(&usage).unwrap()).unwrap();
 
-        if let Some(config) = config {
+        if let Some(config) = self.config {
             std::fs::write(home.join("config.json"), config).unwrap();
         }
 
@@ -135,15 +135,20 @@ impl Launcher {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        configure(&mut command);
+        if self.every_bundled {
+            command.env("LUACAST_BUILTIN_DIR", Path::new(env!("CARGO_MANIFEST_DIR")).join("extensions"));
+        }
+        (self.command)(&mut command);
         let mut child = command.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let mut launcher = Self { child, stdin, lines, home, opens: 0 };
+        let mut launcher = Launcher { child, stdin, lines, home, opens: 0 };
         launcher.wait_for("the extensions to load", |s| s.status == "Ready");
         launcher
     }
+}
 
+impl Launcher {
     /// Replaces the config file in one step, as an editor saving it would, and returns once the app has loaded it.
     pub fn write_config(&mut self, config: &str) {
         let staged = self.home.join("config.json.new");

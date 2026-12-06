@@ -68,7 +68,7 @@ fn pinned_emoji_are_listed_first() {
 
 #[test]
 fn the_configured_skin_tone_is_applied() {
-    let mut launcher = Launcher::start_with_config(r#"{ "skin_tone": "medium" }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "skin_tone": "medium" }"#).start();
     launcher.install_bundled("emoji");
     launcher.type_text("emoji waving hand");
     launcher.listed("👋🏽 waving hand");

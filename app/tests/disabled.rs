@@ -3,7 +3,7 @@ use support::*;
 
 #[test]
 fn a_disabled_bundled_extension_returns_no_rows_until_it_is_enabled_again() {
-    let mut launcher = Launcher::start_with_bundled(&[("greet.lua", &echo("bundled"))]);
+    let mut launcher = Launcher::builder().bundled(&[("greet.lua", &echo("bundled"))]).start();
     let apps = || Extension { name: "apps".into(), bundled: true };
     let loaded = launcher.snapshot().extensions;
     assert_eq!(loaded, [apps(), Extension { name: "greet.lua".into(), bundled: true }]);
@@ -36,7 +36,7 @@ fn a_user_extension_is_listed_as_not_bundled() {
 
 #[test]
 fn disabling_the_applications_lists_no_apps() {
-    let mut launcher = Launcher::start_with_config(r#"{ "disabled": ["apps"] }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "disabled": ["apps"] }"#).start();
     launcher.type_text("calcu");
     assert!(launcher.results("calcu").rows.is_empty());
     let after = launcher.snapshot().status_events;

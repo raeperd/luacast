@@ -71,7 +71,7 @@ fn confirming_moves_the_app_and_its_leftovers_to_the_trash() {
 }
 
 fn start(confirm: &str) -> Launcher {
-    let mut launcher = Launcher::start_with(&[], |command| _ = command.env("LUACAST_CONFIRM", confirm));
+    let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_CONFIRM", confirm)).start();
     let home = launcher.home.clone();
     let plist = home.join("apps/Fake.app/Contents/Info.plist");
     std::fs::create_dir_all(plist.parent().unwrap()).unwrap();

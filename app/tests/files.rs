@@ -35,7 +35,7 @@ fn enter_opens_the_file() {
 
 /// The (title, subtitle) rows the files extension lists for `query` with this config.
 fn files(config: &str, query: &str) -> Vec<(String, String)> {
-    let mut launcher = Launcher::start_with_config(config);
+    let mut launcher = Launcher::builder().config(config).start();
     launcher.install_bundled("files");
     launcher.type_text(query);
     launcher

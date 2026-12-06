@@ -137,7 +137,7 @@ fn the_limit_drops_the_oldest_unpinned_entry_and_keeps_pinned_ones() {
 #[test]
 fn with_history_off_nothing_is_recorded_or_listed() {
     let _clipboard = SavedClipboard::save();
-    let mut launcher = Launcher::start_with_config(r#"{ "clipboard_history": false }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "clipboard_history": false }"#).start();
     launcher.install_bundled("clipboard");
     let kept = r#"[{"text":"luacast clip kept","at":0}]"#;
     std::fs::write(launcher.home.join("clipboard.json"), kept).unwrap();

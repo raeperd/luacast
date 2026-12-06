@@ -73,7 +73,7 @@ fn serve_rates() -> String {
 }
 
 fn launcher_with_rates_url(url: &str) -> Launcher {
-    Launcher::start_with_config(&serde_json::json!({ "rates_url": url }).to_string())
+    Launcher::builder().config(&serde_json::json!({ "rates_url": url }).to_string()).start()
 }
 
 #[test]

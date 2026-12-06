@@ -142,7 +142,7 @@ fn a_setting_lists_a_row_for_each_value_with_the_current_one_marked() {
 
 #[test]
 fn a_setting_row_saves_its_value_and_applies_it_at_once() {
-    let mut launcher = Launcher::start_with_config(r#"{ "favorites": ["Calculator"] }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "favorites": ["Calculator"] }"#).start();
     launcher.install_bundled("app");
     for (title, field, value) in [
         ("Theme: Light", "theme", serde_json::json!("light")),
@@ -185,7 +185,7 @@ fn quit_luacast_quits_the_app() {
 
 /// A launcher whose confirm dialogs answer `answer`, with backups going to a fresh folder.
 fn start(answer: &str) -> (Launcher, PathBuf) {
-    let mut launcher = Launcher::start_with(&[], |command| _ = command.env("LUACAST_CONFIRM", answer));
+    let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_CONFIRM", answer)).start();
     launcher.install_bundled("app");
     let backups = launcher.home.with_extension("backups");
     _ = std::fs::remove_dir_all(&backups);

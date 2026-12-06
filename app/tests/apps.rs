@@ -8,9 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[test]
 fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
-    let mut launcher = Launcher::start_with(&[], |command| {
-        command.env_remove("LUACAST_APP_DIRS");
-    });
+    let mut launcher = Launcher::builder().command(|command| _ = command.env_remove("LUACAST_APP_DIRS")).start();
     for (query, path) in [
         ("Finder", "/System/Library/CoreServices/Finder.app"),
         ("Keychain Access", "/System/Library/CoreServices/Applications/Keychain Access.app"),
@@ -33,13 +31,15 @@ fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
 #[test]
 fn an_app_picked_for_a_text_ranks_higher_for_the_start_of_that_text_only() {
     // Calendar was opened three times from other searches.
-    let mut launcher = Launcher::start_with(&[], |command| {
-        let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
-        let calendar = home.join("apps/Calendar.app");
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64;
-        let seeded = serde_json::json!({ calendar.display().to_string(): { "count": 3, "at": now } });
-        std::fs::write(home.join("usage.json"), serde_json::to_vec(&seeded).unwrap()).unwrap();
-    });
+    let mut launcher = Launcher::builder()
+        .command(|command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            let calendar = home.join("apps/Calendar.app");
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64;
+            let seeded = serde_json::json!({ calendar.display().to_string(): { "count": 3, "at": now } });
+            std::fs::write(home.join("usage.json"), serde_json::to_vec(&seeded).unwrap()).unwrap();
+        })
+        .start();
     launcher.type_text("cal");
     assert_eq!(launcher.results("cal").titles(), ["Calendar", "Calculator"]);
     launcher.send("next");
@@ -58,7 +58,7 @@ fn an_app_picked_for_a_text_ranks_higher_for_the_start_of_that_text_only() {
 
 #[test]
 fn opening_from_an_empty_search_teaches_no_text() {
-    let mut launcher = Launcher::start_with_opened(&["Calculator.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     launcher.type_text("x");
     launcher.results("x");
     launcher.type_text("");
@@ -121,7 +121,7 @@ fn write_bundle(bundle: &Path, id: &str, display_name: &str, version: &str) {
 #[test]
 fn an_alias_finds_its_app_first_and_shows_in_the_subtitle() {
     let config = r#"{ "aliases": { "Calculator": "ca", "Activity Monitor": "calm" } }"#;
-    let mut launcher = Launcher::start_with_opened_and_config(&["Calendar.app"], config);
+    let mut launcher = Launcher::builder().opened(&["Calendar.app"]).config(config).start();
     launcher.type_text("ca");
     let rows = launcher.results("ca").rows;
     assert_eq!(rows[0].title, "Calculator", "the whole alias beats Calendar's prefix and usage");
@@ -135,7 +135,7 @@ fn an_alias_finds_its_app_first_and_shows_in_the_subtitle() {
 #[test]
 fn hidden_apps_never_appear_and_app_dirs_add_scopes() {
     let config = r#"{ "hidden": ["Calendar"], "app_dirs": ["/System/Applications/Chess.app"] }"#;
-    let mut launcher = Launcher::start_with_opened_and_config(&["Calendar.app"], config);
+    let mut launcher = Launcher::builder().opened(&["Calendar.app"]).config(config).start();
     launcher.type_text("cal");
     assert_eq!(launcher.results("cal").titles(), ["Calculator"]);
     launcher.type_text("");
@@ -147,7 +147,7 @@ fn hidden_apps_never_appear_and_app_dirs_add_scopes() {
 #[test]
 fn favorites_come_first_on_an_empty_search_in_their_order() {
     let config = r#"{ "favorites": ["Activity Monitor", "Calculator"] }"#;
-    let mut launcher = Launcher::start_with_opened_and_config(&["Calculator.app", "Calendar.app"], config);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app", "Calendar.app"]).config(config).start();
     launcher.type_text("x");
     launcher.results("x");
     launcher.type_text("");
@@ -209,8 +209,7 @@ fn a_running_app_offers_quit_restart_and_force_quit_and_quit_ends_it() {
 
 #[test]
 fn favorites_are_added_moved_and_removed_from_the_action_menu() {
-    let mut launcher =
-        Launcher::start_with_opened_and_config(&[], r#"{ "theme": "dark", "favorites": ["Activity Monitor"] }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "theme": "dark", "favorites": ["Activity Monitor"] }"#).start();
     for (action, favorites) in [
         ("Add to Favorites", ["Activity Monitor", "Calculator"].as_slice()),
         ("Move Favorite Up", &["Calculator", "Activity Monitor"]),
@@ -229,7 +228,7 @@ fn favorites_are_added_moved_and_removed_from_the_action_menu() {
 
 #[test]
 fn hide_from_search_removes_the_app_from_results() {
-    let mut launcher = Launcher::start_with_opened_and_config(&[], "{}");
+    let mut launcher = Launcher::builder().config("{}").start();
     act_on(&mut launcher, "calcu", "Hide from Search");
     wait_for_config(&launcher, |config| config["hidden"] == serde_json::json!(["Calculator"]));
     launcher.type_text("cal");
@@ -238,7 +237,7 @@ fn hide_from_search_removes_the_app_from_results() {
 
 #[test]
 fn reset_ranking_forgets_the_app_and_shows_only_after_learning() {
-    let mut launcher = Launcher::start_with_opened(&["Calculator.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     act_on(&mut launcher, "calcu", "Reset Ranking");
     let usage = launcher.home.join("usage.json");
     launcher.wait_for("the usage to be reset", |_| std::fs::read_to_string(&usage).is_ok_and(|u| u == "{}"));
@@ -271,7 +270,7 @@ fn wait_for_config(launcher: &Launcher, check: impl Fn(&serde_json::Value) -> bo
 
 #[test]
 fn an_app_added_in_the_last_minutes_is_suggested_on_an_empty_search() {
-    let mut launcher = Launcher::start_with_opened(&["Calculator.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     write_bundle(&launcher.home.join("apps/Fresh.app"), "com.example.fresh", "Fresh", "1.0");
     launcher.type_text("x");
     launcher.results("x");

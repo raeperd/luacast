@@ -361,7 +361,7 @@ fn an_application_opens_on_enter_and_the_open_is_counted() {
     let running = || Command::new("pgrep").args(["-x", "Calculator"]).output().unwrap().status.success();
     let was_running = running();
     // The one test that opens for real, through /usr/bin/open.
-    let mut launcher = Launcher::start_with(&[], |command| _ = command.env_remove("LUACAST_OPEN"));
+    let mut launcher = Launcher::builder().command(|command| _ = command.env_remove("LUACAST_OPEN")).start();
     launcher.type_text("calcu");
     launcher.listed("Calculator");
     launcher.send("enter");
@@ -380,14 +380,14 @@ fn an_application_opens_on_enter_and_the_open_is_counted() {
 
 #[test]
 fn an_opened_application_ranks_above_an_equal_match() {
-    let mut launcher = Launcher::start_with_opened(&["Calculator.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     launcher.type_text("cal");
     assert_eq!(launcher.results("cal").titles(), ["Calculator", "Calendar"]);
 }
 
 #[test]
 fn an_empty_search_suggests_opened_applications() {
-    let mut launcher = Launcher::start_with_opened(&["Calculator.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     launcher.type_text("x");
     launcher.results("x");
     launcher.type_text("");
@@ -396,7 +396,7 @@ fn an_empty_search_suggests_opened_applications() {
 
 #[test]
 fn showing_the_window_starts_from_an_empty_search_and_leaves_the_front_app_in_front() {
-    let mut launcher = Launcher::start_with_opened(&["Calculator.app"]);
+    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     launcher.type_text("am");
     launcher.results("am");
     let front = front_app();

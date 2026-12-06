@@ -44,7 +44,7 @@ fn exec_returns_stdout_and_status() {
 
 #[test]
 fn bundled_extension_loads_and_a_user_one_replaces_it() {
-    let mut launcher = Launcher::start_with_bundled(&[("greet.lua", &echo("bundled"))]);
+    let mut launcher = Launcher::builder().bundled(&[("greet.lua", &echo("bundled"))]).start();
     launcher.type_text("hi");
     launcher.listed("bundled hi");
     launcher.install("greet.lua", &echo("user"));
@@ -197,7 +197,7 @@ fn json_enforces_rfc8259_edge_cases_and_limits() {
 
 #[test]
 fn json_worker_survives_invalid_utf8_and_unencodable_rows_and_clears_object_config() {
-    let mut launcher = Launcher::start_with_config(r#"{ "aliases": { "Safari": "sf" } }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "aliases": { "Safari": "sf" } }"#).start();
     launcher.install(
         "resilient.lua",
         r#"return { search = function(q)
@@ -302,7 +302,7 @@ fn open_reveals_a_path_in_finder_or_opens_it_in_the_text_editor() {
 #[test]
 fn confirm_answers_from_the_environment() {
     for (answer, expected) in [("yes", "true"), ("no", "false")] {
-        let mut launcher = Launcher::start_with(&[], |command| _ = command.env("LUACAST_CONFIRM", answer));
+        let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_CONFIRM", answer)).start();
         launcher.install(
             "ask.lua",
             r#"return { search = function(q) return { { title = tostring(luacast.confirm("Sure?")) } } end }"#,
@@ -378,7 +378,7 @@ fn search_is_told_whether_its_keyword_was_typed() {
 
 #[test]
 fn config_is_the_config_file_as_it_is_now() {
-    let mut launcher = Launcher::start_with_config(r#"{ "greeting": "hello" }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "greeting": "hello" }"#).start();
     launcher.install(
         "greet.lua",
         r#"return { search = function(q)
@@ -424,7 +424,7 @@ fn the_snapshot_counts_a_finished_run_failed_or_not() {
 
 #[test]
 fn config_takes_a_value_and_saves_the_file_with_its_other_fields() {
-    let mut launcher = Launcher::start_with_config(r#"{ "theme": "light", "favorites": ["Calendar"] }"#);
+    let mut launcher = Launcher::builder().config(r#"{ "theme": "light", "favorites": ["Calendar"] }"#).start();
     launcher.install(
         "favor.lua",
         r#"return { search = function(q)
