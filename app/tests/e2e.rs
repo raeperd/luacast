@@ -386,6 +386,23 @@ fn an_extension_cannot_quit_the_app() {
 }
 
 #[test]
+fn an_extension_cannot_start_a_program_outside_luacast_exec() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "programs.lua",
+        r#"return { search = function(q)
+             if q == "execute" then os.execute("true") else io.popen("true") end
+           end }"#,
+    );
+    for removed in ["execute", "popen"] {
+        let after = launcher.snapshot().status_events;
+        launcher.type_text(removed);
+        let failed = launcher.status("Error in programs.lua", after);
+        assert!(failed.status.contains(removed), "{}", failed.status);
+    }
+}
+
+#[test]
 fn korean_composition_searches_and_commits() {
     let mut launcher = Launcher::start();
     launcher.install("ime.lua", &echo("ime"));
