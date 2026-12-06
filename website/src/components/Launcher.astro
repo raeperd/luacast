@@ -6,16 +6,16 @@ import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
 
 const { repo } = Astro.props;
-// say.lua declares no keyword, so it answers every search, the headline included.
-const say = `-- ~/.luacast/extensions/say.lua
+// web.lua declares no keyword, so it answers every search, the headline included.
+const web = `-- ~/.luacast/extensions/web.lua
+local ddg = "https://duckduckgo.com/?q="
 return {
   search = function(q)
     return {
       {
-        title = "Say " .. q,
-        run = function()
-          luacast.exec("/usr/bin/say", { q })
-        end,
+        title = "Search DuckDuckGo",
+        subtitle = q,
+        url = ddg .. luacast.url.encode(q),
       },
     }
   end,
@@ -28,9 +28,9 @@ const app = (name: string, tone: string) => ({
   subtitle: `/System/Applications/${name}.app`,
   source: "apps",
 });
-// Every source but say.lua is a bundled extension, at app/extensions/<source>/init.lua.
+// Every source but web.lua is a bundled extension, at app/extensions/<source>/init.lua.
 const searches = [
-  { text: "Bring your own search.", rows: [{ glyph: "", tone: "", title: "Say Bring your own search.", subtitle: "", source: "say.lua" }], enter: "runs /usr/bin/say, and your Mac says it." },
+  { text: "Bring your own search.", rows: [{ glyph: "", tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your default browser." },
   { text: "cal", rows: [app("Calendar", "bg-red-500 text-white"), app("Calculator", "bg-orange-500 text-white")], enter: "opens Calendar." },
   { text: "12% of 80", rows: [{ glyph: "=", tone: tile, title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
   { text: "blue", rows: [{ glyph: "⚙", tone: tile, title: "Bluetooth", subtitle: "System Settings", source: "settings" }], enter: "opens the pane." },
@@ -96,7 +96,7 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
               </p>
               {index === 0 ? (
                 <Code
-                  code={say}
+                  code={web}
                   lang="lua"
                   themes={{ light: "github-light", dark: "github-dark" }}
                   defaultColor="light-dark()"
