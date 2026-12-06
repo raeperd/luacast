@@ -420,28 +420,12 @@ local name, entry = init.name, init.entry
 local current_config, config_schema, effects, call_timeout = init.config or {}, init.schema, {}, 5
 local home = os.getenv("HOME")
 
-local function sh_quote(s)
-  return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
-end
-
 local function exec(prog, args)
-  local parts = { sh_quote(prog) }
-  for _, a in ipairs(args or {}) do
-    parts[#parts + 1] = sh_quote(a)
+  local argv = {}
+  for at, arg in ipairs(args or {}) do
+    argv[at] = tostring(arg)
   end
-  local errfile = os.tmpname()
-  local pipe, open_err = io.popen(table.concat(parts, " ") .. " </dev/null 2>" .. sh_quote(errfile), "r")
-  if not pipe then
-    os.remove(errfile)
-    error(open_err, 0)
-  end
-  local out = pipe:read("a") or ""
-  local _, why, code = pipe:close()
-  local ef = io.open(errfile, "r")
-  local err = ef and ef:read("a") or ""
-  if ef then ef:close() end
-  os.remove(errfile)
-  return out, why == "exit" and code or nil, err
+  return sys.exec(tostring(prog), table.unpack(argv))
 end
 
 local function expand(path)

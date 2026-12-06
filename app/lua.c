@@ -1,21 +1,28 @@
-// Standalone Lua 5.4 interpreter bundled with luacast, adding four POSIX/macOS primitives
-// (_sys.fs_list, _sys.fs_stat, _sys.plist_read, _sys.sleep) that standard Lua lacks. Zero dependency on Rust.
+// Standalone Lua 5.4 interpreter bundled with luacast, adding five POSIX/macOS primitives
+// (_sys.exec, _sys.fs_list, _sys.fs_stat, _sys.plist_read, _sys.sleep) that standard Lua lacks. Zero dependency on Rust.
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
+#include <spawn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "lauxlib.h"
 #include "lua.h"
 #include "lualib.h"
+
+extern char **environ;
 
 static int sys_fs_list(lua_State *L) {
     const char *path = luaL_checkstring(L, 1);
@@ -217,6 +224,93 @@ static int sys_plist_read(lua_State *L) {
     return 1;
 }
 
+struct output {
+    int fd; // -1 once the program closed its end
+    char *data;
+    size_t len, cap;
+};
+
+static void read_ready(struct output *o) {
+    if (o->len + 4096 > o->cap) o->data = realloc(o->data, o->cap = o->cap * 2 + 4096);
+    ssize_t n = read(o->fd, o->data + o->len, o->cap - o->len);
+    if (n > 0) {
+        o->len += (size_t)n;
+    } else if (n == 0 || errno != EINTR) {
+        close(o->fd);
+        o->fd = -1;
+    }
+}
+
+// exec(program, argument...) runs the program found on PATH and returns what it printed, its exit
+// status (nil when a signal ended it) and what it printed as errors.
+static int sys_exec(lua_State *L) {
+    int n = lua_gettop(L);
+    const char **argv = lua_newuserdatauv(L, (size_t)(n + 1) * sizeof *argv, 0);
+    for (int i = 0; i < n; i++) argv[i] = luaL_checkstring(L, i + 1);
+    argv[n] = NULL;
+
+    int out[2], err[2];
+    if (pipe(out) != 0) return luaL_error(L, "exec: %s", strerror(errno));
+    if (pipe(err) != 0) {
+        close(out[0]);
+        close(out[1]);
+        return luaL_error(L, "exec: %s", strerror(errno));
+    }
+    posix_spawn_file_actions_t files;
+    posix_spawn_file_actions_init(&files);
+    posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&files, out[1], 1);
+    posix_spawn_file_actions_adddup2(&files, err[1], 2);
+    // The program gets none of this process's other open files: a copy of a pipe's writing end
+    // in a program it leaves running would keep the output from ever ending.
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    pid_t pid;
+    int failed = posix_spawnp(&pid, argv[0], &files, &attr, (char *const *)argv, environ);
+    posix_spawn_file_actions_destroy(&files);
+    posix_spawnattr_destroy(&attr);
+    close(out[1]);
+    close(err[1]);
+    if (failed) {
+        close(out[0]);
+        close(err[0]);
+        lua_pushliteral(L, "");
+        lua_pushinteger(L, 127);
+        lua_pushfstring(L, "%s: %s", argv[0], strerror(failed));
+        return 3;
+    }
+
+    struct output outputs[2] = { { .fd = out[0] }, { .fd = err[0] } };
+    int status = 0;
+    // Done once the program has closed its output and ended, as io.popen was. Its error output
+    // may stay open in a program it left running, so that is read only as far as it has come.
+    while (outputs[0].fd >= 0 || waitpid(pid, &status, WNOHANG) == 0) {
+        struct pollfd ready[2] = { { outputs[0].fd, POLLIN, 0 }, { outputs[1].fd, POLLIN, 0 } };
+        // Once the output has ended only the program's end is awaited, and that comes at once.
+        if (poll(ready, 2, outputs[0].fd >= 0 ? -1 : 1) > 0) {
+            for (int i = 0; i < 2; i++) {
+                if (ready[i].revents) read_ready(&outputs[i]);
+            }
+        }
+    }
+    struct pollfd left = { outputs[1].fd, POLLIN, 0 };
+    while (outputs[1].fd >= 0 && poll(&left, 1, 0) > 0) read_ready(&outputs[1]);
+    for (int i = 0; i < 2; i++) {
+        if (outputs[i].fd >= 0) close(outputs[i].fd);
+    }
+    lua_pushlstring(L, outputs[0].data, outputs[0].len);
+    if (WIFEXITED(status)) {
+        lua_pushinteger(L, WEXITSTATUS(status));
+    } else {
+        lua_pushnil(L);
+    }
+    lua_pushlstring(L, outputs[1].data, outputs[1].len);
+    free(outputs[0].data);
+    free(outputs[1].data);
+    return 3;
+}
+
 static int sys_sleep(lua_State *L) {
     lua_Number ms = luaL_checknumber(L, 1);
     if (ms > 0) {
@@ -237,6 +331,7 @@ int main(int argc, char **argv) {
     luaL_openlibs(L);
 
     luaL_Reg sys[] = {
+        { "exec", sys_exec },
         { "fs_list", sys_fs_list },
         { "fs_stat", sys_fs_stat },
         { "plist_read", sys_plist_read },
