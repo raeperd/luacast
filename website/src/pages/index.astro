@@ -1,6 +1,7 @@
 ---
-import { Code } from "astro:components";
 import icon from "../assets/icon.svg?url";
+import Build from "../components/Build.astro";
+import Crescent from "../components/Crescent.astro";
 import Extensions from "../components/Extensions.astro";
 import Launcher from "../components/Launcher.astro";
 import Pairs from "../components/Pairs.astro";
@@ -10,12 +11,7 @@ import "../styles/global.css";
 const repo = "https://github.com/raeperd/luacast";
 const description =
   "A minimal launcher for macOS. A Rust core of about 1,450 lines, and most features are Lua files you can read and change.";
-const build = `git clone ${repo}
-cd luacast
-scripts/package.sh       # builds dist/luacast.app and dist/luacast.dmg
-open dist/luacast.app    # then press Control+Option+Space`;
-const themes = { light: "github-light", dark: "github-dark" } as const;
-const code = "rounded-xl border border-rule !bg-ground p-4 text-sm/6";
+const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] font-system font-medium";
 ---
 
 <!doctype html>
@@ -32,15 +28,15 @@ const code = "rounded-xl border border-rule !bg-ground p-4 text-sm/6";
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body class="overflow-x-clip bg-page bg-linear-to-b from-ground to-page bg-size-[100%_48rem] bg-no-repeat font-sans text-ink antialiased">
-    <header class="mx-auto flex max-w-6xl items-center gap-6 px-5 py-5 text-sm">
-      <a href="#top" class="mr-auto flex items-center gap-2 font-display text-lg font-semibold">
+    <header class="mx-auto flex max-w-6xl items-center gap-6 px-5 py-3 text-sm">
+      <a href="#top" class="mr-auto flex items-center gap-2 py-2 font-display text-lg font-semibold">
         <img src={icon} alt="" class="size-7 rounded-[0.4rem] ring-1 ring-rule" />luacast
       </a>
       <a href="#features" class="text-soft hover:text-ink max-sm:hidden">Features</a>
       <a href="#extensions" class="text-soft hover:text-ink max-sm:hidden">Extensions</a>
       <a href="#left-out" class="text-soft hover:text-ink max-sm:hidden">Left out</a>
       <a href="#install" class="text-soft hover:text-ink max-sm:hidden">Install</a>
-      <a href={repo} class="text-soft hover:text-ink">GitHub</a>
+      <a href={repo} class="py-3 text-soft hover:text-ink">GitHub</a>
     </header>
 
     <main id="top">
@@ -49,15 +45,17 @@ const code = "rounded-xl border border-rule !bg-ground p-4 text-sm/6";
           luacast is a minimal launcher for macOS. Its Rust core is about 1,450 lines, and most features
           are Lua files you can read and change.
         </p>
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <a href="#install" class="rounded-full border border-ink px-5 py-2.5 font-medium hover:bg-rule">
-            Build from source
-          </a>
-          <a href={repo} class="font-medium underline decoration-rule underline-offset-4 hover:decoration-ink">
-            View on GitHub
-          </a>
+        <!-- On a phone the commands come before the paragraph, so they are in the first screen. -->
+        <div class="flex w-full flex-col gap-3 max-lg:order-first">
+          <Build repo={repo} compact />
+          <p class="text-sm text-soft">
+            Open source, early build, no download yet. It needs macOS on Apple silicon, Rust and the
+            Xcode command line tools.
+          </p>
         </div>
-        <p class="font-mono text-xs text-soft">Open source · macOS on Apple silicon · early build</p>
+        <a href={repo} class="-my-2.5 py-2.5 font-medium underline decoration-rule underline-offset-4 hover:decoration-ink">
+          View on GitHub
+        </a>
       </Launcher>
 
       <Section id="features" title="It ships with the basics.">
@@ -123,17 +121,36 @@ const code = "rounded-xl border border-rule !bg-ground p-4 text-sm/6";
         />
       </Section>
 
-      <Section id="install" title="Build it from source.">
-        <p slot="lead">There is no download yet. You need macOS on Apple silicon, Rust and the Xcode command line tools.</p>
-        <Code code={build} lang="sh" themes={themes} defaultColor="light-dark()" class={code} />
-      </Section>
+      <section id="install" class="border-t border-rule pt-16 lg:pt-28">
+        <div class="mx-auto grid max-w-6xl items-end gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
+          <div class="flex flex-col gap-4">
+            <h2 class="font-display text-[clamp(2.5rem,6vw,3.75rem)]/[1.05] font-bold tracking-tight text-balance">
+              Build it from source.
+            </h2>
+            <p class="max-w-[46ch] text-soft">
+              There is no download yet. You need macOS on Apple silicon, Rust and the Xcode command line tools.
+            </p>
+          </div>
+          <Build repo={repo} />
+        </div>
+        <!-- The page ends where the build does: on the hero's bar, empty, for the visitor's own search. -->
+        <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-20 lg:pb-28">
+          <p class="mb-[1em] flex flex-wrap items-center gap-[0.3em] pr-5 font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
+            Then press <kbd class={key}>⌃</kbd><kbd class={key}>⌥</kbd><kbd class={key}>Space</kbd>
+          </p>
+          <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] text-on-bar">
+            <Crescent class="size-[1.2em] shrink-0" />
+            <span class="h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret"></span>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="border-t border-rule">
-      <div class="mx-auto flex max-w-6xl flex-wrap gap-x-6 gap-y-2 px-5 py-8 text-sm text-soft">
-        <p class="mr-auto">luacast is built with Rust, Rune and Lua 5.4.</p>
-        <a href={repo} class="hover:text-ink">GitHub</a>
-        <a href={`${repo}/issues`} class="hover:text-ink">Issues</a>
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 px-5 py-5 text-sm text-soft">
+        <p class="mr-auto py-3 max-sm:w-full max-sm:pb-0">luacast is built with Rust, Rune and Lua 5.4.</p>
+        <a href={repo} class="py-3 hover:text-ink">GitHub</a>
+        <a href={`${repo}/issues`} class="py-3 hover:text-ink">Issues</a>
       </div>
     </footer>
   </body>

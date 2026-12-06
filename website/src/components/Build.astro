@@ -1,0 +1,40 @@
+---
+// The page's primary action in its working form: the commands that build luacast and open it.
+// user-select: all makes one click select every command, and the notes are left out of the
+// selection, so what is copied runs as it is and the page needs no copy script.
+interface Props {
+  repo: string;
+  /** The hero's block: it carries its own label, in smaller type and without the notes. */
+  compact?: boolean;
+}
+const { repo, compact } = Astro.props;
+// A command, and a note on what it leaves behind.
+const steps = [
+  [`git clone ${repo}`],
+  ["cd luacast"],
+  ["scripts/package.sh", "builds dist/luacast.app and dist/luacast.dmg"],
+  ["open dist/luacast.app"],
+];
+---
+
+<figure class:list={["w-full min-w-0 rounded-xl bg-bar text-on-bar shadow-xl shadow-black/15", compact ? "p-3 sm:p-4" : "p-4 sm:p-7"]}>
+  <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 font-medium">
+    {compact && "Build from source"}
+    <span class="text-xs font-normal text-on-bar/70">Click to select all</span>
+  </figcaption>
+  <ol
+    class:list={[
+      "cursor-pointer font-mono select-all selection:bg-on-bar selection:text-bar",
+      compact ? "mt-2 text-xs/5 sm:text-[0.8125rem]/6" : "mt-3 text-xs/6 sm:text-base/8",
+    ]}
+  >
+    {
+      steps.map(([command, note]) => (
+        <li class="flex flex-wrap gap-x-[2ch]">
+          <code class="wrap-anywhere">{command}</code>
+          {note && !compact && <span class="text-on-bar/70 select-none"># {note}</span>}
+        </li>
+      ))
+    }
+  </ol>
+</figure>
