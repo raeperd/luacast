@@ -28,4 +28,5 @@ Use custom pure-Lua JSON, not C JSON or a Lua library.
 
 - `luacast.json` semantics (sorted 2-space pretty output, `luacast.json.null`, `luacast.json.object()`, RFC 8259 limits) live in `app/src/api.lua` and are guarded by `app/tests/api.rs` and `scripts/bench-json.sh`.
 - Changing JSON implementations touches only `app/src/api.lua` (and `app/lua.c` / `app/build.rs` if moving to C).
+- Stock Lua 5.4 portability no longer applies. Since #219 (merged 2026-12-06), `api.lua` runs only inside luacast and `LUACAST_LUA` is gone.
 - Revisit if extensions routinely parse >1 MB JSON per keystroke; if so, wrap a battle-tested single-file C library like `yyjson` rather than hand-written C.
