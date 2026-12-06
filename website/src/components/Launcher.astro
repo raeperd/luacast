@@ -1,7 +1,25 @@
 ---
-// The launcher window, drawn with the app's sizes and colours, once per example search.
+// The hero is the launcher at page size. The headline is the text typed in its search bar, the
+// rows that search returns hang under the bar, and under the rows is the Lua file they come from.
 // Radio inputs switch between the searches, so the demo needs no script.
+import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
+
+const { repo } = Astro.props;
+// web.lua declares no keyword, so it answers every search, the headline included.
+const web = `-- ~/.luacast/extensions/web.lua
+local ddg = "https://duckduckgo.com/?q="
+return {
+  search = function(q)
+    return {
+      {
+        title = "Search DuckDuckGo",
+        subtitle = q,
+        url = ddg .. luacast.url.encode(q),
+      },
+    }
+  end,
+}`;
 const tile = "bg-page text-soft";
 const app = (name: string, tone: string) => ({
   glyph: name[0],
@@ -10,58 +28,119 @@ const app = (name: string, tone: string) => ({
   subtitle: `/System/Applications/${name}.app`,
   source: "apps",
 });
+// Every source but web.lua is a bundled extension, at app/extensions/<source>/init.lua.
 const searches = [
-  { text: "cal", rows: [app("Calendar", "bg-red-500 text-white"), app("Calculator", "bg-orange-500 text-white")] },
-  { text: "12% of 80", rows: [{ glyph: "=", tone: tile, title: "9.6", subtitle: "12% of 80", source: "calculator" }] },
-  { text: "blue", rows: [{ glyph: "⚙", tone: tile, title: "Bluetooth", subtitle: "System Settings", source: "settings" }] },
-  { text: "lock", rows: [{ glyph: "◉", tone: tile, title: "Lock Screen", subtitle: "System Action", source: "system" }] },
-  { text: "emoji rocket", rows: [{ glyph: "🚀", tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }] },
+  { text: "Bring your own search.", rows: [{ glyph: "", tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your default browser." },
+  { text: "cal", rows: [app("Calendar", "bg-red-500 text-white"), app("Calculator", "bg-orange-500 text-white")], enter: "opens Calendar." },
+  { text: "12% of 80", rows: [{ glyph: "=", tone: tile, title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
+  { text: "blue", rows: [{ glyph: "⚙", tone: tile, title: "Bluetooth", subtitle: "System Settings", source: "settings" }], enter: "opens the pane." },
+  { text: "lock", rows: [{ glyph: "◉", tone: tile, title: "Lock Screen", subtitle: "System Action", source: "system" }], enter: "locks the screen." },
+  { text: "emoji rocket", rows: [{ glyph: "🚀", tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: "pastes it into the app you were in." },
 ];
+// Tailwind only emits a class it finds written out, so the one that shows search n is spelled here.
+const shown = [
+  "group-has-[#search-0:checked]/hero:visible",
+  "group-has-[#search-1:checked]/hero:visible",
+  "group-has-[#search-2:checked]/hero:visible",
+  "group-has-[#search-3:checked]/hero:visible",
+  "group-has-[#search-4:checked]/hero:visible",
+  "group-has-[#search-5:checked]/hero:visible",
+];
+const query = "col-start-1 row-start-1 flex items-center gap-[0.1em]";
+const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
 ---
 
-<fieldset class="flex flex-wrap items-center gap-2">
-  <legend class="sr-only">Example searches</legend>
-  <span class="order-2 font-mono text-xs text-soft">Try</span>
-  {
-    searches.map(({ text, rows }, index) => (
-      <>
-        <input
-          type="radio"
-          name="search"
-          id={`search-${index}`}
-          checked={index === 0}
-          class="sr-only [&:checked+label]:border-ink [&:checked+label]:bg-rule [&:checked+label+div]:block [&:focus-visible+label]:outline-2"
-        />
-        <label
-          for={`search-${index}`}
-          class="order-2 cursor-pointer rounded-full border border-rule px-3 py-1 font-mono text-xs outline-offset-2 outline-ink hover:border-ink"
-        >
-          {text}
-        </label>
-        <div class="order-1 mb-3 hidden basis-full overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page font-system shadow-2xl shadow-black/15">
-          <p class="mx-2 mt-1.5 flex h-10 items-center gap-3 rounded-full bg-bar px-3 text-xl/7 text-on-bar">
-            <Crescent class="mx-1 size-5 shrink-0" />
+<!-- The app icon's bar: it starts at the page's left margin and runs off the right edge. Its text
+     size is set here, so the panel under it can measure itself in the bar's ems. -->
+<div class="group/hero pt-4 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-14">
+  <div class="relative z-10 flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight whitespace-nowrap text-on-bar">
+    <Crescent class="size-[1.2em] shrink-0" />
+    <div class="grid">
+      <!-- Another search covers the headline without taking it from a screen reader. -->
+      <h1 class:list={[query, "group-has-[input:not(#search-0):checked]/hero:opacity-0"]}>
+        {searches[0].text}<span class={caret}></span>
+      </h1>
+      {
+        searches.slice(1).map(({ text }, index) => (
+          <p aria-hidden="true" class:list={[query, "invisible", shown[index + 1]]}>
             {text}
-            <span class="-ml-2.5 h-6 w-0.5 bg-on-bar motion-safe:animate-caret" />
+            <span class={caret} />
           </p>
-          <ul class="mt-1.5 flex h-48 flex-col p-2">
-            {rows.map((row, selected) => (
-              <li class:list={["flex h-11 items-center gap-3 rounded-full px-3", selected === 0 && "bg-rule"]}>
-                <span class:list={["grid size-7 shrink-0 place-items-center rounded-md text-sm", row.tone]}>{row.glyph}</span>
-                <span class="min-w-0 grow">
-                  <span class="block truncate text-sm/5">{row.title}</span>
-                  <span class="block truncate text-xs/4 text-soft">{row.subtitle}</span>
-                </span>
-                <span class="text-xs text-soft">{row.source}</span>
-              </li>
-            ))}
-          </ul>
-          <p class="flex justify-between border-t border-rule px-4 py-1.5 text-xs text-soft">
-            <span>Ready</span>
-            <span>⌘K Actions</span>
-          </p>
-        </div>
-      </>
-    ))
-  }
-</fieldset>
+        ))
+      }
+    </div>
+  </div>
+
+  <div class="mr-5 grid max-w-[69.5rem] items-center gap-x-10 gap-y-8 pb-20 lg:grid-cols-[minmax(0,1fr)_24rem] lg:pb-28">
+    <!-- The top half-bar of the panel is behind the bar. The left margin is the bar's text offset
+         less a row's, so a row's title starts under the headline and its icon under the crescent. -->
+    <div class="-mt-[0.95em] ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)]">
+      <div class="grid">
+        {
+          searches.map(({ rows, enter }, index) => (
+            <div class:list={["invisible col-start-1 row-start-1 min-w-0", shown[index]]}>
+              <ul class="p-1 pt-2 md:p-2 md:pt-3">
+                {rows.map((row, selected) => (
+                  <li class:list={["flex h-12 items-center gap-2.5 rounded-full pr-3 pl-2 md:h-14 md:gap-4 md:pr-4 md:pl-3", selected === 0 && "bg-rule"]}>
+                    <span class:list={["grid size-7 shrink-0 place-items-center rounded-md text-sm md:size-9 md:text-base", row.tone]}>{row.glyph}</span>
+                    <span class="min-w-0 grow">
+                      <span class="block truncate text-base/5 md:text-lg/6">{row.title}</span>
+                      <span class="block truncate text-xs/4 text-soft">{row.subtitle}</span>
+                    </span>
+                    <span class="text-xs text-soft">{row.source}</span>
+                  </li>
+                ))}
+              </ul>
+              <p class="px-3 pt-1 pb-3 text-sm text-soft md:px-5">
+                <kbd class="mr-1.5 rounded-sm border border-rule bg-ground px-1.5 py-0.5 text-xs text-ink">↵</kbd>{enter}
+              </p>
+              {index === 0 ? (
+                <Code
+                  code={web}
+                  lang="lua"
+                  themes={{ light: "github-light", dark: "github-dark" }}
+                  defaultColor="light-dark()"
+                  class="border-t border-rule !bg-transparent px-3 py-3 text-xs/[1.125rem] md:px-5 md:py-4 md:text-[0.8125rem]/[1.375rem]"
+                />
+              ) : (
+                <p class="border-t border-rule px-3 py-3 font-mono text-xs/[1.125rem] text-soft md:px-5 md:py-4 md:text-[0.8125rem]/[1.375rem]">
+                  -- a bundled extension, and a Lua file too
+                  <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="block w-fit text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">
+                    app/extensions/{rows[0].source}/init.lua
+                  </a>
+                </p>
+              )}
+            </div>
+          ))
+        }
+      </div>
+      <fieldset class="flex min-w-0 flex-wrap items-center gap-2 border-t border-rule px-2.5 py-2.5 md:px-5">
+        <legend class="sr-only">Example searches</legend>
+        <span class="font-mono text-xs text-soft">Try</span>
+        {
+          searches.map(({ text }, index) => (
+            <>
+              <input
+                type="radio"
+                name="search"
+                id={`search-${index}`}
+                checked={index === 0}
+                class="sr-only [&:checked+label]:border-ink [&:checked+label]:bg-rule [&:focus-visible+label]:outline-2"
+              />
+              <label
+                for={`search-${index}`}
+                class="cursor-pointer rounded-full border border-rule px-2.5 py-1 font-mono text-xs outline-offset-2 outline-ink hover:border-ink"
+              >
+                {text}
+              </label>
+            </>
+          ))
+        }
+      </fieldset>
+    </div>
+    <!-- The bar hides the panel's top half-bar, so the copy centres on what shows. -->
+    <div class="lg:pt-[0.95em]">
+      <div class="flex flex-col items-start gap-6 text-base"><slot /></div>
+    </div>
+  </div>
+</div>

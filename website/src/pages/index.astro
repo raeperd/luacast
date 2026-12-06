@@ -1,7 +1,6 @@
 ---
 import { Code } from "astro:components";
 import icon from "../assets/icon.svg?url";
-import Crescent from "../components/Crescent.astro";
 import Extensions from "../components/Extensions.astro";
 import Launcher from "../components/Launcher.astro";
 import Pairs from "../components/Pairs.astro";
@@ -45,34 +44,21 @@ const code = "rounded-xl border border-rule !bg-ground p-4 text-sm/6";
     </header>
 
     <main id="top">
-      <p class="mx-auto max-w-6xl px-5 pt-12 font-mono text-xs text-soft lg:pt-20">
-        Open source · macOS on Apple silicon · early build
-      </p>
-      <!-- The app icon's bar: it starts at the page's left margin and runs off the right edge. -->
-      <div class="mt-6 pl-[max(1.25rem,calc(50%-34.75rem))]">
-        <h1 class="flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] font-display text-[clamp(1.125rem,5.6vw,3.75rem)]/none font-bold tracking-tight whitespace-nowrap text-on-bar">
-          <Crescent class="size-[1.2em] shrink-0" />
-          Bring your own search.
-          <span class="-ml-[0.3em] h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret"></span>
-        </h1>
-      </div>
-      <div class="mx-auto grid max-w-6xl items-center gap-x-12 gap-y-12 px-5 pt-12 pb-20 lg:grid-cols-[5fr_7fr] lg:pb-28">
-        <div class="flex flex-col items-start gap-6">
-          <p class="max-w-[44ch] text-lg text-soft">
-            luacast is a minimal launcher for macOS. Its Rust core is about 1,450 lines, and most features
-            are Lua files you can read and change.
-          </p>
-          <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <a href="#install" class="rounded-full border border-ink px-5 py-2.5 font-medium hover:bg-rule">
-              Build from source
-            </a>
-            <a href={repo} class="font-medium underline decoration-rule underline-offset-4 hover:decoration-ink">
-              View on GitHub
-            </a>
-          </div>
+      <Launcher repo={repo}>
+        <p class="max-w-[44ch] text-lg text-soft">
+          luacast is a minimal launcher for macOS. Its Rust core is about 1,450 lines, and most features
+          are Lua files you can read and change.
+        </p>
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <a href="#install" class="rounded-full border border-ink px-5 py-2.5 font-medium hover:bg-rule">
+            Build from source
+          </a>
+          <a href={repo} class="font-medium underline decoration-rule underline-offset-4 hover:decoration-ink">
+            View on GitHub
+          </a>
         </div>
-        <Launcher />
-      </div>
+        <p class="font-mono text-xs text-soft">Open source · macOS on Apple silicon · early build</p>
+      </Launcher>
 
       <Section id="features" title="It ships with the basics.">
         <Fragment slot="lead">
