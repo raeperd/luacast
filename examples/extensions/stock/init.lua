@@ -1,10 +1,13 @@
 -- Copy this folder to ~/.luacast/extensions/. Try `stock 삼성`, or `삼전` through the query hook.
 return {
   keyword = "stock",
+  -- Without this every plain search would send what is typed to the server.
+  keyword_only = true,
 
+  -- The search it writes starts with the keyword, or it would not reach this extension.
   query = function(query)
     if query == "삼전" then
-      return "삼성전자"
+      return "stock 삼성전자"
     end
   end,
 
