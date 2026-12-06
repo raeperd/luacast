@@ -199,13 +199,16 @@ local pids, asked = {}, nil
 
 local function running(now)
   if now or asked ~= os.time() then
-    pids, asked = {}, os.time()
+    -- A search the user typed past ends inside `exec`, so the list is kept only once it is whole.
+    local found = {}
     local listed = luacast.exec("/usr/bin/lsappinfo", { "list" })
     for path, pid, state in listed:gmatch('bundle path="([^\n]*)"%s*\n[^\n]*\n%s*pid = (%d+)([^\n]*)') do
       if not state:find("(terminated)", 1, true) then
-        pids[path] = pid
+        found[path] = pid
       end
     end
+    pids = found
+    asked = os.time()
   end
   return pids
 end

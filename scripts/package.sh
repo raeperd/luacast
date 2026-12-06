@@ -12,19 +12,11 @@ sign() {
   fi
 }
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml | head -n 1)
-lua_bin=$(cargo build --release --manifest-path app/Cargo.toml --message-format=json-render-diagnostics | python3 -c '
-import json, sys
-for line in sys.stdin:
-    m = json.loads(line)
-    if m.get("reason") == "build-script-executed":
-        for k, v in m.get("env", []):
-            if k == "LUACAST_LUA_BIN":
-                print(v)
-' | tail -n 1)
+cargo build --release --manifest-path app/Cargo.toml
 app=dist/luacast.app
 rm -rf "$app" dist/luacast.dmg
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "${CARGO_TARGET_DIR:-app/target}/release/luacast" "$lua_bin" "$app/Contents/MacOS/"
+cp "${CARGO_TARGET_DIR:-app/target}/release/luacast" "$app/Contents/MacOS/"
 if [ -d app/extensions ]; then
   cp -R app/extensions "$app/Contents/Resources/extensions"
 fi
@@ -61,7 +53,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 # The hardened runtime notarization requires blocks Apple Events unless the app is entitled to them.
-sign --options runtime "$app/Contents/MacOS/lua"
 sign --options runtime --entitlements app/assets/entitlements.plist "$app"
 hdiutil create -volname luacast -srcfolder "$app" -ov -format UDZO dist/luacast.dmg >/dev/null
 sign dist/luacast.dmg

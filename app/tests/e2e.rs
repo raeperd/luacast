@@ -279,6 +279,113 @@ fn a_busy_loop_stops_when_the_user_types_again() {
 }
 
 #[test]
+fn a_stopped_search_keeps_what_the_extension_remembers() {
+    let mut launcher = Launcher::start();
+    let spinning = launcher.home.join("spinning");
+    launcher.install(
+        "count.lua",
+        &format!(
+            r#"local searches = 0
+               return {{ search = function(q)
+                 searches = searches + 1
+                 if q == "spin" then
+                   io.open({spinning:?}, "w"):close()
+                   -- A loop that catches the error that stops it has to end as well.
+                   while true do pcall(function() while true do end end) end
+                 end
+                 return {{ {{ title = "search " .. searches }} }}
+               end }}"#
+        ),
+    );
+    launcher.type_text("spin");
+    wait_until("the search to spin", || spinning.exists());
+    launcher.type_text("after");
+    assert_eq!(launcher.results("after").titles(), ["search 2"]);
+}
+
+#[test]
+fn a_search_out_of_time_ends_and_keeps_what_the_extension_remembers() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "slow.lua",
+        r#"local searches = 0
+           return { search = function(q)
+             searches = searches + 1
+             if q == "slow" then
+               pcall(luacast.sleep, 60000)
+               while true do end
+             end
+             return { { title = "search " .. searches } }
+           end }"#,
+    );
+    launcher.type_text("slow");
+    // The app gives a search 5 seconds.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !launcher.snapshot().status.contains("slow.lua: timed out after 5s") {
+        assert!(Instant::now() < deadline, "the search did not run out of time");
+        thread::sleep(Duration::from_millis(50));
+    }
+    launcher.type_text("after");
+    assert_eq!(launcher.results("after").titles(), ["search 2"]);
+}
+
+#[test]
+fn a_program_an_extension_runs_stops_when_the_user_types_again() {
+    let mut launcher = Launcher::start();
+    let caught = launcher.home.join("caught");
+    launcher.install(
+        "wait.lua",
+        &format!(
+            r#"return {{ search = function(q)
+                 if q == "wait" then
+                   pcall(luacast.exec, "/bin/sh", {{ "-c", "sleep 61.23; true" }})
+                   io.open({caught:?}, "w"):close()
+                 end
+                 return {{ {{ title = "ok " .. q }} }}
+               end }}"#
+        ),
+    );
+    // The shell is the program and `sleep` one it started: both have to go.
+    let sleeping = || Command::new("pgrep").args(["-f", "sleep 61.23"]).output().unwrap().status.success();
+    launcher.type_text("wait");
+    wait_until("the program to start", sleeping);
+    launcher.type_text("after");
+    assert_eq!(launcher.results("after").titles(), ["ok after"]);
+    wait_until("the program to stop", || !sleeping());
+    assert!(!caught.exists(), "the search went on after it caught the error that stopped it");
+}
+
+#[test]
+fn a_sleeping_search_is_told_when_the_user_has_typed_again() {
+    let mut launcher = Launcher::start();
+    let log = launcher.home.join("stale.log");
+    launcher.install(
+        "stale.lua",
+        &format!(
+            r#"return {{ search = function(q)
+                 if q == "first" and not luacast.sleep(5000) then io.open({log:?}, "a"):close() end
+                 return {{ {{ title = q }} }}
+               end }}"#
+        ),
+    );
+    launcher.type_text("first");
+    thread::sleep(Duration::from_millis(100));
+    launcher.type_text("then");
+    assert_eq!(launcher.results("then").titles(), ["then"]);
+    assert!(log.exists(), "the stale search was not told that it was cancelled");
+}
+
+#[test]
+fn an_extension_cannot_quit_the_app() {
+    let mut launcher = Launcher::start();
+    launcher.install("quit.lua", r#"return { search = function(q) os.exit(1) end }"#);
+    let after = launcher.snapshot().status_events;
+    launcher.type_text("bye");
+    let failed = launcher.status("Error in quit.lua", after);
+    assert!(failed.status.contains("exit"), "{}", failed.status);
+}
+
+#[test]
 fn korean_composition_searches_and_commits() {
     let mut launcher = Launcher::start();
     launcher.install("ime.lua", &echo("ime"));
