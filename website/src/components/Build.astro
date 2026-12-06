@@ -2,6 +2,8 @@
 // The page's primary action in its working form: the commands that build luacast and open it.
 // user-select: all makes one click select every command, and the notes are left out of the
 // selection, so what is copied runs as it is and the page needs no copy script.
+import Keys from "./Keys.astro";
+
 interface Props {
   repo: string;
   /** The hero's block: it carries its own label and the step after the commands, in smaller type and without the notes. */
@@ -44,7 +46,7 @@ const steps = [
   {
     compact && (
       <p class="mt-2 text-xs/5 text-on-bar/70">
-        The first launch opens the launcher. After that there is no Dock icon: press <span class="whitespace-nowrap"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>.</span>
+        The first launch opens the launcher. After that there is no Dock icon: press <Keys chord="⌃⌥Space" named />.
       </p>
     )
   }

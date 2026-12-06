@@ -73,6 +73,22 @@
   dd {
     text-wrap: pretty;
   }
+  /* The header's rule is drawn once the page has scrolled under it, and always where a browser has
+     no scroll timelines. The timeline is a variable so the minifier leaves it out of the
+     `animation` shorthand, which takes none. */
+  @supports (animation-timeline: scroll()) {
+    header {
+      --timeline: scroll();
+      animation: header-rule linear both;
+      animation-timeline: var(--timeline);
+      animation-range: 0 3.5rem;
+    }
+  }
+  @keyframes header-rule {
+    from {
+      border-color: transparent;
+    }
+  }
   a {
     text-decoration-color: var(--color-soft);
     text-decoration-thickness: max(1px, 0.06em);

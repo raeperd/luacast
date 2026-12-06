@@ -5,6 +5,7 @@ import Build from "../components/Build.astro";
 import Builtins from "../components/Builtins.astro";
 import Crescent from "../components/Crescent.astro";
 import Extensions from "../components/Extensions.astro";
+import Keys from "../components/Keys.astro";
 import Launcher from "../components/Launcher.astro";
 import Pairs from "../components/Pairs.astro";
 import Section from "../components/Section.astro";
@@ -13,6 +14,14 @@ import "../styles/global.css";
 const repo = "https://github.com/raeperd/luacast";
 const description =
   "A minimal launcher for macOS. A Rust core of about 1,450 lines, and most features are Lua files you can read and change.";
+// The sections the header and a phone's section row link to: an id, and its label.
+const sections = [
+  ["features", "Features"],
+  ["extensions", "Extensions"],
+  ["left-out", "Left out"],
+  ["keys", "Keys"],
+  ["install", "Install"],
+];
 // What is not built in, and what to do instead.
 const leftOut = [
   ["Window manager.", "Keep the one you already use."],
@@ -48,7 +57,8 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
 ---
 
 <!doctype html>
-<html lang="en" class="motion-safe:scroll-smooth">
+<!-- The scroll padding is the height of what stays at the top: the header, or on a phone the section row. -->
+<html lang="en" class="scroll-pt-11 motion-safe:scroll-smooth sm:scroll-pt-14">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -66,19 +76,21 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
     <link rel="icon" type="image/svg+xml" href={icon} />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
-  <body class="overflow-x-clip bg-page bg-linear-to-b from-ground to-page bg-size-[100%_48rem] bg-no-repeat font-sans text-ink antialiased">
-    <header class="mx-auto flex max-w-6xl items-center gap-6 px-5 py-3 text-sm">
-      <a href="#top" class="mr-auto flex items-center gap-2 py-2 font-display text-lg font-semibold">
-        <img src={icon} alt="" class="size-7 rounded-[0.4rem] ring-1 ring-rule" />luacast
-      </a>
-      <a href="#features" class="text-soft hover:text-ink max-sm:hidden">Features</a>
-      <a href="#extensions" class="text-soft hover:text-ink max-sm:hidden">Extensions</a>
-      <a href="#left-out" class="text-soft hover:text-ink max-sm:hidden">Left out</a>
-      <a href="#install" class="text-soft hover:text-ink max-sm:hidden">Install</a>
-      <a href={repo} class="py-3 text-soft hover:text-ink">GitHub</a>
+  <body id="top" class="overflow-x-clip bg-page bg-linear-to-b from-ground to-page bg-size-[100%_48rem] bg-no-repeat font-sans text-ink antialiased">
+    <a href="#main" class="fixed top-2 left-2 z-30 -translate-y-16 rounded-md bg-bar px-4 py-3 text-sm font-medium text-on-bar focus:translate-y-0">Skip to content</a>
+    <header class="top-0 z-20 border-rule bg-ground sm:sticky sm:border-b">
+      <div class="mx-auto flex max-w-6xl items-center gap-6 px-5 py-1.5 text-sm">
+        <a href="#top" class="mr-auto flex items-center gap-2 py-2 font-display text-lg font-semibold">
+          <img src={icon} alt="" class="size-7 rounded-[0.4rem] ring-1 ring-rule" />luacast
+        </a>
+        <nav aria-label="Sections" class="flex gap-6 max-sm:hidden">
+          {sections.map(([id, label]) => <a href={`#${id}`} class="py-3 text-soft hover:text-ink">{label}</a>)}
+        </nav>
+        <a href={repo} class="py-3 text-soft hover:text-ink">GitHub</a>
+      </div>
     </header>
 
-    <main id="top">
+    <main id="main">
       <Launcher repo={repo}>
         <!-- One paragraph on a wide screen. On a phone its first sentence and the commands come
              before the rest, so the first screen says what luacast is and how to get it. -->
@@ -97,6 +109,12 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
           View on GitHub
         </a>
       </Launcher>
+
+      <!-- A phone's header has no room for the section links, and its first screen none for a second
+           row. So they start under the hero and stay at the top of the screen from there. -->
+      <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex border-y border-rule bg-ground px-3 text-sm sm:hidden">
+        {sections.map(([id, label]) => <a href={`#${id}`} class="flex-auto py-3 text-center text-soft hover:text-ink">{label}</a>)}
+      </nav>
 
       <Section id="features" title="It ships with the basics.">
         <Builtins />
@@ -122,7 +140,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         <p class="mt-10 text-lg">Write back the ones you miss, the way you want them.</p>
       </Section>
 
-      <Section id="files" title="Settings are one JSON file.">
+      <Section id="files" title="Your setup is one folder.">
         <!-- The folder comes second in the source, so a phone shows it under the sentence about it. -->
         <div class="mt-4 grid gap-x-12 gap-y-10 lg:grid-cols-[5fr_7fr]">
           <p class="max-w-[46ch] text-soft">~/.luacast/config.json holds every setting. Changes apply when you save. Type theme, size, window, drag or login in the launcher to set those: the rows write the same file.</p>
@@ -151,6 +169,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
             </dl>
           </figure>
           <Pairs
+            id="keys"
             title="Keys"
             pairs={[
               ["⌃⌥Space", "Opens the launcher. Set another shortcut in config.json."],
@@ -191,10 +210,10 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-20 lg:pb-28">
           <div class="mb-[1em] flex flex-col gap-2 pr-5">
             <p class="font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
-              Then press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>
+              Then press <Keys chord="⌃⌥Space" named />
             </p>
             <p class="max-w-[46ch] text-base text-soft">
-              The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys.
+              The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys. <a href="#keys" class:list={[link, "whitespace-nowrap"]}>See all keys</a>.
             </p>
           </div>
           <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] text-on-bar">
@@ -210,6 +229,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         <p class="mr-auto py-3 max-sm:w-full max-sm:pb-0">
           luacast is built with Rust, Lua 5.4 and <a href="https://github.com/anomalyco/rune" class="underline hover:text-ink">Rune</a>, a native UI framework.
         </p>
+        <a href="#top" class="py-3 hover:text-ink">Back to top</a>
         <a href={repo} class="py-3 hover:text-ink">GitHub</a>
         <a href={`${repo}/issues`} class="py-3 hover:text-ink">Issues</a>
       </div>
