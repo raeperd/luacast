@@ -6,6 +6,8 @@
 import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
 
+const { repo } = Astro.props;
+const link = "text-ink underline hover:decoration-ink";
 // A chord's keys stay on one line.
 const menuKey = `<span class="whitespace-nowrap"><kbd>⌘</kbd><kbd>K</kbd></span>`;
 const examples = [
@@ -177,7 +179,12 @@ const numbered =
     </div>
 
     <div class="grid gap-x-12 gap-y-4 lg:grid-cols-[5fr_7fr]">
-      <h3 class="font-display text-h3">What an extension gets</h3>
+      <div class="flex max-w-[46ch] flex-col gap-3">
+        <h3 class="font-display text-h3">What an extension gets</h3>
+        <p class="text-soft">
+          The <a href={`${repo}#extensions`} class={link}>README</a> says what a file returns, and <a href={`${repo}/blob/main/app/src/api.lua`} class={link}>api.lua</a> defines every luacast function. To start from a working one, copy a <a href={`${repo}/tree/main/app/extensions`} class={link}>bundled extension</a> or the <a href={`${repo}/tree/main/examples/extensions/stock`} class={link}>stock example</a>.
+        </p>
+      </div>
       <dl class="border-t border-rule">
         {
           gets.map(([term, meaning]) => (

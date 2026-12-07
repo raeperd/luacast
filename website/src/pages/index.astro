@@ -31,6 +31,19 @@ const config = `{
   "favorites": ["Calendar", "Safari"],
   "disabled": ["emoji"]
 }`;
+// What config.rs accepts for the keys that take one of a few values. The first is used when the key is missing.
+const allowed = [
+  ["theme", "dark, light, system"],
+  ["size", "default, large, larger"],
+  ["window_mode", "expanded, compact"],
+];
+// What scripts/package.sh needs, each with how to check for it and where to get it.
+const needs = [
+  ["macOS", "11 or later, on Apple silicon. About This Mac names both."],
+  ["Rust", `<code>cargo --version</code> prints a version when you have it. If not, install it from <a href="https://rustup.rs">rustup.rs</a>.`],
+  ["Xcode command line tools", "<code>xcode-select -p</code> prints a path when you have them. If not, run <code>xcode-select --install</code>."],
+];
+const link = "text-ink underline hover:decoration-ink";
 const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]";
 ---
 
@@ -67,16 +80,17 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
 
     <main id="top">
       <Launcher repo={repo}>
-        <p class="max-w-[44ch] text-lg text-soft">
-          luacast is a minimal launcher for macOS. Its Rust core is about 1,450 lines, and most features
-          are Lua files you can read and change.
+        <!-- One paragraph on a wide screen. On a phone its first sentence and the commands come
+             before the rest, so the first screen says what luacast is and how to get it. -->
+        <p class="max-w-[44ch] text-lg text-soft max-lg:contents">
+          <span class="max-lg:order-first max-lg:-mb-3 max-lg:font-medium max-lg:text-ink">luacast is a minimal launcher for macOS.</span>{" "}
+          <span class="max-lg:max-w-[44ch]">Its Rust core is about 1,450 lines, and most features are Lua files you can read and change.</span>
         </p>
-        <!-- On a phone the commands come before the paragraph, so they are in the first screen. -->
         <div class="flex w-full flex-col gap-3 max-lg:order-first">
           <Build repo={repo} compact />
           <p class="text-sm text-soft">
-            Open source, early build, no download yet. It needs macOS on Apple silicon, Rust and the
-            Xcode command line tools.
+            Open source, early build, no download yet. It needs macOS 11 or later on Apple silicon, Rust
+            and the Xcode command line tools: <a href="#install" class={link}>how to check and get them</a>.
           </p>
         </div>
         <a href={repo} class="-my-2.5 py-2.5 font-medium underline hover:decoration-ink">
@@ -88,7 +102,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         <Builtins />
       </Section>
 
-      <Extensions />
+      <Extensions repo={repo} />
 
       <Section id="left-out" title="What we left out.">
         <p class="mt-4 max-w-[46ch] text-soft">luacast used to ship window management, snippets, notes and quicklinks. They came out, and the Rust core is about 1,450 lines.</p>
@@ -121,6 +135,14 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
                 <dd class="sm:col-start-2">
                   <Code code={config} lang="json" theme="css-variables" class="text-[0.8125rem]/6" />
                 </dd>
+                <dd class="text-sm text-soft sm:col-start-2">
+                  <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-xs/5">
+                    {allowed.map(([key, values]) => (<><dt class="text-ink">{key}</dt><dd>{values}</dd></>))}
+                  </dl>
+                  <p class="mt-2">
+                    Those three take one of the values listed, and the first when the key is missing. <a href={`${repo}/blob/main/app/src/config.rs`} class={link}>config.rs</a> lists every key.
+                  </p>
+                </dd>
               </div>
               <div class:list={[entry, "border-t border-rule"]}>
                 <dt class="font-mono text-sm/6">extensions/</dt>
@@ -143,22 +165,38 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
       </Section>
 
       <section id="install" class="border-t border-rule pt-16 lg:pt-28">
-        <div class="mx-auto grid max-w-6xl items-end gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
+        <div class="mx-auto grid max-w-6xl items-start gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
           <div class="flex flex-col gap-4">
             <h2 class="font-display text-h2 text-balance">
               Build it from source.
             </h2>
+            <p class="max-w-[46ch] text-soft">There is no download yet. The build needs three things.</p>
+            <dl class="max-w-[46ch] border-t border-rule [&_a]:text-ink [&_a]:underline [&_a]:hover:decoration-ink [&_code]:font-mono [&_code]:text-[0.875em] [&_code]:whitespace-nowrap [&_code]:text-ink">
+              {
+                needs.map(([name, how]) => (
+                  <div class="grid gap-x-6 gap-y-1 border-b border-rule py-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
+                    <dt class="font-medium">{name}</dt>
+                    <dd class="text-soft" set:html={how} />
+                  </div>
+                ))
+              }
+            </dl>
             <p class="max-w-[46ch] text-soft">
-              There is no download yet. You need macOS on Apple silicon, Rust and the Xcode command line tools.
+              If the build fails, <a href={`${repo}/issues`} class={link}>open an issue</a> with what scripts/package.sh printed.
             </p>
           </div>
           <Build repo={repo} />
         </div>
         <!-- The page ends where the build does: on the hero's bar, empty, for the visitor's own search. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-20 lg:pb-28">
-          <p class="mb-[1em] pr-5 font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
-            Then press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>
-          </p>
+          <div class="mb-[1em] flex flex-col gap-2 pr-5">
+            <p class="font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
+              Then press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>
+            </p>
+            <p class="max-w-[46ch] text-base text-soft">
+              The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys.
+            </p>
+          </div>
           <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] text-on-bar">
             <Crescent class="size-[1.2em] shrink-0" />
             <span class="h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret"></span>
@@ -169,7 +207,9 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
 
     <footer class="border-t border-rule">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 px-5 py-5 text-sm text-soft">
-        <p class="mr-auto py-3 max-sm:w-full max-sm:pb-0">luacast is built with Rust, Rune and Lua 5.4.</p>
+        <p class="mr-auto py-3 max-sm:w-full max-sm:pb-0">
+          luacast is built with Rust, Lua 5.4 and <a href="https://github.com/anomalyco/rune" class="underline hover:text-ink">Rune</a>, a native UI framework.
+        </p>
         <a href={repo} class="py-3 hover:text-ink">GitHub</a>
         <a href={`${repo}/issues`} class="py-3 hover:text-ink">Issues</a>
       </div>
