@@ -54,41 +54,41 @@ const config = `{
   "theme": "system",
   "size": "large",
   "window_mode": "compact",
-  "favorites": ["Calendar", "Safari"],
+  "favorites": ["Safari"],
   "disabled": ["emoji"]
 }`;
 // Every key in SCHEMA in app/src/config.rs, then the ones read outside it, by config.rs and by the
 // clipboard, emoji, files and calculator extensions: its default, followed by its other values where
-// there are only a few, and what it is for where the name does not say, as HTML. A shortcut's
+// there are only a few, each as JSON writes it, and what it is for where the name does not say, as HTML. A shortcut's
 // names are the ones Rune's parser takes (shortcuts/parse.rs), and Rune registers no shortcut
 // without ctrl, alt or cmd but a function key. A hotkey's value is a search to open, or in
 // `{ "run": … }` one whose top row is done with the launcher hidden (`press` in main.rs).
-const settings = [
+const settings: [string, string[], string?][] = [
   [
     "hotkey",
-    `"ctrl+alt+space"`,
+    [`"ctrl+alt+space"`],
     `The shortcut that opens the launcher: <code>ctrl</code>, <code>alt</code> or <code>cmd</code>, with or without <code>shift</code>, then a letter, a digit, <code>f1</code> to <code>f24</code> or a name such as <code>space</code>, joined by <code>+</code>. Two more: <code>"cmd+shift+k"</code>, <code>"alt+f1"</code>.`,
   ],
-  ["theme", "dark, light, system"],
-  ["size", "default, large, larger"],
-  ["window_mode", "expanded, compact"],
-  ["keep_query_seconds", "0", "Seconds a hidden launcher keeps its search."],
-  ["launch_at_login", "false, true"],
-  ["drag_to_move", "false, true"],
-  ["app_dirs", "[]", "More folders to look for apps in."],
-  ["hidden", "[]", "Names of apps to leave out."],
-  ["favorites", "[]", "Names of apps an empty search lists first."],
-  ["disabled", "[]", "Names of extensions to turn off."],
-  ["aliases", "{}", `An app's name, and another name to find it by: <code class="whitespace-normal">{ "Safari": "sf" }</code>.`],
+  ["theme", [`"dark"`, `"light"`, `"system"`]],
+  ["size", [`"default"`, `"large"`, `"larger"`]],
+  ["window_mode", [`"expanded"`, `"compact"`]],
+  ["keep_query_seconds", ["0"], "Seconds a hidden launcher keeps its search."],
+  ["launch_at_login", ["false", "true"]],
+  ["drag_to_move", ["false", "true"]],
+  ["app_dirs", ["[]"], "More folders to look for apps in."],
+  ["hidden", ["[]"], "Names of apps to leave out."],
+  ["favorites", ["[]"], "Names of apps an empty search lists first."],
+  ["disabled", ["[]"], "Names of extensions to turn off."],
+  ["aliases", ["{}"], `An app's name, and another name to find it by: <code class="whitespace-normal">{ "Safari": "sf" }</code>.`],
   [
     "hotkeys",
-    "{}",
+    ["{}"],
     `A shortcut, and the search it opens: <code class="whitespace-normal">{ "ctrl+alt+c": "clip " }</code>. With <code>run</code> it does that search's first row instead: <code class="whitespace-normal">{ "ctrl+alt+l": { "run": "lock screen" } }</code>.`,
   ],
-  ["clipboard_history", "true, false", "Records what you copy, for <code>clip</code>."],
-  ["skin_tone", "light, medium-light, medium, medium-dark, dark", "For emoji. It has no default."],
-  ["files_in_launcher", "false, true", "Lists files in every search, not only after <code>file</code>."],
-  ["number_format", "1,234.56, 1.234,56", "How the calculator writes a result."],
+  ["clipboard_history", ["true", "false"], "Records what you copy, for <code>clip</code>."],
+  ["skin_tone", [`"light"`, `"medium-light"`, `"medium"`, `"medium-dark"`, `"dark"`], "For emoji. It has no default."],
+  ["files_in_launcher", ["false", "true"], "Lists files in every search, not only after <code>file</code>."],
+  ["number_format", [`"1,234.56"`, `"1.234,56"`], "How the calculator writes a result."],
 ];
 // What scripts/package.sh needs, each with how to check for it and where to get it. The app it builds
 // asks for macOS 11 in its Info.plist, and the script builds for the Mac it runs on.
@@ -217,16 +217,30 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
                   <Code code={config} lang="json" theme="css-variables" wrap tabindex="-1" class="text-xs/5 sm:text-[0.8125rem]/6" />
                 </dd>
                 <dd class="text-sm text-soft sm:col-start-2">
-                  <p>Every setting is optional. Its default comes first, then its other values where there are only a few.</p>
-                  <!-- A phone has no room for a column as wide as the longest name, so there a name sits over its values. -->
-                  <dl class="mt-2 grid gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-1">
-                    {settings.map(([name, values, purpose]) => (
-                      <div class="sm:contents">
-                        <dt class="font-mono text-xs/5 text-ink">{name}</dt>
-                        <dd><code class="whitespace-normal">{values}</code> {purpose && <Fragment set:html={purpose} />}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <!-- Shut until asked for: the example above is what most people set. The summary is a
+                       44px target. -->
+                  <details>
+                    <summary class="-mx-1 cursor-pointer px-1 py-2.5 font-medium text-ink hover:underline">All {settings.length} settings</summary>
+                    <p>Every setting is optional. Its default comes first, then its other values where there are only a few.</p>
+                    <!-- A phone has no room for a column as wide as the longest name, so there a name sits over
+                         its values. The values are a line of their own, apart from what the setting is for. -->
+                    <dl class="mt-2 grid gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-1">
+                      {settings.map(([name, values, purpose]) => (
+                        <div class="sm:contents">
+                          <dt class="font-mono text-xs/5 text-ink">{name}</dt>
+                          <dd>
+                            {values.map((value, index) => (
+                              <>
+                                {index > 0 && (index === values.length - 1 ? " or " : ", ")}
+                                <code>{value}</code>
+                              </>
+                            ))}
+                            {purpose && <span class="block" set:html={purpose} />}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
                   <p class="mt-2">
                     <a href={`${repo}/blob/main/app/src/config.rs`} class={link}>config.rs</a> is where luacast reads its own. An extension reads its settings from the same file.
                   </p>
