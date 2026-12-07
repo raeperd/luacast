@@ -107,9 +107,11 @@ const shown = [
   "group-has-[#extension-1:checked]/extensions:visible",
   "group-has-[#extension-2:checked]/extensions:visible",
 ];
-// The empty string after the slash is the number's text for a screen reader, which reads the code alone.
+// The empty string after the slash is the number's text for a screen reader, which reads the code
+// alone. The gutter is the number's width and margin, so a wrapped line hangs clear of it. The
+// count starts on the code, because the block is a container, which keeps its counters inside it.
 const numbered =
-  "[counter-reset:line] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)_/_''] [&_.line]:before:[counter-increment:line]";
+  "[&>code]:[counter-reset:line] [--gutter:2rem] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)_/_''] [&_.line]:before:[counter-increment:line]";
 ---
 
 <section id="extensions" class="border-t border-rule" style="view-timeline-name: --extensions">
@@ -154,7 +156,7 @@ const numbered =
         <div class="grid">
           {
             examples.map(({ file, code }, index) => (
-              <Lua code={code} name={file} class:list={[numbered, shown[index], "invisible col-start-1 row-start-1 scroll-shade-x p-4 text-xs/5 sm:text-[0.8125rem]/6"]} />
+              <Lua code={code} name={file} class:list={[numbered, shown[index], "invisible col-start-1 row-start-1 p-4 text-xs/5 sm:text-[0.8125rem]/6"]} />
             ))
           }
         </div>

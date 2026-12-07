@@ -1,10 +1,10 @@
 ---
-// A row's icon. A bundled extension's icon.svg is the icon of its rows in the app too. apps has
-// none: an app's row shows the app's own icon, which a letter on that icon's colour stands in for.
-// A row with neither keeps the icon's place, as the app does. The title beside it names the row.
+// A row's icon: the image the row names, or else its bundled extension's icon.svg, as in the app.
+// apps has none: an app's row shows the app's own icon, which a letter on that icon's colour
+// stands in for. The title beside it names the row.
 const icons = import.meta.glob<string>("../../../app/extensions/*/icon.svg", { query: "?raw", import: "default", eager: true });
-const { source, letter = "", tone = "", class: size } = Astro.props;
-const svg = icons[`../../../app/extensions/${source}/icon.svg`];
+const { source, svg: named, letter = "", tone = "", class: size } = Astro.props;
+const svg = named ?? icons[`../../../app/extensions/${source}/icon.svg`];
 ---
 
 <span

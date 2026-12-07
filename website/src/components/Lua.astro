@@ -1,8 +1,7 @@
 ---
-// A Lua file's lines, none of them wrapped: a line longer than its panel scrolls sideways. Shiki
-// makes every block a tab stop, and where the block fits that stop would do nothing. So the stop
-// is a note inside the block, which global.css shows only while there is something to scroll. The
-// arrow keys scroll what holds the focus, and the block is the note's containing block for that.
+// A Lua file's lines. A line longer than its panel wraps, and what wraps hangs two characters in
+// from where the line's code starts, so it reads as the same line and no panel scrolls sideways.
+// A block that never scrolls needs no tab stop, so Shiki's is taken off.
 import { Code } from "astro:components";
 
 interface Props {
@@ -11,14 +10,19 @@ interface Props {
   class?: string;
 }
 const { code, name, class: className } = Astro.props;
-// select-none keeps the note out of a copy of the file.
-const note = { type: "element", tagName: "span", properties: { tabindex: 0, role: "note", class: "sr-only select-none" }, children: [{ type: "text", value: "The left and right arrow keys scroll this file." }] };
-const stop = {
-  pre(node: { properties: Record<string, unknown>; children: unknown[] }) {
+const lines = code.split("\n");
+const hang = {
+  pre(node: { properties: Record<string, unknown> }) {
     delete node.properties.tabindex;
-    node.children.unshift(note);
+  },
+  // Each line is a block of its own, so the newlines between them would be blank lines.
+  code(node: { children: { type: string }[] }) {
+    node.children = node.children.filter((child) => child.type !== "text");
+  },
+  line(node: { properties: Record<string, unknown> }, line: number) {
+    node.properties.style = `--indent: ${lines[line - 1].match(/^ */)![0].length}ch`;
   },
 };
 ---
 
-<Code code={code} lang="lua" theme="css-variables" transformers={[stop]} role="region" aria-label={name} class:list={["relative", className]} />
+<Code code={code} lang="lua" theme="css-variables" transformers={[hang]} role="region" aria-label={name} class:list={["lua", className]} />

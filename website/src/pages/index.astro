@@ -98,7 +98,7 @@ const needs = [
   ["Xcode command line tools", "<code>xcode-select -p</code> prints a path when you have them. If not, run <code>xcode-select --install</code>."],
 ];
 const link = "text-ink underline hover:decoration-ink";
-const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]";
+const entry = "grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]";
 // The install section's two columns again, so a row of help lines up with what is over it.
 const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_7fr]";
 ---
@@ -126,10 +126,10 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
     <link rel="icon" type="image/svg+xml" href={icon} />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
-  <body id="top" class="overflow-x-clip bg-page bg-linear-to-b from-ground to-page bg-size-[100%_48rem] bg-no-repeat font-sans text-ink antialiased">
+  <body id="top" class="wrap-break-word bg-page bg-linear-to-b from-ground to-page bg-size-[100%_48rem] bg-no-repeat font-sans text-ink antialiased">
     <a href="#main" class="fixed top-2 left-2 z-30 -translate-y-16 rounded-md bg-bar px-4 py-3 text-sm font-medium text-on-bar hover:underline focus:translate-y-0 active:bg-rule active:text-ink">Skip to content</a>
     <header class="top-0 z-20 border-rule bg-ground sm:sticky sm:border-b">
-      <div class="mx-auto flex max-w-6xl items-center gap-6 px-5 py-1.5 text-sm">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 px-5 py-1.5 sm:gap-x-6 text-sm">
         <a href="#top" class="mr-auto -ml-2 flex items-center gap-2 px-2 py-2 font-display text-lg font-semibold hover:text-soft">
           <img src={icon} alt="" class="size-7 rounded-[0.4rem] ring-1 ring-rule" />luacast
         </a>
@@ -213,17 +213,18 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
                 <dd class="sm:col-start-2">
                   <Code code={config} lang="json" theme="css-variables" wrap tabindex="-1" class="text-xs/5 sm:text-[0.8125rem]/6" />
                 </dd>
-                <dd class="text-sm text-soft sm:col-start-2">
+                <dd class="@container text-sm text-soft sm:col-start-2">
                   <!-- Shut until asked for: the example above is what most people set. The summary is a
                        44px target. -->
                   <details>
                     <summary class="-mx-1 cursor-pointer px-1 py-2.5 font-medium text-ink hover:underline">All {settings.length} settings</summary>
                     <p>Every setting is optional. Its default comes first, then its other values where there are only a few.</p>
-                    <!-- A phone has no room for a column as wide as the longest name, so there a name sits over
-                         its values. The values are a line of their own, apart from what the setting is for. -->
-                    <dl class="mt-2 grid gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-1">
+                    <!-- A list narrower than two longest names, on a phone or at a reader's own text size, has
+                         no room for a column of names, so there a name sits over its values. The values are a
+                         line of their own, apart from what the setting is for. -->
+                    <dl class="mt-2 grid grid-cols-[minmax(0,1fr)] gap-y-2 @min-[26rem]:grid-cols-[max-content_minmax(0,1fr)] @min-[26rem]:gap-x-4 @min-[26rem]:gap-y-1">
                       {settings.map(([name, values, purpose]) => (
-                        <div class="sm:contents">
+                        <div class="@min-[26rem]:contents">
                           <dt class="font-mono text-xs/5 text-ink">{name}</dt>
                           <dd>
                             {values.map((value, index) => (
@@ -363,11 +364,10 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
             </dl>
           </div>
         </div>
-        <!-- The page ends on the hero's bar, empty, for the visitor's own search. -->
+        <!-- The page ends on the hero's bar, empty, as the app icon draws it. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
           <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar forced-colors:border forced-colors:border-[CanvasText] py-[0.45em] pl-[0.35em] text-on-bar">
             <Crescent class="size-[1.2em] shrink-0" />
-            <span class="h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret"></span>
           </div>
         </div>
       </section>
