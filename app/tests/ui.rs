@@ -1,10 +1,6 @@
 // The launcher window and the config that shapes it.
 
 mod support;
-
-use std::thread;
-use std::time::{Duration, Instant};
-
 use support::*;
 
 #[test]
@@ -261,11 +257,7 @@ fn a_run_hotkey_performs_the_top_row_without_showing_the_launcher() {
     launcher.wait_for("the hotkeys to register", |s| s.hotkeys.len() == 2);
     launcher.send("hotkey ctrl+alt+shift+6");
     launcher.send("hotkey ctrl+alt+shift+7");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !marker.exists() {
-        assert!(Instant::now() < deadline, "the row's run callback did not run");
-        thread::sleep(Duration::from_millis(50));
-    }
+    wait_until("the row's run callback to run", || marker.exists());
     assert!(!launcher.snapshot().visible);
 }
 
@@ -274,20 +266,12 @@ fn launch_at_login_writes_and_removes_the_launch_agent() {
     let mut launcher = Launcher::start();
     let agent = launcher.home.join("LaunchAgents/dev.luacast.app.plist");
     launcher.send("set launch_at_login true");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !agent.exists() {
-        assert!(Instant::now() < deadline, "no LaunchAgent");
-        thread::sleep(Duration::from_millis(50));
-    }
+    wait_until("the LaunchAgent", || agent.exists());
     let plist = std::fs::read_to_string(&agent).unwrap();
     assert!(plist.contains(env!("CARGO_BIN_EXE_luacast")), "{plist}");
     assert!(plist.contains("<key>RunAtLoad</key><true/>"));
     launcher.send("set launch_at_login false");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while agent.exists() {
-        assert!(Instant::now() < deadline, "the LaunchAgent stayed");
-        thread::sleep(Duration::from_millis(50));
-    }
+    wait_until("the LaunchAgent to go", || !agent.exists());
 }
 
 #[test]

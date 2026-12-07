@@ -37,7 +37,6 @@ pub enum Event {
 /// What became of the live search with that sequence number. The rows are all it has found so
 /// far, best first.
 pub enum Search {
-    Started,
     Partial(Vec<Row>),
     Finished(Vec<Row>),
 }
@@ -72,7 +71,6 @@ struct Launcher {
     hidden_at: Option<Instant>,
     expanded: bool,
     placed: Option<Placement>,
-    scale: f32,
     welcome: bool,
     /// The theme `view` last drew. Only `view` can read the system's appearance, so it records
     /// the result here for `snapshot`.
@@ -92,7 +90,7 @@ fn main() {
         };
         let app = App::new(spec).windowless();
         let (me, from_engine) = (app.handle(), app.handle());
-        _ = SEND.set(Box::new(move |ev| from_engine.update(move |l, tx| l.on_event(ev, tx))));
+        _ = SEND.set(Box::new(move |ev| from_engine.update(move |l, _| l.on_event(ev))));
         let controlled = std::env::var_os("LUACAST_CONTROL").is_some();
         let first_run = (!controlled || std::env::var_os("LUACAST_FIRST_RUN").is_some()) && config::create();
         let engine = Engine::start();
@@ -119,7 +117,6 @@ fn main() {
             hidden_at: None,
             expanded: true,
             placed: None,
-            scale: 1.,
             welcome: false,
             dark: Cell::new(true),
             applied: None,
@@ -215,14 +212,10 @@ impl Launcher {
         }
     }
 
-    fn on_event(&mut self, event: Event, tx: &mut Tx) {
+    fn on_event(&mut self, event: Event) {
         match event {
             Event::Search(seq, state) if self.engine.is_current(seq) => {
                 let (rows, searching) = match state {
-                    Search::Started => {
-                        (self.rows, self.selected) = (Vec::new(), 0);
-                        return tx.scroll_to("results", 0., 0.);
-                    }
                     Search::Partial(rows) => (rows, true),
                     Search::Finished(rows) => (rows, false),
                 };
@@ -283,11 +276,16 @@ impl Launcher {
         if !query.is_empty() {
             self.set_expanded(true);
         }
-        (self.menu, self.searched, self.searching) = (None, query, true);
+        (self.rows, self.selected, self.menu, self.searched, self.searching) = (Vec::new(), 0, None, query, true);
+        self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
         }
         self.engine.search(self.searched.clone());
+    }
+
+    fn scale(&self) -> f32 {
+        self.placed.as_ref().map_or(1., |p| p.scale)
     }
 
     fn toggle(&mut self) {
@@ -303,11 +301,10 @@ impl Launcher {
     fn show(&mut self) {
         let cfg = config::get();
         if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
-            (self.rows, self.selected) = (Vec::new(), 0);
             self.input.replace_text("");
             self.search(String::new());
         }
-        (self.input.focused, self.scale, self.visible) = (true, cfg.scale, true);
+        (self.input.focused, self.visible) = (true, true);
         self.placed = Placement::choose(&cfg);
         self.expanded = !self.input.text.is_empty() || (!cfg.compact && self.empty_rows);
         self.place();
@@ -451,7 +448,7 @@ impl Launcher {
             selected: self.selected,
             menu: self.menu,
             actions_hint: self.actions().is_some(),
-            scale: self.scale,
+            scale: self.scale(),
             expanded: self.expanded,
             position: self.placed.as_ref().map(|p| p.at),
             welcome: self.welcome,
@@ -490,7 +487,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         Theme::Dark => true,
     };
     launcher.dark.set(dark);
-    cx.zoom(launcher.scale);
+    cx.zoom(launcher.scale());
     let [bg, deep, border, line, fg, muted, placeholder, selected, bar_fill, on_bar] = (if dark {
         [0x0f172a, 0x020617, 0x1e293b, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0x1e293b, 0xffffff, 0x111a36]
     } else {

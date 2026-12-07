@@ -143,7 +143,7 @@ pub struct Placement {
     origin: [f32; 2],
     opened: [f32; 2],
     pub at: [f32; 2],
-    scale: f32,
+    pub scale: f32,
     drag_to_move: bool,
 }
 

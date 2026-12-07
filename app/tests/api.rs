@@ -332,11 +332,7 @@ fn action_performs_the_selected_rows_nth_action() {
     launcher.listed("file b");
     launcher.send("action 1");
     launcher.wait_for("the launcher to hide", |s| !s.visible);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !marker.exists() {
-        assert!(std::time::Instant::now() < deadline, "the action did not run");
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    wait_until("the action to run", || marker.exists());
 }
 
 #[test]

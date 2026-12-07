@@ -182,7 +182,7 @@ impl Launcher {
         self.wait_within(Duration::from_secs(5), what, check)
     }
 
-    fn wait_within(&mut self, limit: Duration, what: &str, check: impl Fn(&Snapshot) -> bool) -> Snapshot {
+    pub fn wait_within(&mut self, limit: Duration, what: &str, check: impl Fn(&Snapshot) -> bool) -> Snapshot {
         let deadline = Instant::now() + limit;
         loop {
             let snapshot = self.snapshot();

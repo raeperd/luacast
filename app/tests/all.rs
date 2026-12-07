@@ -57,14 +57,11 @@ fn a_keyword_lists_only_its_extension_rows() {
     let _clipboard = SavedClipboard::save();
     set_clipboard("all.rs clipboard entry");
     // The recorder saves a copy to clipboard.json within a moment.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !std::fs::read_to_string(launcher.home.join("clipboard.json"))
-        .unwrap_or_default()
-        .contains("all.rs clipboard entry")
-    {
-        assert!(Instant::now() < deadline, "the copy was not recorded");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    wait_until("the copy to be recorded", || {
+        std::fs::read_to_string(launcher.home.join("clipboard.json"))
+            .unwrap_or_default()
+            .contains("all.rs clipboard entry")
+    });
     for (query, source) in [("emoji rocket", "emoji"), ("clip", "clipboard")] {
         launcher.type_text(query);
         let snapshot = launcher.results(query);
