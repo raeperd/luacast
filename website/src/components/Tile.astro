@@ -1,0 +1,13 @@
+---
+// A row's icon. A bundled extension's icon.svg is the icon of its rows in the app too. apps has
+// none: an app's row shows the app's own icon, which a letter on that icon's colour stands in for.
+// A row with neither keeps the icon's place, as the app does.
+const icons = import.meta.glob<string>("../../../app/extensions/*/icon.svg", { query: "?raw", import: "default", eager: true });
+const { source, letter = "", tone = "", class: size } = Astro.props;
+const svg = icons[`../../../app/extensions/${source}/icon.svg`];
+---
+
+<span
+  class:list={["grid shrink-0 place-items-center rounded-md font-medium [&>svg]:size-2/3 [&>svg]:stroke-soft", size, svg ? "bg-page" : tone]}
+  set:html={svg ?? letter}
+/>

@@ -18,6 +18,20 @@
   --color-rule: light-dark(#cbd5e1, #1e293b);
   --color-bar: light-dark(#111a36, #ffffff);
   --color-on-bar: light-dark(#ffffff, #111a36);
+  /* Derived for code: the ink's blue at reading lightness, and a slate-teal beside it. Both hold
+     4.5:1 on every surface code sits on, `page` and `ground` in either theme. */
+  --color-code-keyword: light-dark(#1e40af, #93c5fd);
+  --color-code-string: light-dark(#155e75, #67e8f9);
+
+  /* Headings step by a quarter down a phone, where the bar's one line caps the h1 at 7vw. */
+  --text-h2: clamp(1.125rem, 5.6vw, 2.25rem);
+  --text-h2--line-height: 1.2;
+  --text-h2--font-weight: 600;
+  --text-h2--letter-spacing: -0.025em;
+  --text-h3: clamp(1rem, 4.5vw, 1.25rem);
+  --text-h3--line-height: 1.4;
+  --text-h3--font-weight: 600;
+  --text-h3--letter-spacing: -0.025em;
 
   --animate-caret: caret 1.1s steps(1) infinite;
   @keyframes caret {
@@ -29,6 +43,63 @@
 
 :root {
   color-scheme: light dark;
+  scrollbar-color: var(--color-soft) transparent;
+  /* Shiki's css-variables theme, which <Code theme="css-variables"> reads. */
+  --astro-code-foreground: var(--color-ink);
+  --astro-code-background: transparent;
+  --astro-code-token-comment: var(--color-soft);
+  --astro-code-token-punctuation: var(--color-soft);
+  --astro-code-token-keyword: var(--color-code-keyword);
+  --astro-code-token-constant: var(--color-code-keyword);
+  --astro-code-token-string: var(--color-code-string);
+  --astro-code-token-string-expression: var(--color-code-string);
+  --astro-code-token-function: var(--color-ink);
+  --astro-code-token-parameter: var(--color-ink);
+  --astro-code-token-link: var(--color-code-string);
+}
+
+@layer base {
+  ::selection {
+    background: var(--color-bar);
+    color: var(--color-on-bar);
+  }
+  /* A radio is hidden and its label is the control, so the label takes the ring. */
+  :focus-visible,
+  input:focus-visible + label {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  p,
+  dd {
+    text-wrap: pretty;
+  }
+  a {
+    text-decoration-color: var(--color-soft);
+    text-decoration-thickness: max(1px, 0.06em);
+    text-underline-offset: 0.25em;
+  }
+  pre {
+    scrollbar-width: thin;
+  }
+  /* Shiki makes a code block a tab stop, and each one sits in a panel that clips what is outside it. */
+  pre:focus-visible {
+    outline-offset: -2px;
+  }
+  kbd {
+    display: inline-block;
+    min-width: 1.7em;
+    border: 1px solid var(--color-rule);
+    border-radius: 0.3em;
+    background: var(--color-ground);
+    padding: 0.1em 0.4em;
+    color: var(--color-ink);
+    font: 500 0.875em / 1.3 var(--font-system);
+    text-align: center;
+  }
+  /* The keys of one chord sit closer than a space. */
+  kbd + kbd {
+    margin-left: 0.2em;
+  }
 }
 
 /* A horizontal scroller's cue that it has more: a shade at each edge, which a patch of the ground,

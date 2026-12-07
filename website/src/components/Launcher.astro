@@ -4,6 +4,7 @@
 // Radio inputs switch between the searches, so the demo needs no script.
 import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
+import Tile from "./Tile.astro";
 
 const { repo } = Astro.props;
 // web.lua declares no keyword, so it answers every search, the headline included.
@@ -20,9 +21,7 @@ return {
     }
   end,
 }`;
-const tile = "bg-page text-soft";
 const app = (name: string, tone: string) => ({
-  glyph: name[0],
   tone,
   title: name,
   subtitle: `/System/Applications/${name}.app`,
@@ -30,12 +29,12 @@ const app = (name: string, tone: string) => ({
 });
 // Every source but web.lua is a bundled extension, at app/extensions/<source>/init.lua.
 const searches = [
-  { text: "Bring your own search.", rows: [{ glyph: "", tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your default browser." },
-  { text: "cal", rows: [app("Calendar", "bg-red-500 text-white"), app("Calculator", "bg-orange-500 text-white")], enter: "opens Calendar." },
-  { text: "12% of 80", rows: [{ glyph: "=", tone: tile, title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
-  { text: "blue", rows: [{ glyph: "⚙", tone: tile, title: "Bluetooth", subtitle: "System Settings", source: "settings" }], enter: "opens the pane." },
-  { text: "lock", rows: [{ glyph: "◉", tone: tile, title: "Lock Screen", subtitle: "System Action", source: "system" }], enter: "locks the screen." },
-  { text: "emoji rocket", rows: [{ glyph: "🚀", tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: "pastes it into the app you were in." },
+  { text: "Bring your own search.", rows: [{ tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your default browser." },
+  { text: "cal", rows: [app("Calendar", "bg-red-600 text-white"), app("Calculator", "bg-orange-700 text-white")], enter: "opens Calendar." },
+  { text: "12% of 80", rows: [{ tone: "", title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
+  { text: "blue", rows: [{ tone: "", title: "Bluetooth", subtitle: "System Settings", source: "settings" }], enter: "opens the pane." },
+  { text: "lock", rows: [{ tone: "", title: "Lock Screen", subtitle: "System Action", source: "system" }], enter: "locks the screen." },
+  { text: "emoji rocket", rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: "pastes it into the app you were in." },
 ];
 // Tailwind only emits a class it finds written out, so the one that shows search n is spelled here.
 const shown = [
@@ -53,7 +52,7 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
 <!-- The app icon's bar: it starts at the page's left margin and runs off the right edge. Its text
      size is set here, so the panel under it can measure itself in the bar's ems. -->
 <div class="group/hero pt-4 pl-[max(1.25rem,calc(50%-34.75rem))] text-[clamp(1.25rem,7vw,3.75rem)] lg:pt-14">
-  <div class="relative z-10 flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight whitespace-nowrap text-on-bar">
+  <div class="relative z-10 flex items-center gap-[0.4em] rounded-l-full bg-bar py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight whitespace-nowrap text-on-bar selection:bg-on-bar selection:text-bar">
     <Crescent class="size-[1.2em] shrink-0" />
     <div class="grid">
       <!-- Another search covers the headline without taking it from a screen reader. -->
@@ -82,7 +81,7 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
               <ul class="p-1 pt-2 md:p-2 md:pt-3">
                 {rows.map((row, selected) => (
                   <li class:list={["flex h-12 items-center gap-2.5 rounded-full pr-3 pl-2 md:h-14 md:gap-4 md:pr-4 md:pl-3", selected === 0 && "bg-rule"]}>
-                    <span class:list={["grid size-7 shrink-0 place-items-center rounded-md text-sm md:size-9 md:text-base", row.tone]}>{row.glyph}</span>
+                    <Tile source={row.source} letter={row.tone && row.title[0]} tone={row.tone} class="size-7 text-sm md:size-9 md:text-base" />
                     <span class="min-w-0 grow">
                       <span class="block truncate text-base/5 md:text-lg/6">{row.title}</span>
                       <span class="block truncate text-xs/4 text-soft">{row.subtitle}</span>
@@ -92,20 +91,19 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
                 ))}
               </ul>
               <p class="px-3 pt-1 pb-3 text-sm text-soft md:px-5">
-                <kbd class="mr-1.5 rounded-sm border border-rule bg-ground px-1.5 py-0.5 text-xs text-ink">↵</kbd>{enter}
+                <kbd class="mr-1.5">↵</kbd>{enter}
               </p>
               {index === 0 ? (
                 <Code
                   code={web}
                   lang="lua"
-                  themes={{ light: "github-light", dark: "github-dark" }}
-                  defaultColor="light-dark()"
-                  class="border-t border-rule !bg-transparent px-3 py-3 text-xs/[1.125rem] md:px-5 md:py-4 md:text-[0.8125rem]/[1.375rem]"
+                  theme="css-variables"
+                  class="border-t border-rule px-3 py-3 text-xs/[1.125rem] md:px-5 md:py-4 md:text-[0.8125rem]/[1.375rem]"
                 />
               ) : (
                 <p class="border-t border-rule px-3 py-3 font-mono text-xs/[1.125rem] text-soft md:px-5 md:py-4 md:text-[0.8125rem]/[1.375rem]">
                   -- a bundled extension, and a Lua file too
-                  <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="block w-fit text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">
+                  <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="block w-fit text-ink underline hover:decoration-ink">
                     app/extensions/{rows[0].source}/init.lua
                   </a>
                 </p>
@@ -116,7 +114,7 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
       </div>
       <fieldset class="flex min-w-0 flex-wrap items-center gap-2 border-t border-rule px-2.5 py-2.5 md:px-5">
         <legend class="sr-only">Example searches</legend>
-        <span class="font-mono text-xs text-soft">Try</span>
+        <span class="font-sans text-xs text-soft">Try</span>
         {
           searches.map(({ text }, index) => (
             <>
@@ -125,11 +123,11 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
                 name="search"
                 id={`search-${index}`}
                 checked={index === 0}
-                class="sr-only [&:checked+label]:border-ink [&:checked+label]:bg-rule [&:focus-visible+label]:outline-2"
+                class="sr-only [&:checked+label]:border-ink [&:checked+label]:bg-rule"
               />
               <label
                 for={`search-${index}`}
-                class="cursor-pointer rounded-full border border-rule px-2.5 py-1 font-mono text-xs outline-offset-2 outline-ink hover:border-ink"
+                class="cursor-pointer rounded-full border border-rule px-2.5 py-1 font-mono text-xs hover:border-ink"
               >
                 {text}
               </label>
