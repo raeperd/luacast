@@ -4,6 +4,7 @@
 // Radio inputs switch between the searches, so the demo needs no script.
 import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
+import Keys from "./Keys.astro";
 import Tile from "./Tile.astro";
 
 const { repo } = Astro.props;
@@ -91,7 +92,7 @@ const caret = "h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret";
                 ))}
               </ul>
               <p class="px-3 pt-1 pb-3 text-sm text-soft md:px-5">
-                <kbd class="mr-1.5">↵</kbd>{enter}
+                <Keys chord="↵" class="mr-1.5" />{enter}
               </p>
               {index === 0 ? (
                 <Code

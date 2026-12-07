@@ -1,24 +1,29 @@
 ---
 // A titled list of keys, each with what it does. A term's words are chords, but for `or` and `to`.
+import Keys from "./Keys.astro";
+
 interface Props {
+  id: string;
   title: string;
   pairs: [string, string][];
 }
-const { title, pairs } = Astro.props;
+const { id, title, pairs } = Astro.props;
 ---
 
-<div>
+<div id={id} class="scroll-mt-6">
   <h3 class="border-b border-rule pb-3 font-display text-h3">{title}</h3>
   <dl>
     {
       pairs.map(([term, meaning]) => (
         <div class="grid gap-x-6 gap-y-1 border-b border-rule py-3 sm:grid-cols-[11rem_1fr]">
           <dt class="flex flex-wrap items-center gap-x-1.5 gap-y-1 self-start text-sm/6">
-            {term.split(" ").map((chord) => (/^[a-z]+$/.test(chord) ? chord : <span class="whitespace-nowrap">{chord.match(/[⌘⌃⌥]|.+/gu)!.map((key) => <kbd>{key}</kbd>)}</span>))}
+            {term.split(" ").map((chord) => (/^[a-z]+$/.test(chord) ? chord : <Keys chord={chord} />))}
           </dt>
           <dd class="text-soft">{meaning}</dd>
         </div>
       ))
     }
   </dl>
+  <!-- The glyphs, named once where every key is listed. -->
+  <p class="flex flex-wrap gap-x-2 gap-y-1 pt-3 text-sm">{["⌃", "⌥", "⌘", "↵"].map((key) => <Keys chord={key} named />)}</p>
 </div>

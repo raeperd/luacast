@@ -1,0 +1,15 @@
+---
+// One chord as keycaps, such as ⌃⌥Space. The keycaps are for the eye: a screen reader gets the
+// chord as the README writes it, Control+Option+Space. `named` prints a glyph's name on its
+// keycap too, as a Mac's keyboard does, and without it the name is the keycap's tooltip.
+interface Props {
+  chord: string;
+  named?: boolean;
+  class?: string;
+}
+const names: Record<string, string> = { "⌃": "Control", "⌥": "Option", "⌘": "Command", "↵": "Return", "↑": "Up Arrow", "↓": "Down Arrow" };
+const { chord, named, class: className } = Astro.props;
+const keys = chord.match(/[⌃⌥⌘]|.+/gu)!;
+---
+
+<span class:list={["whitespace-nowrap", className]}><span aria-hidden="true">{keys.map((key) => (named && names[key] ? <kbd>{key} {names[key]}</kbd> : <kbd title={names[key]}>{key}</kbd>))}</span><span class="sr-only">{keys.map((key) => names[key] ?? key).join("+")}</span></span>

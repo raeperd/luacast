@@ -5,11 +5,11 @@
 // Radio inputs switch the tabs, so the section needs no script.
 import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
+import Keys from "./Keys.astro";
 
 const { repo } = Astro.props;
 const link = "text-ink underline hover:decoration-ink";
-// A chord's keys stay on one line.
-const menuKey = `<span class="whitespace-nowrap"><kbd>⌘</kbd><kbd>K</kbd></span>`;
+// A ⌘K in an example's `enter` or in `gets` is drawn as keycaps.
 const examples = [
   {
     file: "wiki.lua",
@@ -52,14 +52,14 @@ return {
     return {
       {
         title = q .. ": " .. n,
-        subtitle = "Enter adds one",
+        subtitle = "Return adds one",
         run = function() luacast.store.set(q, n + 1) end,
       },
     }
   end,
 }`,
     search: "count coffee",
-    rows: [["coffee: 2", "Enter adds one"]],
+    rows: [["coffee: 2", "Return adds one"]],
     enter: "adds one and saves it in ~/.luacast/data/count.json.",
   },
   {
@@ -84,12 +84,12 @@ return {
 }`,
     search: "now",
     rows: [["2026-12-06T14:12:07Z", "UTC"]],
-    enter: `copies the time. ${menuKey} lists Copy Unix time and Paste.`,
+    enter: "copies the time. ⌘K lists Copy Unix time and Paste.",
     menu: true,
   },
 ];
 const gets = [
-  ["rows", `A title, and optionally a subtitle, an icon, a score, an action and more actions for the ${menuKey} menu.`],
+  ["rows", "A title, and optionally a subtitle, an icon, a score, an action and more actions for the ⌘K menu."],
   ["luacast", "HTTP, JSON, exec, files, a per-extension store and the clipboard."],
   ["its own thread", "Each extension runs on a thread of its own, with its own Lua state. A slow or broken one leaves the others alone."],
 ];
@@ -170,9 +170,9 @@ const numbered =
                   </li>
                 ))}
               </ul>
-              <p class="flex justify-between border-t border-rule px-4 py-1.5 text-xs text-soft">Ready{menu && <span>⌘K Actions</span>}</p>
+              <p class="flex justify-between border-t border-rule px-4 py-1.5 text-xs text-soft">Ready{menu && <span><span aria-hidden="true">⌘K</span><span class="sr-only">Command+K</span> Actions</span>}</p>
             </div>
-            <p class="mt-3 text-sm text-soft"><kbd class="mr-1.5">↵</kbd><Fragment set:html={enter} /></p>
+            <p class="mt-3 text-sm text-soft"><Keys chord="↵" class="mr-1.5" />{enter.split(/(⌘K)/).map((part) => (part === "⌘K" ? <Keys chord={part} /> : part))}</p>
           </div>
         ))
       }
@@ -190,7 +190,7 @@ const numbered =
           gets.map(([term, meaning]) => (
             <div class="grid gap-x-6 gap-y-1 border-b border-rule py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
               <dt class={term === "luacast" ? "font-mono text-sm/6" : "font-medium"}>{term}</dt>
-              <dd class="text-pretty text-soft" set:html={meaning} />
+              <dd class="text-pretty text-soft">{meaning.split(/(⌘K)/).map((part) => (part === "⌘K" ? <Keys chord={part} /> : part))}</dd>
             </div>
           ))
         }
