@@ -23,17 +23,19 @@
   --color-code-keyword: light-dark(#1e40af, #93c5fd);
   --color-code-string: light-dark(#155e75, #67e8f9);
 
-  /* Headings step by a quarter down a phone, where the bar's one line caps the h1 at 7vw. */
-  --text-h2: clamp(1.125rem, 5.6vw, 2.25rem);
+  /* On a phone the bar's one line caps the h1 at 7vw, and it leads by its bar. The steps under it
+     stay a quarter apart there: h2 24px, h3 20px, body 16px. */
+  --text-h2: clamp(1.5rem, 6.4vw, 2.25rem);
   --text-h2--line-height: 1.2;
   --text-h2--font-weight: 600;
   --text-h2--letter-spacing: -0.025em;
-  --text-h3: clamp(1rem, 4.5vw, 1.25rem);
+  --text-h3: 1.25rem;
   --text-h3--line-height: 1.4;
   --text-h3--font-weight: 600;
   --text-h3--letter-spacing: -0.025em;
 
-  --animate-caret: caret 1.1s steps(1) infinite;
+  /* Four blinks, then the caret rests where it is: blinking stops inside five seconds. */
+  --animate-caret: caret 1.1s steps(1) 4;
   @keyframes caret {
     50% {
       opacity: 0;
@@ -89,6 +91,30 @@
       border-color: transparent;
     }
   }
+  /* A section link is marked while its section crosses a line 6rem down the screen, just under
+     what sticks to the top. Each section names a view timeline, the body lifts the names to where
+     the links can see them, and a link's `--timeline` picks its own. Without view timelines no
+     link is marked. */
+  @supports (animation-timeline: view()) {
+    body {
+      timeline-scope: --features, --extensions, --left-out, --files, --install;
+    }
+    main > section {
+      view-timeline-inset: 6rem calc(100% - 6rem - 1px);
+    }
+    nav a {
+      animation: current linear;
+      animation-timeline: var(--timeline);
+    }
+  }
+  @keyframes current {
+    from,
+    to {
+      color: var(--color-ink);
+      text-decoration: underline 2px var(--color-ink);
+      text-underline-offset: 0.5em;
+    }
+  }
   a {
     text-decoration-color: var(--color-soft);
     text-decoration-thickness: max(1px, 0.06em);
@@ -104,7 +130,8 @@
   kbd {
     display: inline-block;
     min-width: 1.7em;
-    border: 1px solid var(--color-rule);
+    /* `rule` and `ground` are both within 1.3:1 of the dark page, so the edge is drawn from `soft`. */
+    border: 1px solid --alpha(var(--color-soft) / 50%);
     border-radius: 0.3em;
     background: var(--color-ground);
     padding: 0.1em 0.4em;

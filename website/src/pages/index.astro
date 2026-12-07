@@ -14,12 +14,13 @@ import "../styles/global.css";
 const repo = "https://github.com/raeperd/luacast";
 const description =
   "A minimal launcher for macOS. A Rust core of about 1,450 lines, and most features are Lua files you can read and change.";
-// The sections the header and a phone's section row link to: an id, and its label.
+// The sections the header and a phone's section row link to: an id, its label, and the section
+// whose view timeline marks the link, when the id is of something inside one.
 const sections = [
   ["features", "Features"],
   ["extensions", "Extensions"],
   ["left-out", "Left out"],
-  ["keys", "Keys"],
+  ["keys", "Keys", "files"],
   ["install", "Install"],
 ];
 // What is not built in, and what to do instead.
@@ -84,7 +85,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
           <img src={icon} alt="" class="size-7 rounded-[0.4rem] ring-1 ring-rule" />luacast
         </a>
         <nav aria-label="Sections" class="flex gap-6 max-sm:hidden">
-          {sections.map(([id, label]) => <a href={`#${id}`} class="py-3 text-soft hover:text-ink">{label}</a>)}
+          {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="py-3 text-soft hover:text-ink">{label}</a>)}
         </nav>
         <a href={repo} class="py-3 text-soft hover:text-ink">GitHub</a>
       </div>
@@ -113,7 +114,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
       <!-- A phone's header has no room for the section links, and its first screen none for a second
            row. So they start under the hero and stay at the top of the screen from there. -->
       <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex border-y border-rule bg-ground px-3 text-sm sm:hidden">
-        {sections.map(([id, label]) => <a href={`#${id}`} class="flex-auto py-3 text-center text-soft hover:text-ink">{label}</a>)}
+        {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="flex-auto py-3 text-center text-soft hover:text-ink">{label}</a>)}
       </nav>
 
       <Section id="features" title="It ships with the basics.">
@@ -125,11 +126,11 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
       <Section id="left-out" title="What we left out.">
         <p class="mt-4 max-w-[46ch] text-soft">luacast used to ship window management, snippets, notes and quicklinks. They came out, and the Rust core is about 1,450 lines.</p>
         <!-- Each line is what is missing, struck out, and then what to do instead. -->
-        <dl class="mt-10 flex flex-col gap-3 font-display text-lg/snug font-medium tracking-tight sm:text-2xl/snug lg:gap-2 lg:text-3xl/snug">
+        <dl class="mt-10 flex flex-col gap-3 font-display text-xl/snug font-medium tracking-tight sm:text-2xl/snug lg:gap-2 lg:text-3xl/snug">
           {
             leftOut.map(([name, instead]) => (
               <div>
-                <dt class="mr-[0.3em] inline text-soft line-through decoration-ink decoration-[0.07em]">
+                <dt class="mr-[0.3em] inline text-soft line-through decoration-ink decoration-[0.07em] dark:text-soft/60">
                   <span class="sr-only">No </span>{name}
                 </dt>
                 <dd class="inline">{instead}</dd>
@@ -183,7 +184,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         </div>
       </Section>
 
-      <section id="install" class="border-t border-rule pt-16 lg:pt-28">
+      <section id="install" class="border-t border-rule pt-16 lg:pt-28" style="view-timeline-name: --install">
         <div class="mx-auto grid max-w-6xl items-start gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
           <div class="flex flex-col gap-4">
             <h2 class="font-display text-h2 text-balance">
