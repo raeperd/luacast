@@ -1,43 +1,25 @@
--- File search: names in the home folder that contain the typed text, found by Spotlight.
+-- File search: names in the home folder matching the typed text via Spotlight.
 local home = os.getenv("HOME")
 local home_pattern = "^" .. home:gsub("%p", "%%%0")
 
 local function find(text, limit)
   local out, status = luacast.exec("mdfind", { "-name", text, "-onlyin", home })
-  -- Text Spotlight cannot parse, such as `> echo hi`, fails with a message instead of paths.
-  if status ~= 0 then
-    return {}
-  end
-  local found = {}
-  -- Spotlight can print thousands of paths; only the first 200 kept ones are parsed and ranked.
+  if status ~= 0 then return {} end
+  local found, results = {}, {}
   for path in out:gmatch("[^\n]+") do
     if not (path .. "/"):find(home_pattern .. "/Library/") and not path:find("%.app/") then
       local folder, name = path:match("^(.*)/([^/]+)$")
       found[#found + 1] = { path = path, folder = folder, name = name, score = luacast.match(text, name) or 0 }
-      if #found >= 200 then
-        break
-      end
+      if #found >= 200 then break end
     end
   end
   table.sort(found, function(a, b)
-    if a.score ~= b.score then
-      return a.score > b.score
-    end
-    if #a.path ~= #b.path then
-      return #a.path < #b.path
-    end
-    return a.path < b.path
+    if a.score ~= b.score then return a.score > b.score end
+    return #a.path < #b.path or (#a.path == #b.path and a.path < b.path)
   end)
-  local results = {}
   for i = 1, math.min(limit, #found) do
-    local file = found[i]
-    results[i] = {
-      title = file.name,
-      subtitle = (file.folder:gsub(home_pattern, "~", 1)),
-      run = function()
-        luacast.open(file.path)
-      end,
-    }
+    local f = found[i]
+    results[i] = { title = f.name, subtitle = (f.folder:gsub(home_pattern, "~", 1)), run = function() luacast.open(f.path) end }
   end
   return results
 end
@@ -45,21 +27,10 @@ end
 return {
   keyword = "file",
   search = function(q, ctx)
-    if ctx.keyword then
-      return q == "" and {} or find(q, 20)
-    end
-    -- In an ordinary search, files show only when the config turns them on, and then sit under
-    -- named entries: a few, and only once the text says enough.
-    if utf8.len(q) < 3 then
-      return {}
-    end
-    if luacast.config.files_in_launcher ~= true then
-      return {}
-    end
+    if ctx.keyword then return q == "" and {} or find(q, 20) end
+    if utf8.len(q) < 3 or luacast.config.files_in_launcher ~= true then return {} end
     local rows = find(q, 5)
-    for _, row in ipairs(rows) do
-      row.score = 30
-    end
+    for _, row in ipairs(rows) do row.score = 30 end
     return rows
   end,
 }
