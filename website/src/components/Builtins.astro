@@ -22,7 +22,7 @@ const groups = [
     title: "Behind a keyword",
     lead: "When the first word is a keyword such as <code>emoji</code> or <code>clip</code>, only that extension runs.",
     items: [
-      ["emoji rocket", "🚀 rocket", "travel & places transport-air", "emoji", "Lists matching emoji. Return pastes one into the app you were in."],
+      ["emoji rocket", "🚀 rocket", "travel & places transport-air", "emoji", `Lists matching emoji. Return pastes one into the app you were in, if luacast has <a href="#permissions" class="text-ink underline hover:decoration-ink">Accessibility</a>, and otherwise copies it.`],
       ["clip", "open dist/luacast.app", "just now · 1 line", "clipboard", `Clipboard history, on by default: the last 200 copies, in <code>~/.luacast/clipboard.json</code>, but not what an app marks concealed or transient. <code>"clipboard_history": false</code> turns it off.`],
       ["file invoice", "invoice.pdf", "~/Documents", "files", "Asks Spotlight for files in your home folder."],
       ["uninstall keynote", "Uninstall Keynote", "3 leftover items", "uninstall", "Moves an app and its leftovers in <code>~/Library</code> to the Trash, after you confirm, with <code>/usr/bin/trash</code>, which first appeared in macOS 15."],

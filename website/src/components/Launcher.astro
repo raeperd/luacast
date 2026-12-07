@@ -33,7 +33,7 @@ const searches = [
   { text: "Bring your own search.", rows: [{ tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your browser." },
   { text: "cal", rows: [app("Calendar", "bg-red-600 text-white"), app("Calculator", "bg-orange-700 text-white")], enter: "opens Calendar." },
   { text: "12% of 80", rows: [{ tone: "", title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
-  { text: "emoji rocket", rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: "pastes it into the app you were in." },
+  { text: "emoji rocket", rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: `pastes it into the app you were in, given <a href="#permissions" class="text-ink underline hover:decoration-ink">Accessibility</a>.` },
 ];
 // Each search's bundled file as it ships, read at build time. web.lua has none: it is printed above.
 const bundled = import.meta.glob<string>("../../../app/extensions/*/init.lua", { query: "?raw", import: "default", eager: true });
@@ -96,7 +96,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
 
   <!-- On a phone the copy comes first, under the bar, so the first screen says what luacast is
        and holds the download, and the panel follows on its own. -->
-  <div class="mr-5 grid max-w-[69.5rem] items-center gap-x-10 gap-y-8 pb-20 max-sm:pt-6 lg:grid-cols-[minmax(0,1fr)_25rem] lg:pb-28">
+  <div class="mr-5 grid max-w-[69.5rem] items-start gap-x-10 gap-y-8 pb-20 max-sm:pt-6 lg:grid-cols-[minmax(0,1fr)_25rem] lg:pb-28">
     <!-- From sm up the top half-bar of the panel is behind the bar. The left margin is the bar's
          text offset less a row's, so a row's title starts under the headline and its icon under
          the crescent. -->
@@ -161,7 +161,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
         }
       </div>
     </div>
-    <!-- The bar hides the panel's top half-bar, so the copy centres on what shows. -->
+    <!-- The bar hides the panel's top half-bar, so the copy starts level with what shows. -->
     <div class="max-sm:order-first lg:pt-[0.95em]">
       <div class="flex flex-col items-start gap-6 text-base"><slot /></div>
     </div>

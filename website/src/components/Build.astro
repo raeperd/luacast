@@ -1,4 +1,6 @@
 ---
+import Keys from "./Keys.astro";
+
 // The second way to get luacast: the commands that build it and open it. They are the text of a
 // read-only textarea, which a click or the Tab key gives the focus, and a select-all there takes
 // its text alone: what is copied runs as it is, and the page needs no copy script. The note is
@@ -17,9 +19,9 @@ const type = "font-mono text-xs/6 max-sm:tracking-[-0.03em] sm:text-base/8";
 <!-- Ground and a rule, like the folder above: the one solid bar in this section is the download. -->
 <figure aria-label="Build commands" class="w-full min-w-0 rounded-xl border border-rule bg-ground px-3 py-4 sm:p-7">
   <!-- A phone cannot run the commands. -->
-  <figcaption class="text-right text-xs text-soft">
-    <span class="pointer-coarse:hidden">Click or Tab here, then select all and copy</span>
-    <span class="hidden pointer-coarse:inline">Run these on your Mac</span>
+  <figcaption class="text-sm text-soft">
+    <span class="pointer-coarse:hidden">Click the commands or Tab to them, press <Keys chord="⌘A" /> then <Keys chord="⌘C" />, and paste them into Terminal.</span>
+    <span class="hidden pointer-coarse:inline">Run these in Terminal on your Mac.</span>
   </figcaption>
   <!-- Over the commands and naming its own, so it is read as a note on no other, in two lines
        that each fit a 320px phone. The time is one build on an M1 Pro with no crate downloaded
