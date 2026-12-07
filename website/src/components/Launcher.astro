@@ -77,7 +77,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
      and then it wraps. The radius is just over half the bar's 2.1em: a half circle on one line,
      and no larger on two. -->
 <div class="group/hero pt-4 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-14">
-  <div class="relative z-10 flex items-center gap-[0.4em] rounded-l-[1.1em] bg-bar py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight text-balance text-on-bar selection:bg-on-bar selection:text-bar">
+  <div class="relative z-10 flex items-center gap-[0.4em] rounded-l-[1.1em] bg-bar forced-colors:border forced-colors:border-[CanvasText] py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight text-balance text-on-bar selection:bg-on-bar selection:text-bar">
     <Crescent class="size-[1.2em] shrink-0" />
     <div class="grid">
       <!-- Another search covers the headline without taking it from a screen reader. -->
@@ -110,7 +110,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
           searches.map(({ text }, index) => (
             <label class="group/chip flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
               <input type="radio" name="search" id={`search-${index}`} checked={index === 0} class="peer sr-only" />
-              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar forced-colors:peer-checked:bg-[Highlight]! forced-colors:peer-checked:text-[HighlightText]! forced-colors:peer-checked:forced-color-adjust-none peer-focus-visible:focus-ring group-hover/chip:border-ink group-active/chip:bg-rule group-active/chip:text-ink peer-checked:group-hover/chip:bg-bar/85 peer-checked:group-active/chip:bg-bar/70 peer-checked:group-active/chip:text-on-bar">
+              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar forced-colors:peer-checked:bg-[Highlight]! forced-colors:peer-checked:text-[HighlightText]! forced-colors:peer-checked:forced-color-adjust-none peer-focus-visible:focus-ring forced-colors:peer-focus-visible:outline-[CanvasText] group-hover/chip:border-ink group-active/chip:bg-rule group-active/chip:text-ink peer-checked:group-hover/chip:bg-bar/85 peer-checked:group-active/chip:bg-bar/70 peer-checked:group-active/chip:text-on-bar">
                 {text}
               </span>
             </label>
