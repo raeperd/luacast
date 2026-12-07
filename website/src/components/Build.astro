@@ -20,7 +20,7 @@ const steps = [
 ];
 ---
 
-<figure class:list={["w-full min-w-0 rounded-xl bg-bar text-on-bar shadow-xl shadow-black/15", compact ? "p-3 sm:p-4" : "p-4 sm:p-7"]}>
+<figure class:list={["w-full min-w-0 rounded-xl bg-bar text-on-bar shadow-xl shadow-black/15", compact ? "p-3 sm:p-4" : "px-3 py-4 sm:p-7"]}>
   <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 font-medium">
     {compact && "Build from source"}
     <!-- A touch screen has no click, and a phone cannot run the commands. -->
@@ -29,11 +29,13 @@ const steps = [
       <span class="hidden pointer-coarse:inline">Run these on your Mac</span>
     </span>
   </figcaption>
+  <!-- A phone's letters sit a third of a pixel closer, so the clone command is one line at 390px
+       and two at 320px, with its && beside the address. -->
   <ol
     tabindex="0"
     aria-label="Build commands"
     class:list={[
-      "cursor-pointer rounded-sm font-mono outline-on-bar select-all selection:bg-on-bar selection:text-bar",
+      "-mx-1.5 cursor-pointer rounded-md px-1.5 font-mono outline-on-bar select-all selection:bg-on-bar selection:text-bar hover:bg-on-bar/10 active:bg-on-bar/20 max-sm:tracking-[-0.03em]",
       compact ? "mt-2 text-xs/5 sm:text-[0.8125rem]/6" : "mt-3 text-xs/6 sm:text-base/8",
     ]}
   >

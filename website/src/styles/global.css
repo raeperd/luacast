@@ -23,9 +23,14 @@
   --color-code-keyword: light-dark(#1e40af, #93c5fd);
   --color-code-string: light-dark(#155e75, #67e8f9);
 
-  /* On a phone the bar's one line caps the h1 at 7vw, and it leads by its bar. The steps under it
-     stay a quarter apart there: h2 24px, h3 20px, body 16px. */
-  --text-h2: clamp(1.5rem, 6.4vw, 2.25rem);
+  /* Under this a row has room for its title or for its source, not both. */
+  --breakpoint-xs: 22.5rem;
+
+  /* On a phone the bar's one line caps the h1: at 6.9vw the headline ends at the page's right
+     margin. On a 320px screen that is 22px, so the h2 comes down to 21px there to stay under it,
+     over the h3's 20px, which keeps its quarter over the body's 16px. */
+  --text-h1: clamp(1.25rem, 6.9vw, 3.75rem);
+  --text-h2: clamp(1.3125rem, 6.4vw, 2.25rem);
   --text-h2--line-height: 1.2;
   --text-h2--font-weight: 600;
   --text-h2--letter-spacing: -0.025em;
@@ -91,16 +96,18 @@
       border-color: transparent;
     }
   }
-  /* A section link is marked while its section crosses a line 6rem down the screen, just under
-     what sticks to the top. Each section names a view timeline, the body lifts the names to where
-     the links can see them, and a link's `--timeline` picks its own. Without view timelines no
-     link is marked. */
+  /* A section link is marked while what it links to crosses a line 6rem down the screen, just
+     under what sticks to the top. Each target names a view timeline, the body lifts the names to
+     where the links can see them, and a link's `--timeline` picks its own. Keys links to a list
+     inside a section, so no link is marked while the rest of that section is at the line. Without
+     view timelines no link is marked. */
   @supports (animation-timeline: view()) {
     body {
-      timeline-scope: --features, --extensions, --left-out, --files, --install;
+      timeline-scope: --features, --extensions, --left-out, --keys, --install;
     }
-    main > section {
-      view-timeline-inset: 6rem calc(100% - 6rem - 1px);
+    main > section,
+    #keys {
+      view-timeline-inset: 6rem calc(100% - 6rem);
     }
     nav a {
       animation: current linear;
@@ -116,9 +123,14 @@
     }
   }
   a {
+    border-radius: 0.25rem;
     text-decoration-color: var(--color-soft);
     text-decoration-thickness: max(1px, 0.06em);
     text-underline-offset: 0.25em;
+  }
+  /* Held down, a link darkens the ground under it, as a chip, a tab and the build commands do. */
+  a:active {
+    background-color: var(--color-rule);
   }
   /* A link in a line of text is as tall as its font's box, 18 to 20px here. Padding on an inline
      box moves no line, and makes the link taller than the 24px a pointer target needs. The margin
@@ -155,7 +167,8 @@
     background: var(--color-ground);
     padding: 0.1em 0.4em;
     color: var(--color-ink);
-    font: 500 0.875em / 1.3 var(--font-system);
+    /* Seven eighths of the text it sits in, and never under the page's smallest type. */
+    font: 500 max(0.75rem, 0.875em) / 1.3 var(--font-system);
     text-align: center;
   }
   /* The keys of one chord sit closer than a space. */
@@ -178,4 +191,30 @@
     linear-gradient(to left, var(--color-ground) 40%, transparent) right / 2rem 100% no-repeat local,
     linear-gradient(to right, --alpha(var(--color-ink) / 18%), transparent) left / 0.75rem 100% no-repeat scroll,
     linear-gradient(to left, --alpha(var(--color-ink) / 18%), transparent) right / 0.75rem 100% no-repeat scroll;
+}
+
+/* The same cue over the launcher's gradient, which no patch of one colour covers: there the scroll
+   position draws the shades, none at the end it has reached. A block that fits draws none, and
+   neither does a browser without scroll timelines. */
+@utility scroll-shade-x-timeline {
+  @supports (animation-timeline: scroll()) {
+    --timeline: scroll(self inline);
+    background:
+      linear-gradient(to right, --alpha(var(--color-ink) / 18%), transparent) left / 0 100% no-repeat,
+      linear-gradient(to left, --alpha(var(--color-ink) / 18%), transparent) right / 0 100% no-repeat;
+    animation: scroll-shade-x linear both;
+    animation-timeline: var(--timeline);
+  }
+}
+@keyframes scroll-shade-x {
+  from {
+    background-size: 0 100%, 0.75rem 100%;
+  }
+  10%,
+  90% {
+    background-size: 0.75rem 100%, 0.75rem 100%;
+  }
+  to {
+    background-size: 0.75rem 100%, 0 100%;
+  }
 }
