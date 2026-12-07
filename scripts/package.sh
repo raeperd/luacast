@@ -54,6 +54,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 # The hardened runtime notarization requires blocks Apple Events unless the app is entitled to them.
 sign --options runtime --entitlements app/assets/entitlements.plist "$app"
-hdiutil create -volname luacast -srcfolder "$app" -ov -format UDZO dist/luacast.dmg >/dev/null
+# The image holds the app beside a link to /Applications, so installing is one drag in one window.
+image=$(mktemp -d)
+cp -R "$app" "$image/"
+ln -s /Applications "$image/Applications"
+hdiutil create -volname luacast -srcfolder "$image" -ov -format UDZO dist/luacast.dmg >/dev/null
 sign dist/luacast.dmg
 du -sh "$app" dist/luacast.dmg
