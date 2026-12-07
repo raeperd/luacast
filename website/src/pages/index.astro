@@ -1,6 +1,8 @@
 ---
+import { Code } from "astro:components";
 import icon from "../assets/icon.svg?url";
 import Build from "../components/Build.astro";
+import Builtins from "../components/Builtins.astro";
 import Crescent from "../components/Crescent.astro";
 import Extensions from "../components/Extensions.astro";
 import Launcher from "../components/Launcher.astro";
@@ -11,6 +13,25 @@ import "../styles/global.css";
 const repo = "https://github.com/raeperd/luacast";
 const description =
   "A minimal launcher for macOS. A Rust core of about 1,450 lines, and most features are Lua files you can read and change.";
+// What is not built in, and what to do instead.
+const leftOut = [
+  ["Window manager.", "Keep the one you already use."],
+  ["Snippets.", "Keep your text expander."],
+  ["Notes.", "Use your editor. An extension can append a line to a Markdown file."],
+  ["Quicklinks.", "A few lines of Lua: a keyword, and a row with a url."],
+  ["Extension store.", "An extension is a file. Copy it into the folder."],
+  ["Account.", "Settings are one JSON file. Keep it in your dotfiles."],
+];
+// The keys the files section names, as app/src/config.rs reads them.
+const config = `{
+  "hotkey": "ctrl+alt+space",
+  "theme": "system",
+  "size": "large",
+  "window_mode": "compact",
+  "favorites": ["Calendar", "Safari"],
+  "disabled": ["emoji"]
+}`;
+const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]";
 const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] font-system font-medium";
 ---
 
@@ -59,66 +80,61 @@ const key = "rounded-[0.3em] border border-rule bg-ground px-[0.4em] py-[0.1em] 
       </Launcher>
 
       <Section id="features" title="It ships with the basics.">
-        <Fragment slot="lead">
-          <p>Rows from every source share one list, sorted by score. A direct answer such as 2+2 beats a name match, and the apps you open often move up.</p>
-          <p>A keyword such as emoji or clip followed by a space runs only that extension.</p>
-        </Fragment>
-        <Pairs
-          title="Built in"
-          pairs={[
-            ["cal", "Opens apps. An empty search lists your favourites and the apps you open most."],
-            ["12% of 80", "Calculates, and converts units, currencies and time zones. Enter copies the result."],
-            ["emoji rocket", "Lists matching emoji. Enter pastes one into the app you were in."],
-            ["clip", "Clipboard history, newest first. Copied files, images and colours are kept too."],
-            ["file invoice", "Asks Spotlight for files in your home folder."],
-            ["wifi", "Finds System Settings panes. Enter opens the pane."],
-            ["lock", "Lock Screen, Sleep, volume, media keys, Empty Trash and more."],
-            ["uninstall <name>", "Moves an app and its leftovers in ~/Library to the Trash, after you confirm."],
-            ["github.com", "Opens the address in your default browser."],
-          ]}
-        />
+        <Builtins />
       </Section>
 
       <Extensions />
 
       <Section id="left-out" title="What we left out.">
-        <Fragment slot="lead">
-          <p>luacast used to ship window management, snippets, notes and quicklinks. They came out, and the Rust core is about 1,450 lines.</p>
-          <p>Write back the ones you miss, the way you want them.</p>
-        </Fragment>
-        <Pairs
-          title="Not built in"
-          pairs={[
-            ["No window manager", "Keep the one you already use."],
-            ["No snippets", "Keep your text expander."],
-            ["No notes", "Use your editor. An extension can append a line to a Markdown file."],
-            ["No quicklinks", "A few lines of Lua: a keyword, and a row with a url."],
-            ["No extension store", "An extension is a file. Copy it into the folder."],
-            ["No account", "Settings are one JSON file. Keep it in your dotfiles."],
-          ]}
-        />
+        <p class="mt-4 max-w-[46ch] text-soft">luacast used to ship window management, snippets, notes and quicklinks. They came out, and the Rust core is about 1,450 lines.</p>
+        <!-- Each line is what is missing, struck out, and then what to do instead. -->
+        <dl class="mt-10 flex flex-col gap-3 font-display text-xl/snug font-medium tracking-tight sm:text-2xl/snug lg:gap-2 lg:text-3xl/snug">
+          {
+            leftOut.map(([name, instead]) => (
+              <div>
+                <dt class="mr-[0.3em] inline text-soft line-through decoration-ink decoration-[0.07em]">
+                  <span class="sr-only">No </span>{name}
+                </dt>
+                <dd class="inline">{instead}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p class="mt-10 text-lg">Write back the ones you miss, the way you want them.</p>
       </Section>
 
       <Section id="files" title="Settings are one JSON file.">
-        <p slot="lead">~/.luacast/config.json holds every setting. Changes apply when you save. Type theme, size, window, drag or login in the launcher to set those: the rows write the same file.</p>
-        <Pairs
-          title="~/.luacast"
-          pairs={[
-            ["config.json", "The hotkey, theme, window size, favourites and which extensions are off."],
-            ["extensions/", "Your Lua extensions."],
-          ]}
-        />
-        <Pairs
-          title="Keys"
-          pairs={[
-            ["⌃⌥Space", "Opens the launcher. Set another shortcut in config.json."],
-            ["↑ ↓ or ⌃N ⌃P", "Move the selection."],
-            ["↵", "Does the selected row's action."],
-            ["⌘K", "Opens the row's action menu."],
-            ["⌘1 to ⌘9", "Pick a row from an empty search."],
-            ["⌘,", "Opens config.json in your editor."],
-          ]}
-        />
+        <!-- The folder comes second in the source, so a phone shows it under the sentence about it. -->
+        <div class="mt-4 grid gap-x-12 gap-y-10 lg:grid-cols-[5fr_7fr]">
+          <p class="max-w-[46ch] text-soft">~/.luacast/config.json holds every setting. Changes apply when you save. Type theme, size, window, drag or login in the launcher to set those: the rows write the same file.</p>
+          <figure class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground shadow-xl shadow-black/10 lg:row-span-2 lg:self-start">
+            <figcaption class="border-b border-rule bg-page px-4 py-2.5 font-mono text-xs text-soft">~/.luacast</figcaption>
+            <dl>
+              <div class={entry}>
+                <dt class="font-mono text-sm/6">config.json</dt>
+                <dd class="text-soft">The hotkey, theme, window size, favourites and which extensions are off.</dd>
+                <dd class="sm:col-start-2">
+                  <Code code={config} lang="json" themes={{ light: "github-light", dark: "github-dark" }} defaultColor="light-dark()" class="!bg-transparent text-[0.8125rem]/6" />
+                </dd>
+              </div>
+              <div class:list={[entry, "border-t border-rule"]}>
+                <dt class="font-mono text-sm/6">extensions/</dt>
+                <dd class="text-soft">Your Lua extensions.</dd>
+              </div>
+            </dl>
+          </figure>
+          <Pairs
+            title="Keys"
+            pairs={[
+              ["⌃⌥Space", "Opens the launcher. Set another shortcut in config.json."],
+              ["↑ ↓ or ⌃N ⌃P", "Move the selection."],
+              ["↵", "Does the selected row's action."],
+              ["⌘K", "Opens the row's action menu."],
+              ["⌘1 to ⌘9", "Pick a row from an empty search."],
+              ["⌘,", "Opens config.json in your editor."],
+            ]}
+          />
+        </div>
       </Section>
 
       <section id="install" class="border-t border-rule pt-16 lg:pt-28">
