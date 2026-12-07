@@ -98,12 +98,12 @@
   }
   /* A section link is marked while what it links to crosses a line 6rem down the screen, just
      under what sticks to the top. Each target names a view timeline, the body lifts the names to
-     where the links can see them, and a link's `--timeline` picks its own. Every section has a
-     link, so one is marked from the first section's top to the last one's end. Without view
-     timelines no link is marked. */
+     where the links can see them, and a link's `--timeline` picks its own. Every section but
+     Left out has a link, so one is marked from the first section's top to the last one's end,
+     except over Left out. Without view timelines no link is marked. */
   @supports (animation-timeline: view()) {
     body {
-      timeline-scope: --features, --extensions, --left-out, --files, --install;
+      timeline-scope: --features, --extensions, --files, --install, --help;
     }
     main > section {
       view-timeline-inset: 6rem calc(100% - 6rem);

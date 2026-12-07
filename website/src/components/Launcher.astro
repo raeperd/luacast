@@ -38,6 +38,14 @@ const searches = [
 // Each search's bundled file as it ships, read at build time. web.lua has none: it is printed above.
 const bundled = import.meta.glob<string>("../../../app/extensions/*/init.lua", { query: "?raw", import: "default", eager: true });
 const files = searches.map(({ rows }) => bundled[`../../../app/extensions/${rows[0].source}/init.lua`]);
+// The first lines of a bundled file that fit under its rows: 10 under one row, and a second row
+// takes the room of three. The last of them says the file goes on, at the indent of the line it
+// replaces, so a cut never reads as the file's end.
+const excerpt = (file: string, rows: number) => {
+  const lines = file.split("\n", 13 - 3 * rows);
+  const indent = lines.pop()!.match(/^\s*/)![0];
+  return [...lines, `${indent}-- …`].join("\n");
+};
 // Tailwind only emits a class it finds written out, so the ones for search n are spelled here: the
 // one that shows it, and the one that blinks its caret. The caret blinks a few times and rests, and
 // taking the animation off a search that is not picked starts it again when it is.
@@ -58,7 +66,8 @@ const query = "col-start-1 row-start-1";
 const caret = "ml-[0.1em] inline-block h-[1lh] w-[0.06em] bg-on-bar align-top";
 const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
 // What is picked is drawn with a ground or a shadow, and forced colours drop both: there a chip
-// takes the system's colours for what is selected, and a row an outline in them.
+// takes the system's colours for what is selected, and a row an outline in them. Chromium keeps a
+// chip's text colour but forces its ground back to Canvas, so the picked chip opts out of forcing.
 const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]";
 ---
 
@@ -85,10 +94,13 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
     </div>
   </div>
 
-  <div class="mr-5 grid max-w-[69.5rem] items-center gap-x-10 gap-y-8 pb-20 lg:grid-cols-[minmax(0,1fr)_25rem] lg:pb-28">
-    <!-- The top half-bar of the panel is behind the bar. The left margin is the bar's text offset
-         less a row's, so a row's title starts under the headline and its icon under the crescent. -->
-    <div class="-mt-[0.95em] ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)]">
+  <!-- On a phone the copy comes first, under the bar, so the first screen says what luacast is
+       and holds the download, and the panel follows on its own. -->
+  <div class="mr-5 grid max-w-[69.5rem] items-center gap-x-10 gap-y-8 pb-20 max-sm:pt-6 lg:grid-cols-[minmax(0,1fr)_25rem] lg:pb-28">
+    <!-- From sm up the top half-bar of the panel is behind the bar. The left margin is the bar's
+         text offset less a row's, so a row's title starts under the headline and its icon under
+         the crescent. -->
+    <div class="ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page sm:-mt-[0.95em] sm:pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)]">
       <!-- The searches come before their rows, so picking one and reading on meets what it returned.
            A label is a 44px target around its chip, so the labels' own height spaces the rows. -->
       <fieldset class="flex min-w-0 flex-wrap items-center gap-x-2 border-b border-rule px-2.5 py-px md:px-5">
@@ -98,7 +110,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
           searches.map(({ text }, index) => (
             <label class="group/chip flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
               <input type="radio" name="search" id={`search-${index}`} checked={index === 0} class="peer sr-only" />
-              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar forced-colors:peer-checked:bg-[Highlight]! forced-colors:peer-checked:text-[HighlightText]! peer-focus-visible:focus-ring group-hover/chip:border-ink group-active/chip:bg-rule group-active/chip:text-ink peer-checked:group-hover/chip:bg-bar/85 peer-checked:group-active/chip:bg-bar/70 peer-checked:group-active/chip:text-on-bar">
+              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar forced-colors:peer-checked:bg-[Highlight]! forced-colors:peer-checked:text-[HighlightText]! forced-colors:peer-checked:forced-color-adjust-none peer-focus-visible:focus-ring group-hover/chip:border-ink group-active/chip:bg-rule group-active/chip:text-ink peer-checked:group-hover/chip:bg-bar/85 peer-checked:group-active/chip:bg-bar/70 peer-checked:group-active/chip:text-on-bar">
                 {text}
               </span>
             </label>
@@ -107,7 +119,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
       </fieldset>
       <!-- Every search is laid in one cell, and web.lua, printed whole, sets its height. A bundled
            file shows the first lines that fit in it over its own name, which takes two lines on a
-           phone: 10 under one row, and a second row takes the room of three. No Lua wraps, so a
+           phone. No Lua wraps, so a
            line longer than the panel scrolls sideways: with the small right padding web.lua's
            longest fits a 370px phone, and scrolls on a narrower one. A row is as tall as the
            app's until its text needs more: nothing in it is cut short. -->
@@ -132,7 +144,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
               </p>
               {files[index] ? (
                 <>
-                  <Lua code={files[index].split("\n", 13 - 3 * rows.length).join("\n")} name={`app/extensions/${rows[0].source}/init.lua`} class:list={[code, "scroll-shade-x-timeline py-3 md:py-4"]} />
+                  <Lua code={excerpt(files[index], rows.length)} name={`app/extensions/${rows[0].source}/init.lua`} class:list={[code, "scroll-shade-x-timeline py-3 md:py-4"]} />
                   <!-- The link's target is as tall as the line under the file, so the words take the ring and the pressed ground. -->
                   <p class:list={[code, "mt-auto flex flex-wrap justify-between gap-x-4 border-t border-rule py-2 font-mono text-soft md:py-3"]}>
                     <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="group/file -my-2 py-2 text-ink underline outline-none hover:decoration-ink active:bg-transparent md:-my-3 md:py-3">
@@ -150,7 +162,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
       </div>
     </div>
     <!-- The bar hides the panel's top half-bar, so the copy centres on what shows. -->
-    <div class="lg:pt-[0.95em]">
+    <div class="max-sm:order-first lg:pt-[0.95em]">
       <div class="flex flex-col items-start gap-6 text-base"><slot /></div>
     </div>
   </div>
