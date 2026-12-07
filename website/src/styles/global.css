@@ -30,3 +30,13 @@
 :root {
   color-scheme: light dark;
 }
+
+/* A horizontal scroller's cue that it has more: a shade at each edge, which a patch of the ground,
+   scrolling with the content, covers once that end is reached. */
+@utility scroll-shade-x {
+  background:
+    linear-gradient(to right, var(--color-ground) 40%, transparent) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--color-ground) 40%, transparent) right / 2rem 100% no-repeat local,
+    linear-gradient(to right, --alpha(var(--color-ink) / 18%), transparent) left / 0.75rem 100% no-repeat scroll,
+    linear-gradient(to left, --alpha(var(--color-ink) / 18%), transparent) right / 0.75rem 100% no-repeat scroll;
+}
