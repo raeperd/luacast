@@ -12,18 +12,23 @@ const { id, title, pairs } = Astro.props;
 
 <div id={id} class="scroll-mt-6">
   <h3 class="border-b border-rule pb-3 font-display text-h3">{title}</h3>
-  <!-- The glyphs, named before the keys that use them: a touch screen shows no tooltip. -->
-  <p class="flex flex-wrap gap-x-2 gap-y-1 border-b border-rule py-3 text-sm">{["⌃", "⌥", "⌘", "↵"].map((key) => <Keys chord={key} named />)}</p>
-  <dl>
-    {
-      pairs.map(([term, meaning]) => (
-        <div class="grid gap-x-6 gap-y-1 border-b border-rule py-3 sm:grid-cols-[11rem_1fr]">
-          <dt class="flex flex-wrap items-center gap-x-1.5 gap-y-1 self-start text-sm/6">
-            {term.split(" ").map((chord) => (/^[a-z]+$/.test(chord) ? chord : <Keys chord={chord} />))}
-          </dt>
-          <dd class="text-soft" set:html={meaning} />
-        </div>
-      ))
-    }
-  </dl>
+  <!-- A phone cannot press these, so there the list is shut until asked for. -->
+  <details class="fold">
+    <summary class="cursor-pointer border-b border-rule py-3 font-medium text-ink hover:underline">All {pairs.length} keys</summary>
+    <!-- The glyphs, named before the keys that use them: a touch screen shows no tooltip. -->
+    <p class="flex flex-wrap gap-x-2 gap-y-1 border-b border-rule py-3 text-sm">{["⌃", "⌥", "⌘", "↵"].map((key) => <Keys chord={key} named />)}</p>
+    <!-- Every row shares one column of keys, as wide as the widest chord, so the meanings have the rest. -->
+    <dl class="sm:grid sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-6">
+      {
+        pairs.map(([term, meaning]) => (
+          <div class="grid gap-x-6 gap-y-1 border-b border-rule py-3 sm:col-span-2 sm:grid-cols-subgrid">
+            <dt class="flex flex-wrap items-center gap-x-1.5 gap-y-1 self-start text-sm/6">
+              {term.split(" ").map((chord) => (/^[a-z]+$/.test(chord) ? chord : <Keys chord={chord} />))}
+            </dt>
+            <dd class="text-soft" set:html={meaning} />
+          </div>
+        ))
+      }
+    </dl>
+  </details>
 </div>
