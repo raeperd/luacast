@@ -1,12 +1,12 @@
 #!/bin/sh
 # Usage: website.sh <out-dir>
 # Writes <out-dir>/before.png, the production site that main deploys to, and <out-dir>/after.png,
-# this checkout's build. Both are full pages, 1280 px wide, in the light theme.
+# this checkout's build. Both are full pages, 1280 px wide.
 set -eu
 out=$(mkdir -p "$1" && cd "$1" && pwd)
 cd "$(dirname "$0")/../../../website"
 shot() {
-  pnpm dlx playwright@1.65.2 screenshot --full-page --viewport-size=1280,800 --color-scheme=light "$1" "$2"
+  pnpm dlx playwright@1.65.2 screenshot --full-page --viewport-size=1280,800 "$1" "$2"
 }
 shot https://www.1search.app/ "$out/before.png"
 pnpm build
