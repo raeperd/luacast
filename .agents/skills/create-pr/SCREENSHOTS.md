@@ -25,7 +25,7 @@ With several views, add a row per view and name the view in a first column.
 `website.sh <out-dir>` writes `before.png` and `after.png`, full pages at 1280 px wide.
 
 - Before is https://www.1search.app, which main deploys to.
-- After is this checkout's `pnpm build`. The Vercel preview of a pull request answers with a login page, so it cannot be the source.
+- After is this checkout's `pnpm build`.
 
 ## App
 
