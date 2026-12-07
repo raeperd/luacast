@@ -30,7 +30,7 @@ const app = (name: string, tone: string) => ({
 });
 // Every source but web.lua is a bundled extension, at app/extensions/<source>/init.lua.
 const searches = [
-  { text: "Bring your own search.", rows: [{ tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your default browser." },
+  { text: "Bring your own search.", rows: [{ tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your browser." },
   { text: "cal", rows: [app("Calendar", "bg-red-600 text-white"), app("Calculator", "bg-orange-700 text-white")], enter: "opens Calendar." },
   { text: "12% of 80", rows: [{ tone: "", title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
   { text: "emoji rocket", rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: "pastes it into the app you were in." },
@@ -79,7 +79,7 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
     </div>
   </div>
 
-  <div class="mr-5 grid max-w-[69.5rem] items-center gap-x-10 gap-y-8 pb-20 lg:grid-cols-[minmax(0,1fr)_24rem] lg:pb-28">
+  <div class="mr-5 grid max-w-[69.5rem] items-center gap-x-10 gap-y-8 pb-20 lg:grid-cols-[minmax(0,1fr)_25rem] lg:pb-28">
     <!-- The top half-bar of the panel is behind the bar. The left margin is the bar's text offset
          less a row's, so a row's title starts under the headline and its icon under the crescent. -->
     <div class="-mt-[0.95em] ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)]">
@@ -119,7 +119,7 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
                 ))}
               </ul>
               <p class="border-b border-rule px-3 pt-1 pb-3 text-sm text-soft md:px-5">
-                <Keys chord="↵" class="mr-1.5" />{enter}
+                <Keys chord="↵" named class="mr-1.5" /><Fragment set:html={enter} />
               </p>
               {files[index] ? (
                 <>
@@ -141,7 +141,8 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
         }
       </div>
     </div>
-    <!-- The bar hides the panel's top half-bar, so the copy centres on what shows. -->
+    <!-- The bar hides the panel's top half-bar, so the copy centres on what shows. Its column is
+         as wide as the longest build command, so that one stays on a line. -->
     <div class="lg:pt-[0.95em]">
       <div class="flex flex-col items-start gap-6 text-base"><slot /></div>
     </div>

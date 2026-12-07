@@ -10,11 +10,12 @@ interface Props {
   compact?: boolean;
 }
 const { repo, compact } = Astro.props;
-// A command, and a note on what it leaves behind.
+// A command, and a note on what it leaves behind. Each command but the last ends in &&, so the
+// pasted lines stop at the first one that fails: a clone that fails never builds an older folder.
 const steps = [
-  [`git clone ${repo}`],
-  ["cd luacast"],
-  ["scripts/package.sh", "builds .app and .dmg"],
+  [`git clone ${repo} &&`],
+  ["cd luacast &&"],
+  ["scripts/package.sh &&", "builds .app and .dmg"],
   ["open dist/luacast.app"],
 ];
 ---
@@ -39,7 +40,8 @@ const steps = [
     {
       steps.map(([command, note]) => (
         <li class="flex flex-wrap gap-x-[2ch]">
-          <code class="wrap-anywhere">{command}</code>
+          <!-- Balanced, a clone too long for a phone breaks before its address and not before its &&. -->
+          <code class="text-balance wrap-anywhere">{command}</code>
           {note && !compact && <span class="whitespace-nowrap text-on-bar/70 select-none"># {note}</span>}
         </li>
       ))

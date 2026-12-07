@@ -60,7 +60,7 @@ return {
 }`,
     search: "count coffee",
     rows: [["coffee: 2", "Return adds one"]],
-    enter: "adds one and saves it in ~/.luacast/data/count.json.",
+    enter: "adds one and saves it in <code>~/.luacast/data/count.json</code>.",
   },
   {
     file: "now.lua",
@@ -111,8 +111,8 @@ const numbered =
         A feature is one Lua file.
       </h2>
       <div class="flex max-w-[46ch] flex-col gap-4 text-soft">
-        <p>Save it in ~/.luacast/extensions/ and it loads at once. Ask a coding agent for the feature you miss, then type its keyword.</p>
-        <p>Most of the features above are bundled extensions written the same way. Yours replaces a bundled one of the same name.</p>
+        <p>Save it in <code>~/.luacast/extensions/</code> and it loads at once. Ask a coding agent for the feature you miss, then type its keyword.</p>
+        <p>Every feature above is a bundled extension, written the same way. Yours replaces a bundled one of the same name.</p>
       </div>
     </div>
 
@@ -175,7 +175,7 @@ const numbered =
               </ul>
               <p class="flex justify-between border-t border-rule px-4 py-1.5 text-xs text-soft">Ready{menu && <span><span aria-hidden="true">⌘K</span><span class="sr-only">Command+K</span> Actions</span>}</p>
             </div>
-            <p class="mt-3 text-sm text-soft"><Keys chord="↵" class="mr-1.5" />{enter.split(/(⌘K)/).map((part) => (part === "⌘K" ? <Keys chord={part} /> : part))}</p>
+            <p class="mt-3 text-sm text-soft"><Keys chord="↵" named class="mr-1.5" />{enter.split(/(⌘K)/).map((part) => (part === "⌘K" ? <Keys chord={part} /> : <Fragment set:html={part} />))}</p>
           </div>
         ))
       }
@@ -185,7 +185,7 @@ const numbered =
       <div class="flex max-w-[46ch] flex-col gap-3">
         <h3 class="font-display text-h3">What an extension gets</h3>
         <p class="text-soft">
-          The <a href={`${repo}#extensions`} class={link}>README</a> says what a file returns, and <a href={`${repo}/blob/main/app/src/api.lua`} class={link}>api.lua</a> defines every luacast function. To start from a working one, copy a <a href={`${repo}/tree/main/app/extensions`} class={link}>bundled extension</a> or the <a href={`${repo}/tree/main/examples/extensions/stock`} class={link}>stock example</a>.
+          The <a href={`${repo}#extensions`} class={link}>README</a> says what a file returns, and <a href={`${repo}/blob/main/app/src/api.lua`} class={link}>api.lua</a> defines every luacast function. To start from a working one, copy a <a href={`${repo}/tree/main/app/extensions`} class={link}>bundled extension</a> or the <a href={`${repo}/tree/main/examples/extensions/stock`} class={link}>stock-quote example</a>.
         </p>
       </div>
       <dl class="border-t border-rule">
