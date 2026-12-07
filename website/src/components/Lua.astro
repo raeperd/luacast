@@ -1,0 +1,24 @@
+---
+// A Lua file's lines, none of them wrapped: a line longer than its panel scrolls sideways. Shiki
+// makes every block a tab stop, and where the block fits that stop would do nothing. So the stop
+// is a note inside the block, which global.css shows only while there is something to scroll. The
+// arrow keys scroll what holds the focus, and the block is the note's containing block for that.
+import { Code } from "astro:components";
+
+interface Props {
+  code: string;
+  name: string;
+  class?: string;
+}
+const { code, name, class: className } = Astro.props;
+// select-none keeps the note out of a copy of the file.
+const note = { type: "element", tagName: "span", properties: { tabindex: 0, role: "note", class: "sr-only select-none" }, children: [{ type: "text", value: "The left and right arrow keys scroll this file." }] };
+const stop = {
+  pre(node: { properties: Record<string, unknown>; children: unknown[] }) {
+    delete node.properties.tabindex;
+    node.children.unshift(note);
+  },
+};
+---
+
+<Code code={code} lang="lua" theme="css-variables" transformers={[stop]} role="region" aria-label={name} class:list={["relative", className]} />

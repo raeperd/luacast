@@ -1,41 +1,38 @@
 ---
-// The second way to get luacast: the commands that build it and open it. user-select: all makes
-// one click select every command, and the notes are left out of the selection, so what is copied
-// runs as it is and the page needs no copy script. Nothing here takes focus: a key cannot select
-// the commands without a script.
+// The second way to get luacast: the commands that build it and open it. They are the text of a
+// read-only textarea, which a click or the Tab key gives the focus, and a select-all there takes
+// its text alone: what is copied runs as it is, and the page needs no copy script. The note is
+// outside it, because a shell at a prompt does not take # for a comment.
 interface Props {
   repo: string;
 }
 const { repo } = Astro.props;
-// A command, and a note on what it leaves behind. Each command but the last ends in &&, so the
-// pasted lines stop at the first one that fails: a clone that fails never builds an older folder.
-// The time is one build on an M1 Pro with no crate downloaded yet: 123 seconds, the clone included.
-const steps = [
-  [`git clone ${repo} &&`],
-  ["cd luacast &&"],
-  ["scripts/package.sh &&", "builds .app and .dmg, about 2 minutes the first time"],
-  ["open dist/luacast.app"],
-];
+// Each command but the last ends in &&, so the pasted lines stop at the first one that fails: a
+// clone that fails never builds an older folder.
+const commands = [`git clone ${repo} &&`, "cd luacast &&", "scripts/package.sh &&", "open dist/luacast.app"];
+// The note and the commands are one block of code, in one type.
+const type = "font-mono text-xs/6 max-sm:tracking-[-0.03em] sm:text-base/8";
 ---
 
-<figure class="w-full min-w-0 rounded-xl bg-bar px-3 py-4 text-on-bar shadow-xl shadow-black/15 sm:p-7">
-  <!-- A touch screen has no click, and a phone cannot run the commands. -->
-  <figcaption class="text-right text-xs text-on-bar/70">
-    <span class="pointer-coarse:hidden">Click to select all, then copy</span>
+<!-- Ground and a rule, like the folder above: the one solid bar in this section is the download. -->
+<figure aria-label="Build commands" class="w-full min-w-0 rounded-xl border border-rule bg-ground px-3 py-4 sm:p-7">
+  <!-- A phone cannot run the commands. -->
+  <figcaption class="text-right text-xs text-soft">
+    <span class="pointer-coarse:hidden">Click or Tab here, then select all and copy</span>
     <span class="hidden pointer-coarse:inline">Run these on your Mac</span>
   </figcaption>
+  <!-- Over the commands and naming its own, so it is read as a note on no other, in two lines
+       that each fit a 320px phone. The time is one build on an M1 Pro with no crate downloaded
+       yet: 123 seconds, the clone included. -->
+  <p class:list={[type, "mt-3 text-soft"]}># package.sh builds .app and .dmg,<br /># about 2 minutes the first time</p>
   <!-- A phone's letters sit a third of a pixel closer, so the clone command is one line at 390px
-       and two at 320px, with its && beside the address. -->
-  <ol class="-mx-1.5 mt-3 cursor-pointer rounded-md px-1.5 font-mono text-xs/6 select-all selection:bg-on-bar selection:text-bar hover:bg-on-bar/10 active:bg-on-bar/20 max-sm:tracking-[-0.03em] sm:text-base/8">
-    {
-      steps.map(([command, note]) => (
-        <li class="flex flex-wrap gap-x-[2ch]">
-          <!-- Balanced, a clone too long for a phone breaks before its address and not before its &&. -->
-          <code class="text-balance wrap-anywhere">{command}</code>
-          <!-- A note too long for a phone's line wraps there, into two lines of about one length. -->
-          {note && <span class="text-balance text-on-bar/70 select-none sm:whitespace-nowrap"># {note}</span>}
-        </li>
-      ))
-    }
-  </ol>
+       and two at 320px. The field is as tall as its lines. Where a browser cannot size it so, a
+       phone's is five lines tall, for the clone's two, and nothing shows a scrollbar. -->
+  <textarea
+    readonly
+    rows={commands.length}
+    aria-label="Commands to paste into Terminal"
+    class:list={[type, "-mx-1.5 block field-sizing-content w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md px-1.5 not-supports-[field-sizing:content]:max-sm:h-[5lh]"]}
+    >{commands.join("\n")}</textarea
+  >
 </figure>

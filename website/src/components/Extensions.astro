@@ -3,9 +3,9 @@
 // window, which holds the search that reaches the file and the rows it returns. The hero has the
 // smallest extension, so these show what it leaves out: the network, the store and row actions.
 // Radio inputs switch the tabs, so the section needs no script.
-import { Code } from "astro:components";
 import Crescent from "./Crescent.astro";
 import Keys from "./Keys.astro";
+import Lua from "./Lua.astro";
 
 const { repo } = Astro.props;
 const link = "text-ink underline hover:decoration-ink";
@@ -103,9 +103,6 @@ const shown = [
 // The empty string after the slash is the number's text for a screen reader, which reads the code alone.
 const numbered =
   "[counter-reset:line] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)_/_''] [&_.line]:before:[counter-increment:line]";
-// Shiki makes every block a tab stop. A file scrolls sideways on a phone, where Chrome and Firefox
-// make a scroller a stop by themselves, and fits on a wide screen, where a stop would do nothing.
-const noTabStop = { pre: (node: { properties: Record<string, unknown> }) => void delete node.properties.tabindex };
 ---
 
 <section id="extensions" class="border-t border-rule" style="view-timeline-name: --extensions">
@@ -123,7 +120,7 @@ const noTabStop = { pre: (node: { properties: Record<string, unknown> }) => void
     <!-- A panel hidden with display: none takes no room, so the file is as tall as its own lines. -->
     <div class="group/extensions grid grid-cols-1 items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground lg:col-start-2 lg:row-start-1">
-        <fieldset class="flex border-b border-rule bg-page">
+        <fieldset class="flex flex-wrap border-b border-rule bg-page">
           <legend class="sr-only">Example extensions</legend>
           {
             examples.map(({ file }, index) => (
@@ -133,7 +130,7 @@ const noTabStop = { pre: (node: { properties: Record<string, unknown> }) => void
                   name="extension"
                   id={`extension-${index}`}
                   checked={index === 0}
-                  class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
+                  class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] forced-colors:[&:checked+label]:bg-[Highlight]! forced-colors:[&:checked+label]:text-[HighlightText]! [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
                 />
                 <label for={`extension-${index}`} class="cursor-pointer px-4 py-3.5 font-mono text-xs text-soft -outline-offset-2 hover:text-ink active:bg-rule active:text-ink">
                   {file}
@@ -144,20 +141,13 @@ const noTabStop = { pre: (node: { properties: Record<string, unknown> }) => void
         </fieldset>
         {
           examples.map(({ file, code }, index) => (
-            <Code
-              code={code}
-              lang="lua"
-              theme="css-variables"
-              transformers={[noTabStop]}
-              role="region"
-              aria-label={file}
-              class:list={[numbered, shown[index], "hidden scroll-shade-x p-4 text-xs/5 sm:text-[0.8125rem]/6"]}
-            />
+            <Lua code={code} name={file} class:list={[numbered, shown[index], "hidden scroll-shade-x p-4 text-xs/5 sm:text-[0.8125rem]/6"]} />
           ))
         }
       </div>
       <!-- No row here names an icon, and the app keeps an icon's place in a row that has none. A
-           list too narrow for a row's subtitle beside its file leaves the file to the tab above. -->
+           list too narrow for a row's subtitle beside its file leaves the file to the tab above.
+           The heights are the least a row and the list take, so text that needs more is not cut. -->
       {
         examples.map(({ file, search, rows, enter, menu }, index) => (
           <div class:list={["hidden", shown[index]]}>
@@ -167,13 +157,13 @@ const noTabStop = { pre: (node: { properties: Record<string, unknown> }) => void
                 {search}
                 <span class="-ml-2.5 h-6 w-0.5 bg-on-bar" />
               </p>
-              <ul class="@container mt-1.5 flex h-37 flex-col p-2">
+              <ul class="@container mt-1.5 flex min-h-37 flex-col p-2">
                 {rows.map(([title, subtitle], selected) => (
-                  <li class:list={["flex h-11 items-center gap-3 rounded-full px-3 @max-[20.5rem]:gap-2 @max-[20.5rem]:px-2", selected === 0 && "bg-rule"]}>
+                  <li class:list={["flex min-h-11 items-center gap-3 rounded-full px-3 @max-[20.5rem]:gap-2 @max-[20.5rem]:px-2", selected === 0 && "bg-rule forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]"]}>
                     <span class="size-7 shrink-0" />
-                    <span class="min-w-0 grow self-start pt-1">
-                      <span class="block truncate text-sm/5">{title}</span>
-                      <span class="block truncate text-xs/4 text-soft">{subtitle}</span>
+                    <span class="min-w-0 grow self-start py-1">
+                      <span class="block text-sm/5 wrap-anywhere">{title}</span>
+                      <span class="block text-xs/4 wrap-anywhere text-soft">{subtitle}</span>
                     </span>
                     <span class="text-xs text-soft @max-[20.5rem]:sr-only">{file}</span>
                   </li>
