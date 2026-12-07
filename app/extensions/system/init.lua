@@ -1,8 +1,5 @@
 -- System Actions: lock, sleep, volume, media keys, appearance, Trash and more, as launcher results.
-
-local function osa(script)
-  return { "/usr/bin/osascript", "-e", script }
-end
+local function osa(script) return { "/usr/bin/osascript", "-e", script } end
 
 -- Posts a media key press (16 play/pause, 17 next, 18 previous) as the hardware key would.
 local function media(key)
@@ -17,13 +14,12 @@ for (const flags of [0xa00, 0xb00]) {
   }
 end
 
-local function volume(expression)
-  return osa("set v to output volume of (get volume settings)\nset volume output volume " .. expression)
+local function volume(expr)
+  return osa("set v to output volume of (get volume settings)\nset volume output volume " .. expr)
 end
 
 local events = 'tell application "System Events" to '
-
--- Name, extra search words, command or function, and whether it asks first.
+-- { name, extra search words, command or function, ask confirmation? }
 local actions = {
   { "Lock Screen", "", osa(events .. 'keystroke "q" using {control down, command down}') },
   { "Sleep", "", { "/usr/bin/pmset", "sleepnow" } },
@@ -38,11 +34,6 @@ local actions = {
   { "Toggle Mute", "volume sound", osa("set volume output muted not (output muted of (get volume settings))") },
   { "Turn Volume Up", "sound louder", volume("(v div 5 + 1) * 5") },
   { "Turn Volume Down", "sound quieter", volume("((v + 4) div 5 - 1) * 5") },
-  { "Set Volume to 0%", "sound", osa("set volume output volume 0") },
-  { "Set Volume to 25%", "sound", osa("set volume output volume 25") },
-  { "Set Volume to 50%", "sound", osa("set volume output volume 50") },
-  { "Set Volume to 75%", "sound", osa("set volume output volume 75") },
-  { "Set Volume to 100%", "sound", osa("set volume output volume 100") },
   { "Toggle System Appearance", "dark mode light theme",
     osa(events .. "tell appearance preferences to set dark mode to not dark mode") },
   { "Hide All Apps Except Frontmost", "others",
@@ -69,39 +60,28 @@ end repeat]]), true },
       .. "/usr/bin/defaults write com.apple.finder AppleShowAllFiles -bool $v && /usr/bin/killall Finder",
   } },
 }
-
-local function result(action, score)
-  local name, _, command, ask = table.unpack(action)
-  return {
-    title = name,
-    subtitle = "System Action",
-    score = score,
-    run = function()
-      if ask and not luacast.confirm(name .. "?") then
-        return
-      end
-      if type(command) == "function" then
-        return command()
-      end
-      local _, status, stderr = luacast.exec(command[1], { table.unpack(command, 2) })
-      if status ~= 0 then
-        error(stderr ~= "" and stderr or name .. " failed", 0)
-      end
-    end,
-  }
+for _, level in ipairs({ 0, 25, 50, 75, 100 }) do
+  actions[#actions + 1] = { "Set Volume to " .. level .. "%", "sound", osa("set volume output volume " .. level) }
 end
 
 return {
   search = function(q)
     q = q:lower()
-    if #q < 2 then
-      return {}
-    end
+    if #q < 2 then return {} end
     local rows = {}
     for _, action in ipairs(actions) do
       local score = luacast.match(q, action[1], { action[2] })
       if score then
-        rows[#rows + 1] = result(action, score)
+        local name, _, command, ask = table.unpack(action)
+        rows[#rows + 1] = {
+          title = name, subtitle = "System Action", score = score,
+          run = function()
+            if ask and not luacast.confirm(name .. "?") then return end
+            if type(command) == "function" then return command() end
+            local _, status, stderr = luacast.exec(command[1], { table.unpack(command, 2) })
+            if status ~= 0 then error(stderr ~= "" and stderr or name .. " failed", 0) end
+          end,
+        }
       end
     end
     return luacast.best(rows, 6)
