@@ -148,7 +148,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
              before the rest, so the first screen says what luacast is and how to get it, and the
              second sentence names its own subject, because there it stands alone under the download. -->
         <p class="max-w-[44ch] text-lg text-soft max-lg:contents">
-          <span class="max-lg:order-first max-lg:-mb-3 max-lg:font-medium max-lg:text-ink">luacast is a minimal launcher for macOS.</span>{" "}
+          <span class="font-medium text-ink max-lg:order-first max-lg:-mb-3 lg:mb-3 lg:block lg:font-display lg:text-[1.75rem]/tight lg:tracking-tight">luacast is a minimal launcher for macOS.</span>{" "}
           <span class="max-lg:max-w-[44ch] max-lg:text-base">The Rust core is about 1,400 lines, and most features are Lua files you can read and change.</span>
         </p>
         <div class="flex flex-col items-start gap-3 max-lg:order-first">
@@ -280,7 +280,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
           </div>
           <div class="flex flex-col gap-4">
             <h3 class="font-display text-h3">Or build it from source</h3>
-            <p class="max-w-[46ch] text-soft">The build is main, which is what this page shows. It needs three things.</p>
+            <p class="max-w-[46ch] text-soft">It builds the newest code in the repository, which is what this page shows. It needs three things.</p>
             <dl class="max-w-[46ch] border-t border-rule [&_a]:text-ink [&_a]:underline [&_a]:hover:decoration-ink">
               {
                 needs.map(([name, how]) => (
@@ -296,11 +296,25 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
             </p>
           </div>
           <Build repo={repo} />
+          <!-- What to do once either way has installed it, before Help. The chord stays whole, and
+               breaks between its keycaps only where a reader's letter spacing makes it wider than a
+               phone. -->
+          <div class="flex flex-col gap-2 border-t border-rule pt-8 lg:col-span-2 lg:pt-12">
+            <p class="font-display text-[clamp(1.25rem,3.45vw,1.875rem)] font-semibold tracking-tight">
+              Then press <Keys chord="⌃⌥Space" named class="inline-block max-w-full whitespace-normal!" />
+            </p>
+            <p class="max-w-[46ch] text-soft">
+              The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys. <a href="#keys" class:list={[link, "whitespace-nowrap"]}>See all keys</a>.
+            </p>
+            <p class="max-w-[46ch] text-soft">
+              To paste an emoji or a clipboard entry, luacast needs Accessibility, which it does not ask for. Without it those rows only copy. <a href="#permissions" class:list={[link, "whitespace-nowrap"]}>Permissions</a>.
+            </p>
+          </div>
         </div>
       </section>
 
-      <!-- After installing, what to do next: the header, a phone's section row and the footer link
-           here. A term sits in the install section's first column, and what to do in its second. -->
+      <!-- When something goes wrong after installing: the header, a phone's section row and the
+           footer link here. A term sits in the install section's first column, and what to do in its second. -->
       <section id="help" class="border-t border-rule pt-16 lg:pt-28" style="view-timeline-name: --help">
         <div class="mx-auto max-w-6xl px-5">
           <div>
@@ -325,7 +339,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
                    and nothing in the app checks or asks for the access macOS wants for that. The
                    system extension's rows are osascript, and the app's Info.plist and entitlements
                    name Apple Events for them. -->
-              <div class={help}>
+              <div id="permissions" class={help}>
                 <dt class="font-medium">Permissions</dt>
                 <dd class="max-w-[46ch] text-soft">
                   A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
@@ -351,16 +365,6 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
         </div>
         <!-- The page ends on the hero's bar, empty, for the visitor's own search. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
-          <div class="mb-[1em] flex flex-col gap-2 pr-5">
-            <!-- The chord stays whole, and breaks between its keycaps only where a reader's letter
-                 spacing makes it wider than a phone. -->
-            <p class="font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
-              Then press <Keys chord="⌃⌥Space" named class="inline-block max-w-full whitespace-normal!" />
-            </p>
-            <p class="max-w-[46ch] text-base text-soft">
-              The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys. <a href="#keys" class:list={[link, "whitespace-nowrap"]}>See all keys</a>.
-            </p>
-          </div>
           <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar forced-colors:border forced-colors:border-[CanvasText] py-[0.45em] pl-[0.35em] text-on-bar">
             <Crescent class="size-[1.2em] shrink-0" />
             <span class="h-[1em] w-[0.06em] bg-on-bar motion-safe:animate-caret"></span>
