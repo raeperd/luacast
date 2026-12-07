@@ -44,3 +44,63 @@ return {
   end,
 }
 ```
+
+### What a file returns
+
+A table with `search`, `query` or both. Every other field is optional. A call is stopped after 5 seconds, or after 30 for `settings` and a row's `run`, and a search is stopped when a newer one starts.
+
+| Field | What it does |
+| --- | --- |
+| `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when the keyword was typed, and `query` is then the text after it |
+| `query(query)` | Called before every search. Returns the text to search for in place of `query`, or nil to keep it |
+| `keyword` | A first word that sends the search to this extension alone |
+| `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword` |
+| `empty` | `true` also calls `search` when nothing is typed |
+| `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
+| `settings()` | Called when ⌘, is pressed in the launcher |
+
+### Rows
+
+`search` returns a list of these. Return runs the first of `run`, `url` and `copy` a row has, and copies the title when it has none.
+
+| Field | What it is |
+| --- | --- |
+| `title` | The row's text, and the only field a row needs |
+| `subtitle` | Smaller text under the title |
+| `icon` | The path of an image or an app, absolute or from the file's folder. A folder's `icon.svg` is the icon of its rows that name none |
+| `score` | Where the row ranks among every extension's rows, highest first. 50 when left out |
+| `run` | A function to call |
+| `url` | A path or URL to open, as `luacast.open` does |
+| `copy` | Text to copy |
+| `actions` | More actions for the ⌘K menu: a list of tables with a `title` and one of `run`, `url` and `copy` |
+
+### The `luacast` table
+
+A global in every extension, beside Lua 5.4's standard library. An error raised in `search` or in a row's `run` shows in the launcher's status bar.
+
+| Name | What it does | Returns |
+| --- | --- | --- |
+| `luacast.dir` | The folder luacast keeps its files in | The path, `~/.luacast` |
+| `luacast.exec(program, args)` | Runs a program found on `PATH` with a list of arguments, and waits for it | Its output, its exit status (nil when a signal ended it) and its error output |
+| `luacast.sleep(ms)` | Waits `ms` milliseconds | `false` when a newer search has started, `true` otherwise |
+| `luacast.http.get(url)` | Fetches a URL with `curl`, following redirects | The body and the status code |
+| `luacast.json.null` | Stands for a JSON `null`, in what `decode` returns and `encode` takes | A read-only value |
+| `luacast.json.object(t)` | Marks `t`, or a new table, to encode as `{}` when it is empty | The table |
+| `luacast.json.decode(text)` | Parses JSON. A `null` becomes `luacast.json.null` | The value |
+| `luacast.json.encode(value)` | Writes a value as indented JSON with sorted keys | The JSON text |
+| `luacast.clipboard.write(text, kind)` | Copies `text`. `kind` `"file"` copies the files at the paths in `text`, one a line, and `"image"` the PNG at that path | Nothing |
+| `luacast.paste(text, kind)` | Copies as `clipboard.write` does, hides the launcher and pastes into the app in front | Nothing |
+| `luacast.fs.expand(path)` | Replaces a leading `~` with your home folder | The path |
+| `luacast.fs.stat(path)` | Looks up a file or folder | `{ real, modified, added }`, the resolved path and two times in seconds since 1970, or nil when nothing is there |
+| `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
+| `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
+| `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped | The key's value, or nil |
+| `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 40 anywhere inside, 20 its letters in order (only when `loose` is `true`), or nil |
+| `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |
+| `luacast.store.set(key, value)` | Saves a value there. nil removes the key | Nothing |
+| `luacast.url.encode(text)` | Percent-encodes text for a URL | The encoded text |
+| `luacast.confirm(message)` | Asks in a dialog with Cancel and OK | `true` for OK |
+| `luacast.open(target, how)` | Opens a path or URL as Finder would. `how` `"reveal"` shows a path in Finder and `"edit"` opens it in the text editor. `luacast://search?text=…` shows the launcher with that text, and `luacast://quit` quits | Nothing |
+| `luacast.best(rows, n)` | Picks the `n` rows the list would put first, by `score` | A list of rows |
+
+`print` writes to luacast's error output, and `require` finds Lua files beside the extension's own. `os.exit`, `os.setlocale`, `os.execute` and `io.popen` are removed: run a program with `luacast.exec`.
