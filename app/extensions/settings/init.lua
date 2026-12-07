@@ -1,5 +1,4 @@
--- System Settings panes: type part of a pane's name, Enter opens the pane.
--- Each pane is { name, URL id, extra search words }. Every URL was checked on macOS 26.
+-- System Settings panes: { name, URL id, extra search words }. Every URL was checked on macOS 26.
 local panes = {
   { "Wi-Fi", "com.apple.wifi-settings-extension", { "wifi", "wireless", "internet" } },
   { "Bluetooth", "com.apple.BluetoothSettings", { "headphones", "airpods" } },
@@ -25,20 +24,12 @@ local panes = {
   { "Apple Intelligence & Siri", "com.apple.Siri-Settings.extension", { "siri", "assistant" } },
   { "Spotlight", "com.apple.Spotlight-Settings.extension", { "search" } },
   { "Privacy & Security", "com.apple.settings.PrivacySecurity.extension", { "permissions", "filevault", "gatekeeper" } },
-  {
-    "Privacy & Security › Accessibility",
-    "com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility",
-    { "permissions" },
-  },
+  { "Privacy & Security › Accessibility", "com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility", { "permissions" } },
   { "Privacy & Security › Full Disk Access", "com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles", { "permissions", "files" } },
   { "Privacy & Security › Automation", "com.apple.settings.PrivacySecurity.extension?Privacy_Automation", { "permissions", "applescript" } },
   { "Privacy & Security › Camera", "com.apple.settings.PrivacySecurity.extension?Privacy_Camera", { "permissions", "webcam" } },
   { "Privacy & Security › Microphone", "com.apple.settings.PrivacySecurity.extension?Privacy_Microphone", { "permissions", "mic" } },
-  {
-    "Privacy & Security › Screen & System Audio Recording",
-    "com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture",
-    { "screen recording", "screen capture", "permissions" },
-  },
+  { "Privacy & Security › Screen & System Audio Recording", "com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture", { "screen recording", "screen capture", "permissions" } },
   { "Desktop & Dock", "com.apple.Desktop-Settings.extension", { "dock", "mission control", "hot corners", "stage manager" } },
   { "Displays", "com.apple.Displays-Settings.extension", { "monitor", "screen", "resolution", "brightness", "night shift" } },
   { "Wallpaper", "com.apple.Wallpaper-Settings.extension", { "background", "screen saver", "screensaver" } },
@@ -54,20 +45,15 @@ local panes = {
 }
 
 return {
-  search = function(query)
-    query = query:lower()
-    if #query < 2 then
-      return {}
-    end
+  search = function(q)
+    q = q:lower()
+    if #q < 2 then return {} end
     local results = {}
     for _, pane in ipairs(panes) do
-      local score = luacast.match(query, pane[1], pane[3])
+      local score = luacast.match(q, pane[1], pane[3])
       if score then
         results[#results + 1] = {
-          title = pane[1],
-          subtitle = "System Settings",
-          url = "x-apple.systempreferences:" .. pane[2],
-          score = score,
+          title = pane[1], subtitle = "System Settings", url = "x-apple.systempreferences:" .. pane[2], score = score,
         }
       end
     end
