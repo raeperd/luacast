@@ -24,9 +24,9 @@ const description =
 const sections = [
   ["features", "Features"],
   ["extensions", "Extensions"],
-  ["left-out", "Left out"],
   ["files", "Setup"],
   ["install", "Install"],
+  ["help", "Help"],
 ];
 // What is not built in, and what to do instead: first what luacast shipped and took out, with the
 // line that closes the list, then what it never had, under the line that opens it.
@@ -159,9 +159,6 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
             <a href={`${repo}/blob/main/LICENSE`} class={link}>MIT license</a>.
           </p>
         </div>
-        <a href={repo} class="-mx-1 -my-2.5 px-1 py-2.5 font-medium underline hover:decoration-ink">
-          View on GitHub
-        </a>
       </Launcher>
 
       <!-- A phone's header has no room for the section links, and its first screen none for a second
@@ -269,7 +266,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
         </div>
       </Section>
 
-      <section id="install" class="border-t border-rule pt-16 lg:pt-28" style="view-timeline-name: --install">
+      <section id="install" class="border-t border-rule py-16 lg:py-28" style="view-timeline-name: --install">
         <div class="mx-auto grid max-w-6xl items-start gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
           <h2 class="font-display text-h2 text-balance">Download it, or build it.</h2>
           <!-- release.yml signs and notarizes the image on an Apple silicon runner. scripts/package.sh
@@ -299,10 +296,15 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
             </p>
           </div>
           <Build repo={repo} />
-          <!-- What the footer's Help link lands on. A term sits under the headings above it, and what
-               to do under the download and the commands. -->
-          <div id="help" class="scroll-mt-6 lg:col-span-2 lg:mt-8">
-            <h3 class="border-b border-rule pb-3 font-display text-h3">Help</h3>
+        </div>
+      </section>
+
+      <!-- After installing, what to do next: the header, a phone's section row and the footer link
+           here. A term sits in the install section's first column, and what to do in its second. -->
+      <section id="help" class="border-t border-rule pt-16 lg:pt-28" style="view-timeline-name: --help">
+        <div class="mx-auto max-w-6xl px-5">
+          <div>
+            <h2 class="border-b border-rule pb-3 font-display text-h2">Help</h2>
             <dl>
               <div class={help}>
                 <dt class="font-medium">Quit</dt>
@@ -347,7 +349,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
             </dl>
           </div>
         </div>
-        <!-- The page ends where installing does: on the hero's bar, empty, for the visitor's own search. -->
+        <!-- The page ends on the hero's bar, empty, for the visitor's own search. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
           <div class="mb-[1em] flex flex-col gap-2 pr-5">
             <!-- The chord stays whole, and breaks between its keycaps only where a reader's letter
