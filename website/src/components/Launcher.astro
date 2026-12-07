@@ -53,7 +53,7 @@ const searches = [
     text: "emoji rocket",
     rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }],
     enter: `pastes it into the app you were in, given <a href="#permissions" class="text-ink underline hover:decoration-ink">Accessibility</a>.`,
-    parts: [[/^local function row\(/, 1], [/^  return \{$/, 3], [/^return \{$/, 5]],
+    parts: [[/^local function row\(/, 1], [/^  return \{$/, 3], [/^return \{$/, 4]],
   },
 ] as { text: string; rows: { tone: string; title: string; subtitle: string; source: string; icon?: string }[]; enter: string; parts?: [RegExp, number][] }[];
 // Each search's bundled file as it ships, read at build time. web.lua is not one: it is printed above.
