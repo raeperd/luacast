@@ -102,6 +102,9 @@ const shown = [
 // The empty string after the slash is the number's text for a screen reader, which reads the code alone.
 const numbered =
   "[counter-reset:line] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)_/_''] [&_.line]:before:[counter-increment:line]";
+// Shiki makes every block a tab stop. A file scrolls sideways on a phone, where Chrome and Firefox
+// make a scroller a stop by themselves, and fits on a wide screen, where a stop would do nothing.
+const noTabStop = { pre: (node: { properties: Record<string, unknown> }) => void delete node.properties.tabindex };
 ---
 
 <section id="extensions" class="border-t border-rule" style="view-timeline-name: --extensions">
@@ -144,6 +147,7 @@ const numbered =
               code={code}
               lang="lua"
               theme="css-variables"
+              transformers={[noTabStop]}
               role="region"
               aria-label={file}
               class:list={[numbered, shown[index], "hidden scroll-shade-x p-4 text-xs/5 sm:text-[0.8125rem]/6"]}

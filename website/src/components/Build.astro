@@ -1,59 +1,41 @@
 ---
-// The page's primary action in its working form: the commands that build luacast and open it.
-// user-select: all makes one click select every command, and the notes are left out of the
-// selection, so what is copied runs as it is and the page needs no copy script.
-import Keys from "./Keys.astro";
-
+// The second way to get luacast: the commands that build it and open it. user-select: all makes
+// one click select every command, and the notes are left out of the selection, so what is copied
+// runs as it is and the page needs no copy script. Nothing here takes focus: a key cannot select
+// the commands without a script.
 interface Props {
   repo: string;
-  /** The hero's block: it carries its own label and the step after the commands, in smaller type and without the notes. */
-  compact?: boolean;
 }
-const { repo, compact } = Astro.props;
+const { repo } = Astro.props;
 // A command, and a note on what it leaves behind. Each command but the last ends in &&, so the
 // pasted lines stop at the first one that fails: a clone that fails never builds an older folder.
+// The time is one build on an M1 Pro with no crate downloaded yet: 123 seconds, the clone included.
 const steps = [
   [`git clone ${repo} &&`],
   ["cd luacast &&"],
-  ["scripts/package.sh &&", "builds .app and .dmg"],
+  ["scripts/package.sh &&", "builds .app and .dmg, about 2 minutes the first time"],
   ["open dist/luacast.app"],
 ];
 ---
 
-<figure class:list={["w-full min-w-0 rounded-xl bg-bar text-on-bar shadow-xl shadow-black/15", compact ? "p-3 sm:p-4" : "px-3 py-4 sm:p-7"]}>
-  <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 font-medium">
-    {compact && "Build from source"}
-    <!-- A touch screen has no click, and a phone cannot run the commands. -->
-    <span class="ml-auto text-xs font-normal text-on-bar/70">
-      <span class="pointer-coarse:hidden">Click to select all, then copy</span>
-      <span class="hidden pointer-coarse:inline">Run these on your Mac</span>
-    </span>
+<figure class="w-full min-w-0 rounded-xl bg-bar px-3 py-4 text-on-bar shadow-xl shadow-black/15 sm:p-7">
+  <!-- A touch screen has no click, and a phone cannot run the commands. -->
+  <figcaption class="text-right text-xs text-on-bar/70">
+    <span class="pointer-coarse:hidden">Click to select all, then copy</span>
+    <span class="hidden pointer-coarse:inline">Run these on your Mac</span>
   </figcaption>
   <!-- A phone's letters sit a third of a pixel closer, so the clone command is one line at 390px
        and two at 320px, with its && beside the address. -->
-  <ol
-    tabindex="0"
-    aria-label="Build commands"
-    class:list={[
-      "-mx-1.5 cursor-pointer rounded-md px-1.5 font-mono outline-on-bar select-all selection:bg-on-bar selection:text-bar hover:bg-on-bar/10 active:bg-on-bar/20 max-sm:tracking-[-0.03em]",
-      compact ? "mt-2 text-xs/5 sm:text-[0.8125rem]/6" : "mt-3 text-xs/6 sm:text-base/8",
-    ]}
-  >
+  <ol class="-mx-1.5 mt-3 cursor-pointer rounded-md px-1.5 font-mono text-xs/6 select-all selection:bg-on-bar selection:text-bar hover:bg-on-bar/10 active:bg-on-bar/20 max-sm:tracking-[-0.03em] sm:text-base/8">
     {
       steps.map(([command, note]) => (
         <li class="flex flex-wrap gap-x-[2ch]">
           <!-- Balanced, a clone too long for a phone breaks before its address and not before its &&. -->
           <code class="text-balance wrap-anywhere">{command}</code>
-          {note && !compact && <span class="whitespace-nowrap text-on-bar/70 select-none"># {note}</span>}
+          <!-- A note too long for a phone's line wraps there, into two lines of about one length. -->
+          {note && <span class="text-balance text-on-bar/70 select-none sm:whitespace-nowrap"># {note}</span>}
         </li>
       ))
     }
   </ol>
-  {
-    compact && (
-      <p class="mt-2 text-xs/5 text-on-bar/70">
-        The first launch opens the launcher. After that there is no Dock icon: press <Keys chord="⌃⌥Space" named />.
-      </p>
-    )
-  }
 </figure>

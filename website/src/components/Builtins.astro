@@ -4,7 +4,9 @@
 // search make the two groups, so each sentence about ranking sits over the rows it describes.
 import Tile from "./Tile.astro";
 
-// What you type, the row's title, subtitle and source extension, and what the row does.
+// What you type, the row's title, subtitle and source extension, and what the row does. A paste
+// is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard), and nothing in the
+// app checks or asks for the access macOS wants for that.
 const groups = [
   {
     title: "In every search",
@@ -21,7 +23,7 @@ const groups = [
     title: "Behind a keyword",
     lead: "When the first word is a keyword such as <code>emoji</code> or <code>clip</code>, only that extension runs.",
     items: [
-      ["emoji rocket", "🚀 rocket", "travel & places transport-air", "emoji", "Lists matching emoji. Return pastes one into the app you were in."],
+      ["emoji rocket", "🚀 rocket", "travel & places transport-air", "emoji", "Lists matching emoji. Return pastes one into the app you were in. luacast does not ask for the Accessibility access a paste needs, and without it the emoji is only copied: turn luacast on in System Settings under Privacy & Security, Accessibility."],
       ["clip", "open dist/luacast.app", "just now · 1 line", "clipboard", "Clipboard history, newest first. Copied files, images and colors are kept too."],
       ["file invoice", "invoice.pdf", "~/Documents", "files", "Asks Spotlight for files in your home folder."],
       ["uninstall keynote", "Uninstall Keynote", "3 leftover items", "uninstall", "Moves an app and its leftovers in <code>~/Library</code> to the Trash, after you confirm."],

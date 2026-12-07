@@ -154,7 +154,7 @@
   pre {
     scrollbar-width: thin;
   }
-  /* Shiki makes a code block a tab stop, and each one sits in a panel that clips what is outside it. */
+  /* A code block that scrolls is a tab stop, and each one sits in a panel that clips what is outside it. */
   pre:focus-visible {
     outline-offset: -2px;
   }
