@@ -7,15 +7,9 @@ for i, name in ipairs({ "january", "february", "march", "april", "may", "june", 
   months[name], months[name:sub(1, 3)] = i, i
 end
 
-local function noon(year, month, day) return os.time({ year = year, month = month, day = day, hour = 12 }) end
+local function noon(y, m, d) return os.time({ year = y, month = m, day = d, hour = 12 }) end
+local function today() local t = os.date("*t"); return noon(t.year, t.month, t.day) end
 
-local function today()
-  local now = os.date("*t")
-  return noon(now.year, now.month, now.day)
-end
-
--- Moves a date by whole days, weeks, months or years. A month or year keeps the day when the
--- target month has it and takes the month's last day otherwise: 31 January + 1 month is 28 February.
 local function shift(date, amount, unit)
   local t = os.date("*t", date)
   if unit == "day" or unit == "week" then return noon(t.year, t.month, t.day + amount * (unit == "week" and 7 or 1)) end
@@ -24,11 +18,10 @@ local function shift(date, amount, unit)
   return noon(t.year, month, math.min(t.day, last))
 end
 
--- A date and whether the text names its year, or nil: `today`, `2026-03-01`, `25 dec`, `dec 25 2027`.
 local function parse(text)
-  if text == "today" then return today(), true end
-  if text == "tomorrow" then return shift(today(), 1, "day"), true end
-  if text == "yesterday" then return shift(today(), -1, "day"), true end
+  if text == "today" then return today(), true
+  elseif text == "tomorrow" then return shift(today(), 1, "day"), true
+  elseif text == "yesterday" then return shift(today(), -1, "day"), true end
   local y, m, d = text:match("^(%d%d%d%d)%-(%d%d?)%-(%d%d?)$")
   if y then return noon(tonumber(y), tonumber(m), tonumber(d)), true end
   local name
@@ -36,23 +29,18 @@ local function parse(text)
   if not d then name, d, y = text:match("^(%a+)%s*(%d%d?),?%s*(%d*)$") end
   m = name and months[name]
   if not m then return nil end
-  if y == "" then return noon(os.date("*t").year, m, tonumber(d)), false end
-  return noon(tonumber(y), m, tonumber(d)), true
+  return noon(y == "" and os.date("*t").year or tonumber(y), m, tonumber(d)), y ~= ""
 end
 
 local function show(date) return os.date("%A, ", date) .. tonumber(os.date("%d", date)) .. os.date(" %B %Y", date) end
-
 local function days(from, to)
   local n = math.floor(os.difftime(to, from) / 86400 + 0.5)
   return n == 1 and "1 day" or n .. " days"
 end
 
--- `today + 3 weeks - 2 days`: a date, then any number of shifts.
 local function arithmetic(text)
   for i in text:gmatch("()[%+%-]") do
-    local date = parse((text:sub(1, i - 1):gsub("%s+$", "")))
-    local rest = text:sub(i)
-    local ops = "([%+%-])%s*(%d+)%s*(%a+)%s*"
+    local date, rest, ops = parse((text:sub(1, i - 1):gsub("%s+$", ""))), text:sub(i), "([%+%-])%s*(%d+)%s*(%a+)%s*"
     if date and rest:gsub(ops, ""):match("^%s*$") then
       for sign, amount, unit in rest:gmatch(ops) do
         unit = unit:gsub("s$", "")
@@ -64,9 +52,8 @@ local function arithmetic(text)
   end
 end
 
--- The answer and its subtitle, or nil.
 return function(text)
-  local q = text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+  local q = text:lower():match("^%s*(.-)%s*$")
   if q == "unix now" then return tostring(os.time()), "Unix time now" end
   if q:match("^%d+$") and #q >= 9 and #q <= 10 then
     local t = tonumber(q)
@@ -82,9 +69,8 @@ return function(text)
   local a, b = q:match("^days%s+between%s+(.-)%s+and%s+(.+)$")
   if a then
     local from, to = parse(a), parse(b)
-    if not (from and to) then return nil end
-    return days(from, to), "Days between " .. show(from) .. " and " .. show(to)
+    return from and to and days(from, to) or nil, from and to and ("Days between " .. show(from) .. " and " .. show(to)) or nil
   end
   local date = arithmetic(q)
-  if date then return show(date), (text:gsub("^%s+", ""):gsub("%s+$", "")) end
+  if date then return show(date), text:match("^%s*(.-)%s*$") end
 end

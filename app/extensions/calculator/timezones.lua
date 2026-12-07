@@ -1,8 +1,5 @@
 -- Clock times in other places: `time in tokyo`, `3pm seoul in new york`. Cities map to system time
--- zones, and the system's `date` does the conversion, so daylight-saving time is applied.
--- Abbreviations other than `ist` (India, which has no daylight saving) are fixed offsets: `est` is
--- always UTC-5, even in summer.
-
+-- zones; abbreviations other than `ist` (no DST) are fixed offsets (`est` is always UTC-5).
 local zones = {
   tokyo = "Asia/Tokyo", osaka = "Asia/Tokyo", seoul = "Asia/Seoul", busan = "Asia/Seoul",
   beijing = "Asia/Shanghai", shanghai = "Asia/Shanghai", ["hong kong"] = "Asia/Hong_Kong",
@@ -43,22 +40,18 @@ local function date(zone, args)
   return (out:gsub("%s+$", ""))
 end
 
--- `15:00 | Wed 2 Dec EST` as the time and the rest.
 local function clock(zone, args)
   args[#args + 1] = "+%H:%M|%a %e %b %Z"
   local time, rest = date(zone, args):match("^(.-)|(.*)$")
   return time, (rest:gsub("%s+", " "))
 end
 
--- `KST` for an abbreviation, `New York` for a city.
 local function place(name)
-  if zones[name]:match("^Etc/") or name == "ist" then return name:upper() end
-  return (name:gsub("%f[%a]%a", string.upper))
+  return (zones[name]:match("^Etc/") or name == "ist") and name:upper() or (name:gsub("%f[%a]%a", string.upper))
 end
 
--- The answer and its subtitle, or nil.
 return function(text)
-  local q = text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+  local q = text:lower():match("^%s*(.-)%s*$")
   local name = q:match("^time%s+in%s+(.+)$")
   if name and zones[name] then
     local time, rest = clock(zones[name], {})
@@ -69,9 +62,7 @@ return function(text)
   local h, m, half = typed:match("^(%d%d?):(%d%d)%s*(%a*)$")
   if not h then h, half = typed:match("^(%d%d?)%s*(%a*)$") end
   h, m = tonumber(h), tonumber(m or 0)
-  if not (h and m < 60 and (half == "" and h < 24 or (half == "am" or half == "pm") and h >= 1 and h <= 12)) then
-    return nil
-  end
+  if not (h and m < 60 and (half == "" and h < 24 or (half == "am" or half == "pm") and h >= 1 and h <= 12)) then return nil end
   h = half == "" and h or h % 12 + (half == "pm" and 12 or 0)
   local epoch = date(zones[from], { "-j", "-f", "%H:%M:%S", string.format("%02d:%02d:00", h, m), "+%s" })
   local time, rest = clock(zones[to], { "-r", epoch })
