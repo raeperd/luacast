@@ -16,8 +16,10 @@ import "../styles/global.css";
 const repo = "https://github.com/raeperd/luacast";
 // What the download is: release.yml refuses a tag that is not this version.
 const version = cargo.match(/^version = "(.*)"$/m)![1];
+// Each release's luacast.dmg, as `gh release view` gives its size. A version not here yet prints none.
+const size = ({ "0.2.0": "14.9 MB" } as Record<string, string>)[version];
 const description =
-  "A minimal launcher for macOS. A Rust core of about 1,450 lines, and most features are Lua files you can read and change.";
+  "A minimal launcher for macOS. A Rust core of about 1,400 lines, and most features are Lua files you can read and change.";
 // What the header and a phone's section row link to: an id, which names its view timeline too, and a label.
 const sections = [
   ["features", "Features"],
@@ -147,12 +149,12 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
              second sentence names its own subject, because there it stands alone under the download. -->
         <p class="max-w-[44ch] text-lg text-soft max-lg:contents">
           <span class="max-lg:order-first max-lg:-mb-3 max-lg:font-medium max-lg:text-ink">luacast is a minimal launcher for macOS.</span>{" "}
-          <span class="max-lg:max-w-[44ch] max-lg:text-base">The Rust core is about 1,450 lines, and most features are Lua files you can read and change.</span>
+          <span class="max-lg:max-w-[44ch] max-lg:text-base">The Rust core is about 1,400 lines, and most features are Lua files you can read and change.</span>
         </p>
         <div class="flex flex-col items-start gap-3 max-lg:order-first">
           <Download repo={repo} />
           <p class="text-sm text-soft">
-            v{version} for Apple silicon, signed and notarized. It can be behind what this page shows; a{" "}
+            v{version}{size && `, ${size},`} for macOS 11 or later on Apple silicon, signed and notarized. It can be behind what this page shows; a{" "}
             <a href="#install" class={link}>build from source</a> is not. Open source under the{" "}
             <a href={`${repo}/blob/main/LICENSE`} class={link}>MIT license</a>.
           </p>
@@ -179,7 +181,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
       <Extensions repo={repo} />
 
       <Section id="left-out" title="What we left out.">
-        <p class="mt-4 max-w-[46ch] text-soft">luacast used to ship window management, snippets, notes and quicklinks. They came out, and the Rust core is about 1,450 lines.</p>
+        <p class="mt-4 max-w-[46ch] text-soft">luacast once had window management, snippets, notes and quicklinks. They came out to keep the core small.</p>
         <!-- Each line is what is missing, struck out, and then what to do instead. -->
         {
           leftOut.map(({ before, lines, after }) => (
@@ -262,7 +264,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
           <div class="flex max-w-[46ch] flex-col items-start gap-4">
             <Download repo={repo} />
             <p class="text-soft">
-              <code>luacast.dmg</code> is v{version}, signed and notarized, for Apple silicon, and can be behind what this page shows. Open it, drag luacast to your Applications folder, then open luacast.
+              <code>luacast.dmg</code> is v{version}{size && `, ${size},`} for macOS 11 or later on Apple silicon, signed and notarized, and can be behind what this page shows. Open it, drag luacast to your Applications folder, then open luacast.
             </p>
           </div>
           <div class="flex flex-col gap-4">
@@ -312,6 +314,12 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
                 <dd class="max-w-[46ch] text-soft">
                   A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
                 </dd>
+              </div>
+              <!-- keyword_only is on main and not in v0.2.0, which runs every extension on a search
+                   with no keyword. -->
+              <div class={help}>
+                <dt class="font-medium">If an extension answers every search</dt>
+                <dd class="max-w-[46ch] text-soft">Its <code>keyword_only = true</code> needs a build from source: v0.2.0, the download, runs every extension on a search with no keyword.</dd>
               </div>
               <!-- Rune registers the shortcut exclusively, which fails while another app holds it, and
                    its answer to a second `open` never shows a launcher panel. main.rs answers the

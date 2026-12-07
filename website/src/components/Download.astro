@@ -1,11 +1,13 @@
 ---
 // The page's primary action, in the hero and again where installing is explained: a picked chip's
 // bar, at the size of a launcher row. It is the image itself, so a click starts the download, and
-// the release's own page, with its notes, is the link beside it.
+// the release's own page, with its notes, is the link beside it. It names the chip, because the
+// image is built on an Apple silicon runner for the Mac it runs on, and an Intel Mac cannot open it.
+// Forced colours drop its ground, so there a border keeps it a button.
 const { repo } = Astro.props;
 ---
 
 <div class="flex flex-wrap items-center gap-x-5">
-  <a href={`${repo}/releases/latest/download/luacast.dmg`} class="inline-flex min-h-12 items-center rounded-full bg-bar px-6 font-medium text-on-bar hover:bg-bar/85 active:bg-bar/70">Download for macOS</a>
+  <a href={`${repo}/releases/latest/download/luacast.dmg`} class="inline-flex min-h-12 items-center rounded-full bg-bar px-6 font-medium text-on-bar hover:bg-bar/85 active:bg-bar/70 forced-colors:border forced-colors:border-[ButtonText]">Download for Apple silicon</a>
   <a href={`${repo}/releases/latest`} class="-mx-1 px-1 py-3 text-base text-ink underline hover:decoration-ink">Release notes</a>
 </div>
