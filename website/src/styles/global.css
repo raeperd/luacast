@@ -127,7 +127,7 @@
     text-decoration-thickness: max(1px, 0.06em);
     text-underline-offset: 0.25em;
   }
-  /* Held down, a link darkens the ground under it, as a chip, a tab and the build commands do. */
+  /* Held down, a link darkens the ground under it, as a chip and a tab do. */
   a:active {
     background-color: var(--color-rule);
   }
@@ -143,7 +143,7 @@
     outline-offset: -2px;
   }
   /* What you type and where a file is, named in a sentence. A code block's `code` is a child of
-     its `pre` and a build command's of its `li`, so neither is matched. */
+     its `pre`, so it is not matched. */
   :where(p, dd) > code {
     color: var(--color-ink);
     font-family: var(--font-mono);
@@ -153,8 +153,31 @@
   pre {
     scrollbar-width: thin;
   }
-  /* A code block that scrolls is a tab stop, and each one sits in a panel that clips what is outside it. */
-  pre:focus-visible {
+  /* A Lua block's tab stop is the note Lua.astro puts in it, hidden where the block fits: what is
+     hidden takes no focus. A scroll timeline runs only while there is something to scroll, so its
+     animation shows the note exactly then, if what holds the block is shown itself. Without
+     scroll timelines the note stays hidden: Firefox has none, and makes a block that scrolls a
+     stop by itself. The ring goes around the block, inside the panel that clips what is outside. */
+  pre > [tabindex] {
+    visibility: hidden;
+    outline: none;
+  }
+  @supports (animation-timeline: scroll()) {
+    pre > [tabindex] {
+      --timeline: scroll(nearest inline);
+      animation: scrolls linear both;
+      animation-timeline: var(--timeline);
+    }
+  }
+  @keyframes scrolls {
+    from,
+    to {
+      visibility: inherit;
+    }
+  }
+  pre:focus-visible,
+  pre:has(> :focus-visible) {
+    outline: 2px solid var(--color-ink);
     outline-offset: -2px;
   }
   kbd {

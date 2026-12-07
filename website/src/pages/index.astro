@@ -166,9 +166,10 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
            row. So they start under the hero and stay at the top of the screen from there. The end
            links grow half as much as the rest, on their inner side, so the words are evenly apart
            and start and end at the page's margin. The ring is drawn inside a link: the row is at
-           the screen's top edge. -->
-      <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex border-y border-rule bg-ground px-3 text-sm max-xs:text-[0.8125rem]/5 sm:hidden">
-        {sections.map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="min-w-11 grow py-3 text-center text-soft -outline-offset-2 first:grow-[0.5] first:pl-2 first:text-left last:grow-[0.5] last:pr-2 last:text-right hover:text-ink">{label}</a>)}
+           the screen's top edge. Links too wide for the screen, at a reader's own text size,
+           scroll sideways in the one row. -->
+      <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex overflow-x-auto border-y border-rule bg-ground px-3 text-sm whitespace-nowrap max-xs:text-[0.8125rem]/5 sm:hidden">
+        {sections.map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="min-w-11 shrink-0 grow py-3 text-center text-soft -outline-offset-2 first:grow-[0.5] first:pl-2 first:text-left last:grow-[0.5] last:pr-2 last:text-right hover:text-ink">{label}</a>)}
       </nav>
 
       <Section id="features" title="It ships with the basics.">
@@ -204,8 +205,8 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
         <!-- The folder comes second in the source, so a phone shows it under the sentence about it. -->
         <div class="mt-4 grid gap-x-12 gap-y-10 lg:grid-cols-[5fr_7fr]">
           <p class="max-w-[46ch] text-soft"><code>~/.luacast/config.json</code> holds every setting. Changes apply when you save. Type <code>theme</code>, <code>size</code>, <code>window</code>, <code>drag</code> or <code>login</code> in the launcher to set those: the rows write the same file.</p>
-          <figure class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground shadow-xl shadow-black/10 lg:row-span-2 lg:self-start">
-            <figcaption class="border-b border-rule bg-page px-4 py-2.5 font-mono text-xs text-soft">~/.luacast</figcaption>
+          <figure aria-labelledby="folder" class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground shadow-xl shadow-black/10 lg:row-span-2 lg:self-start">
+            <figcaption id="folder" class="border-b border-rule bg-page px-4 py-2.5 font-mono text-xs text-soft">~/.luacast</figcaption>
             <dl>
               <div class={entry}>
                 <dt class="font-mono text-sm/6">config.json</dt>
@@ -327,8 +328,10 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
         <!-- The page ends where installing does: on the hero's bar, empty, for the visitor's own search. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
           <div class="mb-[1em] flex flex-col gap-2 pr-5">
+            <!-- The chord stays whole, and breaks between its keycaps only where a reader's letter
+                 spacing makes it wider than a phone. -->
             <p class="font-display text-[clamp(1.25rem,0.5em,1.875rem)] font-semibold tracking-tight">
-              Then press <Keys chord="⌃⌥Space" named />
+              Then press <Keys chord="⌃⌥Space" named class="inline-block max-w-full whitespace-normal!" />
             </p>
             <p class="max-w-[46ch] text-base text-soft">
               The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys. <a href="#keys" class:list={[link, "whitespace-nowrap"]}>See all keys</a>.
