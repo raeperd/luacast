@@ -142,7 +142,7 @@ const numbered =
                   name="extension"
                   id={`extension-${index}`}
                   checked={index === 0}
-                  class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] forced-colors:[&:checked+label]:bg-[Highlight]! forced-colors:[&:checked+label]:text-[HighlightText]! [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
+                  class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] forced-colors:[&:checked+label]:bg-[Highlight]! forced-colors:[&:checked+label]:text-[HighlightText]! forced-colors:[&:checked+label]:forced-color-adjust-none forced-colors:[&:checked:focus-visible+label]:outline-[HighlightText] forced-colors:[&:checked:focus-visible+label]:-outline-offset-4 [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
                 />
                 <label for={`extension-${index}`} class="cursor-pointer px-4 py-3.5 font-mono text-xs text-soft -outline-offset-2 hover:text-ink active:bg-rule active:text-ink">
                   {file}
