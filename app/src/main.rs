@@ -42,12 +42,12 @@ pub enum Search {
 }
 
 pub fn emit(event: Event) {
-    if let Some(send) = SEND.get() {
-        send(event);
+    if let Some(app) = APP.get() {
+        app.update(move |l, _| l.on_event(event));
     }
 }
 
-static SEND: OnceLock<Box<dyn Fn(Event) + Send + Sync>> = OnceLock::new();
+static APP: OnceLock<AppHandle<Launcher>> = OnceLock::new();
 
 struct Launcher {
     me: AppHandle<Launcher>,
@@ -89,8 +89,8 @@ fn main() {
             ..AppSpec::new("luacast", (640., 420.), || unreachable!(), view)
         };
         let app = App::new(spec).windowless();
-        let (me, from_engine) = (app.handle(), app.handle());
-        _ = SEND.set(Box::new(move |ev| from_engine.update(move |l, _| l.on_event(ev))));
+        let me = app.handle();
+        _ = APP.set(me.clone());
         let controlled = std::env::var_os("LUACAST_CONTROL").is_some();
         let first_run = (!controlled || std::env::var_os("LUACAST_FIRST_RUN").is_some()) && config::create();
         let engine = Engine::start();
@@ -152,16 +152,12 @@ impl Launcher {
     }
 
     fn bind(&mut self, acc: &str, f: impl Fn(&mut Launcher, &mut Tx) + Send + Sync + 'static) -> bool {
-        let reg = acc
-            .parse()
+        acc.parse()
             .map_err(|e| format!("{e:?}"))
-            .and_then(|s| self.me.register_shortcut(s, f).map_err(|e| format!("{e:?}")));
-        let ok = reg.is_ok();
-        match reg {
-            Ok(id) => self.shortcuts.push(id),
-            Err(e) => self.set_status(format!("Error in config: hotkey {acc:?}: {e}"), false),
-        }
-        ok
+            .and_then(|s| self.me.register_shortcut(s, f).map_err(|e| format!("{e:?}")))
+            .map(|id| self.shortcuts.push(id))
+            .map_err(|e| self.set_status(format!("Error in config: hotkey {acc:?}: {e}"), false))
+            .is_ok()
     }
 
     fn apply_config(&mut self) {
@@ -488,17 +484,17 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
-    let [bg, deep, border, line, fg, muted, placeholder, selected, bar_fill, on_bar] = (if dark {
-        [0x0f172a, 0x020617, 0x1e293b, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0x1e293b, 0xffffff, 0x111a36]
+    let [bg, deep, rule, fg, muted, placeholder, bar_fill, on_bar] = (if dark {
+        [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
     } else {
-        [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0xcbd5e1, 0x111a36, 0xffffff]
+        [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0x111a36, 0xffffff]
     })
     .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap());
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
-    let box_ = |r| col().fill(bg).border(1., border).radius(r);
+    let box_ = |r| col().fill(bg).border(1., rule).radius(r);
     let item_row = move |h, r, on| {
-        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { selected } else { Color::TRANSPARENT })
+        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { rule } else { Color::TRANSPARENT })
     };
     let hint = if launcher.welcome {
         format!("Press {} to open luacast", cfg.hotkey)
@@ -511,8 +507,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .single_line()
         .grow(1.)
         .color(on_bar)
-        .caret(on_bar, on_bar.alpha(0.3));
-    let field = field
+        .caret(on_bar, on_bar.alpha(0.3))
         .placeholder(hint, placeholder)
         .on_edit(|l: &mut Launcher| &mut l.input)
         .on_input_key(Launcher::on_key)
@@ -548,7 +543,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             .fold(menu, |m, (i, a)| m.child(item_row(32., 16., i == chosen).child(label(a, normal, fg))));
         body = body.child(menu);
     }
-    let mut status = row().w_full().px(16.).py(6.).gap(12.).border_sides([1., 0., 0., 0.], line);
+    let mut status = row().w_full().px(16.).py(6.).gap(12.).border_sides([1., 0., 0., 0.], rule);
     status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
     if actions.is_some() {
         status = status.child(text("⌘K Actions").font(small).color(muted));

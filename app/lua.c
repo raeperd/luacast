@@ -147,45 +147,37 @@ static int push_cf_value(lua_State *L, CFTypeRef val, int depth) {
     if (!val || depth > PLIST_MAX_DEPTH || !lua_checkstack(L, 5)) return 0;
     int base = lua_gettop(L);
     CFTypeID tid = CFGetTypeID(val);
-    if (tid == CFStringGetTypeID()) {
-        return push_cf_string(L, (CFStringRef)val);
-    }
+    if (tid == CFStringGetTypeID()) return push_cf_string(L, (CFStringRef)val);
     if (tid == CFBooleanGetTypeID()) {
         lua_pushboolean(L, CFBooleanGetValue((CFBooleanRef)val) ? 1 : 0);
         return 1;
     }
     if (tid == CFNumberGetTypeID()) {
-        CFNumberRef num = (CFNumberRef)val;
-        if (!CFNumberIsFloatType(num)) {
-            int64_t i = 0;
-            if (CFNumberGetValue(num, kCFNumberSInt64Type, &i)) {
-                lua_pushinteger(L, (lua_Integer)i);
-                return 1;
-            }
-        }
+        int64_t i = 0;
         double d = 0.0;
-        CFNumberGetValue(num, kCFNumberFloat64Type, &d);
-        lua_pushnumber(L, (lua_Number)d);
+        if (!CFNumberIsFloatType((CFNumberRef)val) && CFNumberGetValue((CFNumberRef)val, kCFNumberSInt64Type, &i)) {
+            lua_pushinteger(L, (lua_Integer)i);
+        } else {
+            CFNumberGetValue((CFNumberRef)val, kCFNumberFloat64Type, &d);
+            lua_pushnumber(L, (lua_Number)d);
+        }
         return 1;
     }
     if (tid == CFDateGetTypeID()) {
-        double ts = CFDateGetAbsoluteTime((CFDateRef)val) + kCFAbsoluteTimeIntervalSince1970;
-        lua_pushnumber(L, (lua_Number)ts);
+        lua_pushnumber(L, (lua_Number)(CFDateGetAbsoluteTime((CFDateRef)val) + kCFAbsoluteTimeIntervalSince1970));
         return 1;
     }
     if (tid == CFDataGetTypeID()) {
-        CFDataRef data = (CFDataRef)val;
-        CFIndex len = CFDataGetLength(data);
-        const UInt8 *bytes = len > 0 ? CFDataGetBytePtr(data) : NULL;
+        CFIndex len = CFDataGetLength((CFDataRef)val);
+        const UInt8 *bytes = len > 0 ? CFDataGetBytePtr((CFDataRef)val) : NULL;
         lua_pushlstring(L, bytes ? (const char *)bytes : "", len > 0 ? (size_t)len : 0);
         return 1;
     }
     if (tid == CFArrayGetTypeID()) {
-        CFArrayRef arr = (CFArrayRef)val;
-        CFIndex count = CFArrayGetCount(arr);
+        CFIndex count = CFArrayGetCount((CFArrayRef)val);
         lua_createtable(L, count < INT_MAX ? (int)count : INT_MAX, 0);
         for (CFIndex i = 0; i < count; i++) {
-            if (!push_cf_value(L, CFArrayGetValueAtIndex(arr, i), depth + 1)) {
+            if (!push_cf_value(L, CFArrayGetValueAtIndex((CFArrayRef)val, i), depth + 1)) {
                 lua_settop(L, base);
                 return 0;
             }
@@ -194,25 +186,22 @@ static int push_cf_value(lua_State *L, CFTypeRef val, int depth) {
         return 1;
     }
     if (tid == CFDictionaryGetTypeID()) {
-        CFDictionaryRef dict = (CFDictionaryRef)val;
-        CFIndex count = CFDictionaryGetCount(dict);
-        if (count == 0) {
-            lua_newtable(L);
-            return 1;
-        }
-        const void **pairs = lua_newuserdatauv(L, (size_t)count * 2 * sizeof(void *), 0);
-        const void **keys = pairs, **vals = pairs + count;
-        CFDictionaryGetKeysAndValues(dict, keys, vals);
+        CFIndex count = CFDictionaryGetCount((CFDictionaryRef)val);
         lua_createtable(L, 0, count < INT_MAX ? (int)count : INT_MAX);
-        for (CFIndex i = 0; i < count; i++) {
-            if (!keys[i] || CFGetTypeID(keys[i]) != CFStringGetTypeID()) continue;
-            if (!push_cf_string(L, (CFStringRef)keys[i]) || !push_cf_value(L, vals[i], depth + 1)) {
-                lua_settop(L, base);
-                return 0;
+        if (count > 0) {
+            const void **keys = lua_newuserdatauv(L, (size_t)count * 2 * sizeof(void *), 0);
+            const void **vals = keys + count;
+            CFDictionaryGetKeysAndValues((CFDictionaryRef)val, keys, vals);
+            for (CFIndex i = 0; i < count; i++) {
+                if (!keys[i] || CFGetTypeID(keys[i]) != CFStringGetTypeID()) continue;
+                if (!push_cf_string(L, (CFStringRef)keys[i]) || !push_cf_value(L, vals[i], depth + 1)) {
+                    lua_settop(L, base);
+                    return 0;
+                }
+                lua_rawset(L, -4);
             }
-            lua_rawset(L, -3);
+            lua_pop(L, 1);
         }
-        lua_remove(L, -2);
         return 1;
     }
     lua_pushnil(L);
@@ -336,11 +325,8 @@ static int sys_exec(lua_State *L) {
     }
     if (!call.stop) {
         lua_pushlstring(L, outputs[0].data ? outputs[0].data : "", outputs[0].len);
-        if (WIFEXITED(status)) {
-            lua_pushinteger(L, WEXITSTATUS(status));
-        } else {
-            lua_pushnil(L);
-        }
+        if (WIFEXITED(status)) lua_pushinteger(L, WEXITSTATUS(status));
+        else lua_pushnil(L);
         lua_pushlstring(L, outputs[1].data ? outputs[1].data : "", outputs[1].len);
     }
     free(outputs[0].data);
