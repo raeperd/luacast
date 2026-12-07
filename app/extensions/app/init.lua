@@ -14,7 +14,7 @@ end
 
 -- `backup_dir` in the config, so a test can keep backups off the real Desktop.
 local function backup_dir()
-  return luacast.config.backup_dir or os.getenv("HOME") .. "/Desktop"
+  return luacast.config.backup_dir or luacast.fs.expand("~/Desktop")
 end
 
 local commands = {

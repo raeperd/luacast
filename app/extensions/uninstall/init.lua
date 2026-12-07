@@ -1,6 +1,5 @@
 -- Uninstall an app: `uninstall <text>` lists matching apps with the files they left in the Library.
 -- Enter asks first, then moves the leftovers and the app to the Trash.
-local home = os.getenv("HOME")
 
 -- Leftovers are looked for only one level deep in these Library folders.
 local FOLDERS = {
@@ -25,7 +24,7 @@ local TEAM = "^" .. string.rep("[%u%d]", 10) .. "%."
 local ids = {}
 
 local function installed()
-  local dirs = { "/Applications", home .. "/Applications" }
+  local dirs = { "/Applications", luacast.fs.expand("~/Applications") }
   for _, dir in ipairs(luacast.config.app_dirs or {}) do
     dirs[#dirs + 1] = luacast.fs.expand(dir)
   end
@@ -136,8 +135,7 @@ return {
     if q == "" then
       return {}
     end
-    local library = luacast.config.library_dir
-    library = library and luacast.fs.expand(library) or home .. "/Library"
+    local library = luacast.fs.expand(luacast.config.library_dir or "~/Library")
     local apps = installed()
     local found = {}
     for _, app in ipairs(apps) do

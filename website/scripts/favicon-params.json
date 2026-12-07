@@ -7,7 +7,6 @@
     "lx": 21,
     "ly": 23,
     "lh": 2,
-    "lineAlpha": 1,
     "lineRound": true,
     "cx": 14.1,
     "cy": 24,
@@ -25,7 +24,6 @@
     "lx": 15,
     "ly": 15,
     "lh": 2,
-    "lineAlpha": 1,
     "lineRound": false,
     "cx": 9.6,
     "cy": 16,
@@ -43,7 +41,6 @@
     "lx": 10,
     "ly": 7,
     "lh": 2,
-    "lineAlpha": 1,
     "lineRound": false,
     "override": {
       "5": "-----5N---------",

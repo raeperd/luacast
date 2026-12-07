@@ -1,6 +1,5 @@
 node_modules/
 dist/
-.*.bun-build
 target/
 .astro/
 .vercel

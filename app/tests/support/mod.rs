@@ -284,10 +284,34 @@ pub fn echo(prefix: &str) -> String {
 }
 
 pub fn front_app() -> String {
-    let asn = Command::new("lsappinfo").arg("front").output().unwrap().stdout;
-    let asn = String::from_utf8(asn).unwrap();
-    let info = Command::new("lsappinfo").args(["info", "-only", "bundlepath", asn.trim()]).output().unwrap().stdout;
+    front_app_info("bundlepath")
+}
+
+fn front_app_info(field: &str) -> String {
+    let asn = String::from_utf8(Command::new("lsappinfo").arg("front").output().unwrap().stdout).unwrap();
+    let info = Command::new("lsappinfo").args(["info", "-only", field, asn.trim()]).output().unwrap().stdout;
     String::from_utf8(info).unwrap()
+}
+
+/// A 3×2 red PNG.
+pub const RED_PNG: [u8; 73] = [
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 2, 8, 2, 0, 0, 0, 18, 22, 241,
+    77, 0, 0, 0, 16, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 0, 65, 12, 112, 22, 0, 65, 210, 5, 251, 135, 240,
+    185, 72, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+/// Writes `RED_PNG` to `file` and puts it on the clipboard as PNG data; true when that worked.
+pub fn copy_png(file: &Path) -> bool {
+    std::fs::write(file, RED_PNG).unwrap();
+    let script = r#"ObjC.import("AppKit");
+        function run([path]) {
+            const board = $.NSPasteboard.generalPasteboard;
+            board.clearContents;
+            board.setDataForType($.NSData.dataWithContentsOfFile(path), $.NSPasteboardTypePNG);
+            // Stays until the recorder has read the copy.
+            delay(1);
+        }"#;
+    Command::new("osascript").args(["-l", "JavaScript", "-e", script]).arg(file).output().unwrap().status.success()
 }
 
 pub fn clipboard() -> String {
@@ -331,9 +355,7 @@ impl TestWindow {
     }
 
     fn in_front(&self) -> bool {
-        let asn = String::from_utf8(Command::new("lsappinfo").arg("front").output().unwrap().stdout).unwrap();
-        let info = Command::new("lsappinfo").args(["info", "-only", "pid", asn.trim()]).output().unwrap().stdout;
-        String::from_utf8(info).unwrap().trim().rsplit('=').next().unwrap().parse() == Ok(self.0.id())
+        front_app_info("pid").trim().rsplit('=').next().unwrap().parse() == Ok(self.0.id())
     }
 
     pub fn text(&self) -> String {

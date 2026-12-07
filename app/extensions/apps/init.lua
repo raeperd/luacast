@@ -1,7 +1,6 @@
 -- Applications: the apps whose name, alias or bundle identifier matches the typed text, and with
 -- nothing typed the favorites, the apps added in the last minutes and the ones opened before.
 -- The scopes are read on every search, so an app installed while the launcher runs shows up at once.
-local home = os.getenv("HOME")
 local MAX_RESULTS = 8
 -- Three recent opens lift a mid-word match over an unused prefix match.
 local USAGE_BONUS_PER_OPEN, USAGE_BONUS_MAX = 10, 30
@@ -25,7 +24,7 @@ end
 local function save(name)
   local opens = learned[name]
   local file = assert(io.open(luacast.dir .. "/" .. name .. ".json", "w"))
-  file:write(next(opens) and luacast.json.encode(opens) or "{}")
+  file:write(luacast.json.encode(luacast.json.object(opens)))
   file:close()
 end
 
@@ -55,7 +54,7 @@ local function scopes()
     found = {
       "/Applications",
       "/System/Applications",
-      home .. "/Applications",
+      luacast.fs.expand("~/Applications"),
       "/System/Library/CoreServices/Applications",
       "/System/Library/CoreServices/Finder.app",
       -- Safari lives here; /Applications/Safari.app is a link to it.

@@ -387,7 +387,7 @@ end
 
 local init = json_decode((...), false)
 local name, entry = init.name, init.entry
-local current_config, config_schema, effects, call_timeout = init.config or {}, init.schema, {}, 5
+local current_config, config_schema, effects, call_timeout = init.config, init.schema, {}, 5
 local home = os.getenv("HOME")
 
 local function exec(prog, args)
@@ -831,7 +831,7 @@ local declared = {
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
   local req = json_decode(request, false)
-  current_config, effects = req.config or {}, {}
+  current_config, effects = req.config, {}
   call_timeout = req.op == "run" and 30 or 5
   local ok, result = pcall(function()
     if req.op == "search" then

@@ -59,7 +59,7 @@ const draw = (n) => {
     for (let x = 0; x < n; x++) {
       let color = mix(TOP, BOT, (y + 0.5) / n);
       color = mix(color, WHITE, bar(x, y));
-      color = mix(color, GREY, line(x, y) * (p.lineAlpha ?? 1));
+      color = mix(color, GREY, line(x, y));
       if (p.r > 0) color = mix(color, NAVY, sharpen(crescent(x, y), p.k ?? 1));
       const ov = p.override?.[y]?.[x];
       if (ov && ov !== "-") color = overrideColor(ov) ?? color;

@@ -3,7 +3,7 @@
 @import "@fontsource-variable/instrument-sans";
 @import "@fontsource-variable/jetbrains-mono";
 
-/* The page is dark only and shares the app's dark palette (Palette::new in app/src/main.rs),
+/* The page is dark only and shares the app's dark palette (`view` in app/src/main.rs),
    which is the app icon's: a ground that runs from `ground` down to `page`, and one solid `bar`. */
 @theme {
   --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
