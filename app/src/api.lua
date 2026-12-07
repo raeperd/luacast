@@ -2,25 +2,16 @@
 -- the extension's own Lua state, inside luacast, with the init message; it answers with what the
 -- extension declares and the function that takes each request. Every answer is JSON with effects.
 
--- luacast's own stdin and stdout carry its control protocol, and its process and locale are shared.
-os.exit, os.setlocale = nil, nil
--- Nothing stops a program these start, so its call outlives a cancel and the time limit, and the
--- program inherits luacast's open files and ignored SIGPIPE. luacast.exec has neither fault.
-os.execute, io.popen = nil, nil
+-- Shared process state and unstoppable subprocesses stay out of extensions; use luacast.exec.
+os.exit, os.setlocale, os.execute, io.popen = nil, nil, nil, nil
 local devnull = io.open("/dev/null", "r")
-if devnull then
-  io.input(devnull)
-  io.stdin = devnull
-end
-io.output(io.stderr)
-io.stdout = io.stderr
+if devnull then io.input(devnull); io.stdin = devnull end
+io.output(io.stderr); io.stdout = io.stderr
 local sys = _sys
 _sys = nil
 function print(...)
   local parts = {}
-  for i = 1, select("#", ...) do
-    parts[i] = tostring(select(i, ...))
-  end
+  for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
   io.stderr:write(table.concat(parts, "\t"), "\n")
 end
 
@@ -242,24 +233,17 @@ local home = os.getenv("HOME")
 
 local function exec(prog, args)
   local argv = {}
-  for at, arg in ipairs(args or {}) do
-    argv[at] = tostring(arg)
-  end
+  for at, arg in ipairs(args or {}) do argv[at] = tostring(arg) end
   return sys.exec(tostring(prog), table.unpack(argv))
 end
 
 local function expand(path)
-  if path == "~" then
-    return home
-  end
-  return path:sub(1, 2) == "~/" and home .. path:sub(2) or path
+  return path == "~" and home or (path:sub(1, 2) == "~/" and home .. path:sub(2) or path)
 end
 
 -- macOS stores Hangul file names decomposed (NFD); the search text is composed (NFC).
 local function nfc(text)
-  if not text:find("\225") then
-    return text
-  end
+  if not text:find("\225") then return text end
   local out = {}
   for _, cp in utf8.codes(text) do
     local prev = out[#out]
@@ -276,19 +260,13 @@ end
 
 local function config_valid(field, v)
   local kind = config_schema[field]
-  if kind == nil then
-    return pcall(json_encode, v, false)
+  if kind == nil then return pcall(json_encode, v, false)
   elseif type(kind) == "table" then
-    for _, option in ipairs(kind.one_of) do
-      if v == option then return true end
-    end
+    for _, option in ipairs(kind.one_of) do if v == option then return true end end
     return false
-  elseif kind == "uint" then
-    return math.type(v) == "integer" and v >= 0
-  elseif kind == "string" or kind == "boolean" then
-    return type(v) == kind
-  elseif type(v) ~= "table" or v == JSON_NULL then
-    return false
+  elseif kind == "uint" then return math.type(v) == "integer" and v >= 0
+  elseif kind == "string" or kind == "boolean" then return type(v) == kind
+  elseif type(v) ~= "table" or v == JSON_NULL then return false
   elseif kind == "strings" then
     local n, max_i = 0, 0
     for k, val in pairs(v) do
@@ -307,12 +285,8 @@ end
 
 local function copy_effect(fn_name, paste)
   return function(text, media)
-    if type(text) ~= "string" then
-      error(fn_name .. " expects a string", 0)
-    end
-    if media ~= nil and type(media) ~= "string" then
-      error(fn_name .. " media must be a string", 0)
-    end
+    if type(text) ~= "string" then error(fn_name .. " expects a string", 0) end
+    if media ~= nil and type(media) ~= "string" then error(fn_name .. " media must be a string", 0) end
     effects[#effects + 1] = { kind = "clipboard", text = text, media = media, paste = paste }
   end
 end
@@ -320,33 +294,23 @@ end
 local api = {
   dir = init.dir,
   exec = exec,
-  sleep = function(ms)
-    return not (ms > 0) or sys.sleep(ms)
-  end,
+  sleep = function(ms) return not (ms > 0) or sys.sleep(ms) end,
   http = {
     get = function(url)
       local out, status, err = exec("/usr/bin/curl", {
         "-sS", "-L", "--max-time", tostring(call_timeout), "-w", "\n%{http_code}", "--", url,
       })
-      if status ~= 0 then
-        error(err ~= "" and err or ("curl exited with status " .. tostring(status)), 0)
-      end
+      if status ~= 0 then error(err ~= "" and err or ("curl exited with status " .. tostring(status)), 0) end
       local body, code = out:match("^(.*)\n(%d%d%d)$")
-      if not code then
-        error("invalid http response", 0)
-      end
+      if not code then error("invalid http response", 0) end
       return body, tonumber(code)
     end,
   },
   json = {
     null = JSON_NULL,
     object = json_object,
-    decode = function(s)
-      return json_decode(s, true)
-    end,
-    encode = function(v)
-      return json_encode(v, true)
-    end,
+    decode = function(s) return json_decode(s, true) end,
+    encode = function(v) return json_encode(v, true) end,
   },
   clipboard = { write = copy_effect("clipboard.write", false) },
   paste = copy_effect("paste", true),
@@ -354,20 +318,13 @@ local api = {
     expand = expand,
     stat = function(path)
       local real, modified, added = sys.fs_stat(expand(path))
-      if real then
-        return { real = real, modified = modified, added = added }
-      end
-      return nil
+      return real and { real = real, modified = modified, added = added } or nil
     end,
     list = function(dir, order)
-      if order and order ~= "newest" then
-        error("fs.list cannot order by " .. string.format("%q", order), 0)
-      end
+      if order and order ~= "newest" then error("fs.list cannot order by " .. string.format("%q", order), 0) end
       local path = expand(dir)
       local names = sys.fs_list(path)
-      for at, file in ipairs(names) do
-        names[at] = nfc(file)
-      end
+      for at, file in ipairs(names) do names[at] = nfc(file) end
       table.sort(names)
       if order == "newest" then
         local times, at = {}, {}
@@ -375,37 +332,28 @@ local api = {
           local real, modified = sys.fs_stat(path .. "/" .. file)
           times[file], at[file] = real and modified or -math.huge, i
         end
-        table.sort(names, function(a, b)
-          if times[a] ~= times[b] then
-            return times[a] > times[b]
-          end
-          return at[a] < at[b]
-        end)
+        table.sort(names, function(a, b) return times[a] > times[b] or (times[a] == times[b] and at[a] < at[b]) end)
       end
       return names
     end,
   },
-  plist = {
-    read = function(path)
-      return sys.plist_read(expand(path))
-    end,
-  },
+  plist = { read = function(path) return sys.plist_read(expand(path)) end },
   config = setmetatable({}, {
-    __index = function(_, key)
-      return current_config[key]
-    end,
+    __index = function(_, key) return current_config[key] end,
     __newindex = function(_, key, value)
       if config_valid(key, value) then
         current_config[key] = value
-        local sent = value
         local kind = config_schema[key]
-        if (kind == "string_map" or kind == "actions") and next(value) == nil then
-          sent = json_object()
-        end
+        local sent = (kind == "string_map" or kind == "actions") and next(value) == nil and json_object() or value
         effects[#effects + 1] = { kind = "config_set", key = key, value = sent }
       end
     end,
   }),
+  url = {
+    encode = function(text)
+      return (text:gsub("[^%w%-_.~]", function(c) return ("%%%02X"):format(c:byte()) end))
+    end,
+  },
 }
 luacast = api
 
@@ -414,52 +362,35 @@ local INITIALS = {
 }
 
 local function is_alnum(cp)
-  return (cp >= 0x30 and cp <= 0x39)
-    or (cp >= 0x41 and cp <= 0x5A)
-    or (cp >= 0x61 and cp <= 0x7A)
+  return (cp >= 0x30 and cp <= 0x39) or (cp >= 0x41 and cp <= 0x5A) or (cp >= 0x61 and cp <= 0x7A)
     or (cp >= 0x80 and not (cp >= 0x2000 and cp <= 0x206F) and cp ~= 0x00A0)
 end
 
 local function score_spelling(needle, wanted, spelling)
   local lower = spelling:lower()
-  if lower == needle then
-    return 100
-  end
-  if lower:sub(1, #needle) == needle then
-    return 80
-  end
+  if lower == needle then return 100 end
+  if lower:sub(1, #needle) == needle then return 80 end
   -- A word starts after anything but a letter, a digit or an apostrophe, and at a change to upper case.
   local starts, initials, prev = {}, {}, 0x20
   for pos, cp in utf8.codes(spelling) do
-    local prev_lower = prev >= 0x61 and prev <= 0x7A
-    local curr_upper = cp >= 0x41 and cp <= 0x5A
-    if (not is_alnum(prev) and prev ~= 0x27 and prev ~= 0x2019) or (prev_lower and curr_upper) then
+    if (not is_alnum(prev) and prev ~= 0x27 and prev ~= 0x2019)
+      or (prev >= 0x61 and prev <= 0x7A and cp >= 0x41 and cp <= 0x5A) then
       starts[#starts + 1] = pos
-      if is_alnum(cp) then
-        initials[#initials + 1] = utf8.char(cp):lower()
-      end
+      if is_alnum(cp) then initials[#initials + 1] = utf8.char(cp):lower() end
     end
     prev = cp
   end
   -- The text may run on past the word it starts in: `aird` matches `Toggle AirDrop` at `Air`.
   for _, pos in ipairs(starts) do
-    if lower:sub(pos, pos + #needle - 1) == needle then
-      return 60
-    end
+    if lower:sub(pos, pos + #needle - 1) == needle then return 60 end
   end
-  if table.concat(initials):sub(1, #needle) == needle then
-    return 50
-  end
-  if lower:find(needle, 1, true) then
-    return 40
-  end
+  if table.concat(initials):sub(1, #needle) == needle then return 50 end
+  if lower:find(needle, 1, true) then return 40 end
   local k = 1
   for _, cp in utf8.codes(lower) do
     if cp == wanted[k] then
       k = k + 1
-      if k > #wanted then
-        return 20
-      end
+      if k > #wanted then return 20 end
     end
   end
 end
@@ -467,11 +398,8 @@ end
 -- The tier of the best match of `query` in `name`, or at the start of a word of one of `phrases`.
 -- The letters in order (20) count only when `loose` is true.
 function api.match(query, name, phrases, loose)
-  local needle = nfc(query):lower()
-  local wanted = {}
-  for _, cp in utf8.codes(needle) do
-    wanted[#wanted + 1] = cp
-  end
+  local needle, wanted = nfc(query):lower(), {}
+  for _, cp in utf8.codes(needle) do wanted[#wanted + 1] = cp end
   local composed = nfc(name)
   local best = score_spelling(needle, wanted, composed)
   -- A Hangul name is also matched by its initial consonants (`카카오톡` -> `ㅋㅋㅇㅌ`).
@@ -479,33 +407,23 @@ function api.match(query, name, phrases, loose)
     local parts, changed = {}, false
     for _, cp in utf8.codes(composed) do
       if cp >= 0xAC00 and cp <= 0xD7A3 then
-        parts[#parts + 1] = INITIALS[(cp - 0xAC00) // 588 + 1]
-        changed = true
+        parts[#parts + 1], changed = INITIALS[(cp - 0xAC00) // 588 + 1], true
       else
         parts[#parts + 1] = utf8.char(cp)
       end
     end
-    if changed then
-      local s = score_spelling(needle, wanted, table.concat(parts))
-      if s and (not best or s > best) then
-        best = s
-      end
-    end
+    local s = changed and score_spelling(needle, wanted, table.concat(parts))
+    if s and (not best or s > best) then best = s end
   end
   if (not best or best < 55) and phrases then
     for _, phrase in ipairs(phrases) do
       local padded = " " .. phrase:lower()
       for pos in padded:gmatch("%s+()") do
-        if padded:sub(pos, pos + #needle - 1) == needle then
-          return 55
-        end
+        if padded:sub(pos, pos + #needle - 1) == needle then return 55 end
       end
     end
   end
-  if best and (best > 20 or loose == true) then
-    return best
-  end
-  return nil
+  return best and (best > 20 or loose == true) and best or nil
 end
 
 -- A file that cannot be read or parsed is an error, so `set` never writes over it.
@@ -514,9 +432,7 @@ local function stored()
   local file, message, code = io.open(store)
   if not file then
     -- 2 is ENOENT: no file yet is an empty store.
-    if code == 2 then
-      return {}
-    end
+    if code == 2 then return {} end
     error(message, 0)
   end
   local text = assert(file:read("a"))
@@ -524,15 +440,11 @@ local function stored()
   return json_decode(text, false)
 end
 api.store = {
-  get = function(key)
-    return stored()[key]
-  end,
+  get = function(key) return stored()[key] end,
   set = function(key, value)
     local values = stored()
     values[key] = value
-    if next(values) == nil then
-      json_object(values)
-    end
+    if next(values) == nil then json_object(values) end
     local file = io.open(store, "w")
     if not file then
       api.exec("/bin/mkdir", { "-p", api.dir .. "/data" })
@@ -543,58 +455,32 @@ api.store = {
   end,
 }
 
-api.url = {
-  encode = function(text)
-    return (text:gsub("[^%w%-_.~]", function(byte)
-      return ("%%%02X"):format(byte:byte())
-    end))
-  end,
-}
-
 function api.confirm(message)
   -- Tests answer through the environment instead of a dialog.
-  if os.getenv("LUACAST_CONTROL") then
-    return os.getenv("LUACAST_CONFIRM") == "yes"
-  end
+  if os.getenv("LUACAST_CONTROL") then return os.getenv("LUACAST_CONFIRM") == "yes" end
   local script = { "-e", "on run argv", "-e", "display dialog (item 1 of argv)", "-e", "end run", message }
   return select(2, api.exec("/usr/bin/osascript", script)) == 0
 end
 
--- Opens a path or a URL as a double click in Finder would. `how` opens a path another way:
--- "reveal" selects it in a Finder window and "edit" opens it in the default text editor. A test
--- names another program in LUACAST_OPEN, which runs in place of `open` and writes its arguments down.
+-- Opens a path or a URL as Finder would (`how`: "reveal" or "edit"). LUACAST_OPEN stands in during tests.
 function api.open(target, how)
   if target:find("^luacast://") then
     effects[#effects + 1] = { kind = "link", url = target }
     return
   end
   local flag = ({ reveal = "-R", edit = "-t" })[how]
-  if how and not flag then
-    error("open cannot " .. string.format("%q", how), 0)
-  end
+  if how and not flag then error("open cannot " .. string.format("%q", how), 0) end
   if select(2, api.exec(os.getenv("LUACAST_OPEN") or "/usr/bin/open", flag and { flag, target } or { target })) ~= 0 then
     error("could not open " .. target, 0)
   end
 end
 
--- The `n` rows the list would put first, for an extension that lists only its best few. `rows` are
--- any tables with a `score`, so matches can be ranked before their rows are built. Equal scores
--- keep the order they came in, as they do in the list.
+-- The `n` rows the list would put first, keeping equal scores in their incoming order.
 function api.best(rows, n)
-  local ranked = {}
-  for at, row in ipairs(rows) do
-    ranked[at] = { row = row, at = at, score = row.score or 50 }
-  end
-  table.sort(ranked, function(a, b)
-    if a.score ~= b.score then
-      return a.score > b.score
-    end
-    return a.at < b.at
-  end)
-  local best = {}
-  for at = 1, math.min(n, #ranked) do
-    best[at] = ranked[at].row
-  end
+  local ranked, best = {}, {}
+  for at, row in ipairs(rows) do ranked[at] = { row = row, at = at, score = row.score or 50 } end
+  table.sort(ranked, function(a, b) return a.score > b.score or (a.score == b.score and a.at < b.at) end)
+  for at = 1, math.min(n, #ranked) do best[at] = ranked[at].row end
   return best
 end
 
@@ -607,26 +493,18 @@ local ok_load, module = pcall(function()
   end
   return m
 end)
-if not ok_load then
-  return reply({ ok = false, error = tostring(module), effects = effects })
-end
+if not ok_load then return reply({ ok = false, error = tostring(module), effects = effects }) end
 
 -- A folder extension's `icon.svg` is the icon of its rows that name none.
 local default_icon = entry:match("/init%.lua$") and api.fs.stat(dir .. "/icon.svg") and dir .. "/icon.svg" or nil
-
--- What Enter and the row actions do, keyed by opaque row id, keeping the last 8 searches runnable
--- so a background `run` search keeps the foreground launcher's rows alive.
+-- Keeping the last 8 searches runnable lets a background `run` search leave the foreground rows alive.
 local callbacks, buckets, next_id = {}, {}, 0
 
 local function make_action(item, title)
   local url, text = item.url, item.copy or title
-  return item.run
-    or url and function() api.open(url) end
-    or function() api.clipboard.write(text) end
+  return item.run or url and function() api.open(url) end or function() api.clipboard.write(text) end
 end
 
--- The rows the extension lists for `query`, as the launcher takes them: a row that names no
--- score gets 50. `keyword` says the extension's keyword was typed, so `query` is the text after it.
 local function search(query, keyword)
   local found = module.search(query, { keyword = keyword })
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
@@ -634,9 +512,7 @@ local function search(query, keyword)
   buckets[#buckets + 1] = bucket
   -- The oldest goes only once its callbacks are gone, so a search stopped here forgets none.
   while #buckets > 8 do
-    for _, id in ipairs(buckets[1]) do
-      callbacks[id] = nil
-    end
+    for _, id in ipairs(buckets[1]) do callbacks[id] = nil end
     table.remove(buckets, 1)
   end
   for at, item in ipairs(type(found) == "table" and found or {}) do
@@ -662,14 +538,17 @@ local function search(query, keyword)
   return rows
 end
 
--- Calls action `extra` (0 = primary, 1.. = extra actions) of row `id`.
-local function run(id, extra)
-  local callback = callbacks[id] and callbacks[id][extra]
-  if callback then
-    callback()
-  end
-  return callback ~= nil
-end
+local ops = {
+  search = function(req) return module.search and search(req.query, req.keyword) or {} end,
+  query = function(req) return module.query and module.query(req.query) or nil end,
+  run = function(req)
+    local cb = callbacks[req.id] and callbacks[req.id][req.extra]
+    if cb then cb() end
+    return cb ~= nil
+  end,
+  copied = function(req) return module.copied and module.copied(req.copy) or nil end,
+  settings = function() return module.settings and module.settings() or nil end,
+}
 
 local declared = {
   keyword = type(module.keyword) == "string" and module.keyword or nil,
@@ -681,23 +560,7 @@ local declared = {
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
   local req = json_decode(request, false)
-  current_config, effects = req.config, {}
-  call_timeout = req.op == "run" and 30 or 5
-  local ok, result = pcall(function()
-    if req.op == "search" then
-      return module.search and search(req.query, req.keyword) or {}
-    elseif req.op == "query" then
-      return module.query and module.query(req.query) or nil
-    elseif req.op == "run" then
-      return run(req.id, req.extra)
-    elseif req.op == "copied" then
-      return module.copied and module.copied(req.copy) or nil
-    elseif req.op == "settings" then
-      return module.settings and module.settings() or nil
-    end
-  end)
-  if ok then
-    return reply({ ok = true, value = result, effects = effects })
-  end
-  return reply({ ok = false, error = tostring(result), effects = effects })
+  current_config, effects, call_timeout = req.config, {}, req.op == "run" and 30 or 5
+  local ok, result = pcall(function() return ops[req.op] and ops[req.op](req) end)
+  return reply(ok and { ok = true, value = result, effects = effects } or { ok = false, error = tostring(result), effects = effects })
 end
