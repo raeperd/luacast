@@ -119,8 +119,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The luacast search bar with Bring your own search. typed in it, and under it the row web.lua returns: Search DuckDuckGo." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0f172a" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href={icon} />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -188,7 +187,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[5fr_
               <dl class:list={[before ? "mt-4" : "mt-10", "flex flex-col gap-3 font-display text-xl/snug font-medium tracking-tight sm:text-2xl/snug lg:gap-2 lg:text-3xl/snug"]}>
                 {lines.map(([name, instead]) => (
                   <div>
-                    <dt class="mr-[0.3em] inline text-soft line-through decoration-ink decoration-[0.07em] dark:text-soft/60">
+                    <dt class="mr-[0.3em] inline text-soft/60 line-through decoration-ink decoration-[0.07em]">
                       <span class="sr-only">No </span>{name}
                     </dt>
                     <dd class="inline">{instead}</dd>

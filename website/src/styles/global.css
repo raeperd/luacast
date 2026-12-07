@@ -3,7 +3,7 @@
 @import "@fontsource-variable/instrument-sans";
 @import "@fontsource-variable/jetbrains-mono";
 
-/* The page follows the system theme and shares the app's palette (Palette::new in app/src/main.rs),
+/* The page is dark only and shares the app's dark palette (Palette::new in app/src/main.rs),
    which is the app icon's: a ground that runs from `ground` down to `page`, and one solid `bar`. */
 @theme {
   --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
@@ -11,17 +11,17 @@
   --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
   --font-system: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
 
-  --color-ground: light-dark(#f8fafc, #0f172a);
-  --color-page: light-dark(#e2e8f0, #020617);
-  --color-ink: light-dark(#111a36, #f8fafc);
-  --color-soft: light-dark(#475569, #cbd5e1);
-  --color-rule: light-dark(#cbd5e1, #1e293b);
-  --color-bar: light-dark(#111a36, #ffffff);
-  --color-on-bar: light-dark(#ffffff, #111a36);
+  --color-ground: #0f172a;
+  --color-page: #020617;
+  --color-ink: #f8fafc;
+  --color-soft: #cbd5e1;
+  --color-rule: #1e293b;
+  --color-bar: #ffffff;
+  --color-on-bar: #111a36;
   /* Derived for code: the ink's blue at reading lightness, and a slate-teal beside it. Both hold
-     4.5:1 on every surface code sits on, `page` and `ground` in either theme. */
-  --color-code-keyword: light-dark(#1e40af, #93c5fd);
-  --color-code-string: light-dark(#155e75, #67e8f9);
+     4.5:1 on every surface code sits on, `page` and `ground`. */
+  --color-code-keyword: #93c5fd;
+  --color-code-string: #67e8f9;
 
   /* Under this a row has room for its title or for its source, not both. */
   --breakpoint-xs: 22.5rem;
@@ -49,7 +49,7 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   scrollbar-color: var(--color-soft) transparent;
   /* Shiki's css-variables theme, which <Code theme="css-variables"> reads. */
   --astro-code-foreground: var(--color-ink);
