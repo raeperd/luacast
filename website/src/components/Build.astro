@@ -29,8 +29,10 @@ const steps = [
     </span>
   </figcaption>
   <ol
+    tabindex="0"
+    aria-label="Build commands"
     class:list={[
-      "cursor-pointer font-mono select-all selection:bg-on-bar selection:text-bar",
+      "cursor-pointer rounded-sm font-mono outline-on-bar select-all selection:bg-on-bar selection:text-bar",
       compact ? "mt-2 text-xs/5 sm:text-[0.8125rem]/6" : "mt-3 text-xs/6 sm:text-base/8",
     ]}
   >

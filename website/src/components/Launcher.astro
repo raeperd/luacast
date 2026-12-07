@@ -83,30 +83,25 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
     <!-- The top half-bar of the panel is behind the bar. The left margin is the bar's text offset
          less a row's, so a row's title starts under the headline and its icon under the crescent. -->
     <div class="-mt-[0.95em] ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)]">
-      <!-- The searches come before their rows, so picking one and reading on meets what it returned. -->
-      <fieldset class="flex min-w-0 flex-wrap items-center gap-2 border-b border-rule px-2.5 py-2.5 md:px-5">
+      <!-- The searches come before their rows, so picking one and reading on meets what it returned.
+           A label is a 44px target around its chip, so the labels' own height spaces the rows. -->
+      <fieldset class="flex min-w-0 flex-wrap items-center gap-x-2 border-b border-rule px-2.5 py-px md:px-5">
         <legend class="sr-only">Example searches</legend>
         <span class="font-sans text-xs text-soft">Try</span>
         {
           searches.map(({ text }, index) => (
-            <>
-              <input
-                type="radio"
-                name="search"
-                id={`search-${index}`}
-                checked={index === 0}
-                class="sr-only [&:checked+label]:border-bar [&:checked+label]:bg-bar [&:checked+label]:text-on-bar"
-              />
-              <label for={`search-${index}`} class="cursor-pointer rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs hover:border-ink">
+            <label class="group/chip flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+              <input type="radio" name="search" id={`search-${index}`} checked={index === 0} class="peer sr-only" />
+              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar peer-focus-visible:focus-ring group-hover/chip:border-ink">
                 {text}
-              </label>
-            </>
+              </span>
+            </label>
           ))
         }
       </fieldset>
       <!-- Every search is laid in one cell, and web.lua, printed whole, sets its height. A bundled
            file takes no height of its own: its first 16 lines, more than the cell has room for,
-           fill what its rows leave and fade out at the end. -->
+           fill what its rows leave and fade out at the end. web.lua never scrolls: on a narrow phone it wraps. -->
       <div class="grid">
         {
           searches.map(({ rows, enter }, index) => (
@@ -132,14 +127,14 @@ const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
                     <Code code={files[index].split("\n", 16).join("\n")} lang="lua" theme="css-variables" wrap={null} tabindex="-1" class:list={[code, "absolute inset-0 overflow-hidden! py-3 wrap-anywhere whitespace-pre-wrap md:py-4 md:whitespace-pre"]} />
                   </div>
                   <p class:list={[code, "flex flex-wrap justify-between gap-x-4 pb-3 font-mono text-soft md:pb-4"]}>
-                    <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="text-ink underline hover:decoration-ink">
-                      app/extensions/{rows[0].source}/init.lua
+                    <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="group/file -my-3.5 py-3.5 text-ink underline outline-none hover:decoration-ink">
+                      <span class="group-focus-visible/file:focus-ring">app/extensions/{rows[0].source}/init.lua</span>
                     </a>
                     {files[index].trimEnd().split("\n").length} lines
                   </p>
                 </>
               ) : (
-                <Code code={web} lang="lua" theme="css-variables" class:list={[code, "py-3 md:py-4"]} />
+                <Code code={web} lang="lua" theme="css-variables" wrap tabindex="-1" class:list={[code, "py-3 max-md:pr-1.5 md:py-4"]} />
               )}
             </div>
           ))

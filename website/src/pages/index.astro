@@ -69,8 +69,11 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={Astro.site} />
-    <meta property="og:image" content={new URL("/apple-touch-icon.png", Astro.site)} />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content={new URL("/og.png", Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The luacast search bar with Bring your own search. typed in it, and under it the row web.lua returns: Search DuckDuckGo." />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
@@ -84,8 +87,9 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
         <a href="#top" class="mr-auto flex items-center gap-2 py-2 font-display text-lg font-semibold">
           <img src={icon} alt="" class="size-7 rounded-[0.4rem] ring-1 ring-rule" />luacast
         </a>
-        <nav aria-label="Sections" class="flex gap-6 max-sm:hidden">
-          {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="py-3 text-soft hover:text-ink">{label}</a>)}
+        <!-- The space between two links is their padding, so the short ones are 44px targets too. -->
+        <nav aria-label="Sections" class="-mx-3 flex max-sm:hidden">
+          {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="p-3 text-soft hover:text-ink">{label}</a>)}
         </nav>
         <a href={repo} class="py-3 text-soft hover:text-ink">GitHub</a>
       </div>
@@ -114,7 +118,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
       <!-- A phone's header has no room for the section links, and its first screen none for a second
            row. So they start under the hero and stay at the top of the screen from there. -->
       <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex border-y border-rule bg-ground px-3 text-sm sm:hidden">
-        {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="flex-auto py-3 text-center text-soft hover:text-ink">{label}</a>)}
+        {sections.map(([id, label, within = id]) => <a href={`#${id}`} style={`--timeline: --${within}`} class="min-w-11 flex-auto py-3 text-center text-soft hover:text-ink">{label}</a>)}
       </nav>
 
       <Section id="features" title="It ships with the basics.">
@@ -152,7 +156,7 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
                 <dt class="font-mono text-sm/6">config.json</dt>
                 <dd class="text-soft">The hotkey, theme, window size, favourites and which extensions are off.</dd>
                 <dd class="sm:col-start-2">
-                  <Code code={config} lang="json" theme="css-variables" class="text-[0.8125rem]/6" />
+                  <Code code={config} lang="json" theme="css-variables" wrap tabindex="-1" class="text-xs/5 sm:text-[0.8125rem]/6" />
                 </dd>
                 <dd class="text-sm text-soft sm:col-start-2">
                   <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-xs/5">
@@ -228,11 +232,11 @@ const entry = "grid gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
     <footer class="border-t border-rule">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 px-5 py-5 text-sm text-soft">
         <p class="mr-auto py-3 max-sm:w-full max-sm:pb-0">
-          luacast is built with Rust, Lua 5.4 and <a href="https://github.com/anomalyco/rune" class="underline hover:text-ink">Rune</a>, a native UI framework.
+          luacast is built with Rust, Lua 5.4 and <a href="https://github.com/anomalyco/rune" class={link}>Rune</a>, a native UI framework.
         </p>
         <a href="#top" class="py-3 hover:text-ink">Back to top</a>
         <a href={repo} class="py-3 hover:text-ink">GitHub</a>
-        <a href={`${repo}/issues`} class="py-3 hover:text-ink">Issues</a>
+        <a href={`${repo}/issues`} class="-mx-1 px-1 py-3 hover:text-ink">Issues</a>
       </div>
     </footer>
   </body>

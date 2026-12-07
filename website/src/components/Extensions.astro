@@ -99,8 +99,9 @@ const shown = [
   "group-has-[#extension-1:checked]/extensions:block",
   "group-has-[#extension-2:checked]/extensions:block",
 ];
+// The empty string after the slash is the number's text for a screen reader, which reads the code alone.
 const numbered =
-  "[counter-reset:line] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)] [&_.line]:before:[counter-increment:line]";
+  "[counter-reset:line] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)_/_''] [&_.line]:before:[counter-increment:line]";
 ---
 
 <section id="extensions" class="border-t border-rule" style="view-timeline-name: --extensions">
@@ -116,7 +117,7 @@ const numbered =
     </div>
 
     <!-- A panel hidden with display: none takes no room, so the file is as tall as its own lines. -->
-    <div class="group/extensions grid items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+    <div class="group/extensions grid grid-cols-1 items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground lg:col-start-2 lg:row-start-1">
         <fieldset class="flex border-b border-rule bg-page">
           <legend class="sr-only">Example extensions</legend>
@@ -130,7 +131,7 @@ const numbered =
                   checked={index === 0}
                   class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)]"
                 />
-                <label for={`extension-${index}`} class="cursor-pointer px-4 py-3 font-mono text-xs text-soft -outline-offset-2 hover:text-ink">
+                <label for={`extension-${index}`} class="cursor-pointer px-4 py-3.5 font-mono text-xs text-soft -outline-offset-2 hover:text-ink">
                   {file}
                 </label>
               </>
@@ -138,11 +139,13 @@ const numbered =
           }
         </fieldset>
         {
-          examples.map(({ code }, index) => (
+          examples.map(({ file, code }, index) => (
             <Code
               code={code}
               lang="lua"
               theme="css-variables"
+              role="region"
+              aria-label={file}
               class:list={[numbered, shown[index], "hidden scroll-shade-x p-4 text-xs/5 sm:text-[0.8125rem]/6"]}
             />
           ))
@@ -152,7 +155,7 @@ const numbered =
       {
         examples.map(({ file, search, rows, enter, menu }, index) => (
           <div class:list={["hidden", shown[index]]}>
-            <div class="overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page font-system shadow-xl shadow-black/15">
+            <div role="figure" aria-label={`The launcher after typing ${search}`} class="overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page font-system shadow-xl shadow-black/15">
               <p class="mx-2 mt-1.5 flex h-10 items-center gap-3 rounded-full bg-bar px-3 text-xl/7 text-on-bar selection:bg-on-bar selection:text-bar">
                 <Crescent class="mx-1 size-5 shrink-0" />
                 {search}
