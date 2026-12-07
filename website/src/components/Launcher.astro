@@ -84,7 +84,7 @@ const shown = [
   "group-has-[#search-3:checked]/hero:visible",
 ];
 const query = "col-start-1 row-start-1";
-const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
+const code = "px-3 text-[0.8125rem]/5 md:px-5 md:leading-[1.375rem]";
 // What is picked is drawn with a ground or a shadow, and forced colours drop both: there a chip
 // takes the system's colours for what is selected, and a row an outline in them. Chromium keeps a
 // chip's text colour but forces its ground back to Canvas, so the picked chip opts out of forcing.
@@ -125,12 +125,12 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
            A label is a 44px target around its chip, so the labels' own height spaces the rows. -->
       <fieldset class="flex min-w-0 flex-wrap items-center gap-x-2 border-b border-rule px-2.5 py-px md:px-5">
         <legend class="sr-only">Example searches</legend>
-        <span class="font-sans text-xs text-soft">Try</span>
+        <span class="font-sans text-sm text-soft">Try</span>
         {
           searches.map(({ text }, index) => (
             <label class="group/chip flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
               <input type="radio" name="search" id={`search-${index}`} checked={index === 0} class="peer sr-only" />
-              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-xs peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar forced-colors:peer-checked:bg-[Highlight]! forced-colors:peer-checked:text-[HighlightText]! forced-colors:peer-checked:forced-color-adjust-none peer-focus-visible:focus-ring forced-colors:peer-focus-visible:outline-[CanvasText] group-hover/chip:border-ink group-active/chip:bg-rule group-active/chip:text-ink peer-checked:group-hover/chip:bg-bar/85 peer-checked:group-active/chip:bg-bar/70 peer-checked:group-active/chip:text-on-bar">
+              <span class="rounded-full border border-soft/70 px-2.5 py-1 font-mono text-[0.8125rem] peer-checked:border-bar peer-checked:bg-bar peer-checked:text-on-bar forced-colors:peer-checked:bg-[Highlight]! forced-colors:peer-checked:text-[HighlightText]! forced-colors:peer-checked:forced-color-adjust-none peer-focus-visible:focus-ring forced-colors:peer-focus-visible:outline-[CanvasText] group-hover/chip:border-ink group-active/chip:bg-rule group-active/chip:text-ink peer-checked:group-hover/chip:bg-bar/85 peer-checked:group-active/chip:bg-bar/70 peer-checked:group-active/chip:text-on-bar">
                 {text}
               </span>
             </label>
@@ -150,7 +150,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
                     <Tile source={row.source} svg={row.icon} letter={row.tone && row.title[0]} tone={row.tone} class="size-7 text-sm md:size-9 md:text-base" />
                     <span class="min-w-0 grow">
                       <span class="block text-base/5 wrap-anywhere md:text-lg/6">{row.title}</span>
-                      <span class="block text-xs/4 wrap-anywhere text-soft">{row.subtitle}</span>
+                      <span class="block text-[0.8125rem]/4 wrap-anywhere text-soft">{row.subtitle}</span>
                     </span>
                     <span class="text-xs text-soft max-xs:sr-only">{row.source}</span>
                   </li>

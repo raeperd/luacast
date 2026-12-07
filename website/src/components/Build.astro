@@ -13,7 +13,7 @@ const { repo } = Astro.props;
 // clone that fails never builds an older folder.
 const commands = [`git clone ${repo} &&`, "cd luacast &&", "scripts/package.sh &&", "open dist/luacast.app"];
 // The note and the commands are one block of code, in one type.
-const type = "font-mono text-xs/6 max-sm:tracking-[-0.03em] sm:text-base/8";
+const type = "font-mono text-[0.8125rem]/6 max-sm:tracking-[-0.03em] sm:text-base/8";
 ---
 
 <!-- Ground and a rule, like the folder above: the one solid bar in this section is the download. -->
@@ -27,14 +27,14 @@ const type = "font-mono text-xs/6 max-sm:tracking-[-0.03em] sm:text-base/8";
        that each fit a 320px phone. The time is one build on an M1 Pro with no crate downloaded
        yet: 123 seconds, the clone included. -->
   <p class:list={[type, "mt-3 text-soft"]}># package.sh builds .app and .dmg,<br /># about 2 minutes the first time</p>
-  <!-- A phone's letters sit a third of a pixel closer, so the clone command is one line at 390px
-       and two at 320px. The field is as tall as its lines. Where a browser cannot size it so, a
-       phone's is five lines tall, for the clone's two, and nothing shows a scrollbar. -->
+  <!-- A phone's letters sit a third of a pixel closer, so the clone command is two lines at 390px
+       and three at 320px. The field is as tall as its lines. Where a browser cannot size it so, a
+       phone's is six lines tall, for the clone's three, and nothing shows a scrollbar. -->
   <textarea
     readonly
     rows={commands.length}
     aria-label="Commands to paste into Terminal"
-    class:list={[type, "-mx-1.5 block field-sizing-content w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md px-1.5 not-supports-[field-sizing:content]:max-sm:h-[5lh]"]}
+    class:list={[type, "-mx-1.5 block field-sizing-content w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md px-1.5 not-supports-[field-sizing:content]:max-sm:h-[6lh]"]}
     >{commands.join("\n")}</textarea
   >
 </figure>

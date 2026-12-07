@@ -115,7 +115,7 @@ const numbered =
 ---
 
 <section id="extensions" class="border-t border-rule" style="view-timeline-name: --extensions">
-  <div class="mx-auto flex max-w-6xl flex-col gap-10 px-5 py-16 lg:py-24">
+  <div class="mx-auto flex max-w-6xl flex-col gap-10 px-5 py-12 sm:py-16 lg:py-24">
     <div class="grid gap-x-12 gap-y-4 lg:grid-cols-[5fr_7fr]">
       <h2 class="font-display text-h2 text-balance">
         A feature is one Lua file.
@@ -130,33 +130,34 @@ const numbered =
 
     <!-- The examples share one cell each, the files theirs and the launchers theirs, and the one not
          picked is invisible, so the section is as tall as the longest and keeps its height when
-         the tab changes. The file spans two rows on a wide screen, so the links to start from fill
-         the room beside it under the launcher. -->
+         the tab changes. On a wide screen the tabs run over both columns, because a tab switches
+         the launcher on the left and the file on the right, and the file spans two rows, so the
+         links to start from fill the room beside it under the launcher. -->
     <div class="group/extensions grid grid-cols-1 items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground lg:col-start-2 lg:row-span-2 lg:row-start-1">
-        <fieldset class="flex flex-wrap border-b border-rule bg-page">
-          <legend class="sr-only">Example extensions</legend>
-          {
-            examples.map(({ file }, index) => (
-              <>
-                <input
-                  type="radio"
-                  name="extension"
-                  id={`extension-${index}`}
-                  checked={index === 0}
-                  class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] forced-colors:[&:checked+label]:bg-[Highlight]! forced-colors:[&:checked+label]:text-[HighlightText]! forced-colors:[&:checked+label]:forced-color-adjust-none forced-colors:[&:checked:focus-visible+label]:outline-[HighlightText] forced-colors:[&:checked:focus-visible+label]:-outline-offset-4 [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
-                />
-                <label for={`extension-${index}`} class="cursor-pointer px-4 py-3.5 font-mono text-xs text-soft -outline-offset-2 hover:text-ink active:bg-rule active:text-ink">
-                  {file}
-                </label>
-              </>
-            ))
-          }
-        </fieldset>
+      <fieldset class="flex flex-wrap border-b border-rule lg:col-span-2">
+        <legend class="sr-only">Example extensions</legend>
+        {
+          examples.map(({ file }, index) => (
+            <>
+              <input
+                type="radio"
+                name="extension"
+                id={`extension-${index}`}
+                checked={index === 0}
+                class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] forced-colors:[&:checked+label]:bg-[Highlight]! forced-colors:[&:checked+label]:text-[HighlightText]! forced-colors:[&:checked+label]:forced-color-adjust-none forced-colors:[&:checked:focus-visible+label]:outline-[HighlightText] forced-colors:[&:checked:focus-visible+label]:-outline-offset-4 [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
+              />
+              <label for={`extension-${index}`} class="cursor-pointer px-4 py-3.5 font-mono text-sm text-soft -outline-offset-2 hover:text-ink active:bg-rule active:text-ink">
+                {file}
+              </label>
+            </>
+          ))
+        }
+      </fieldset>
+      <div class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground lg:col-start-2 lg:row-span-2 lg:row-start-2">
         <div class="grid">
           {
             examples.map(({ file, code }, index) => (
-              <Lua code={code} name={file} class:list={[numbered, shown[index], "invisible col-start-1 row-start-1 p-4 text-xs/5 sm:text-[0.8125rem]/6"]} />
+              <Lua code={code} name={file} class:list={[numbered, shown[index], "invisible col-start-1 row-start-1 p-4 text-[0.8125rem]/5 sm:leading-6"]} />
             ))
           }
         </div>
@@ -164,7 +165,7 @@ const numbered =
       <!-- No row here names an icon, and the app keeps an icon's place in a row that has none. A
            list too narrow for a row's subtitle beside its file leaves the file to the tab above.
            The heights are the least a row and the list take, so text that needs more is not cut. -->
-      <div class="grid lg:col-start-1 lg:row-start-1">
+      <div class="grid lg:col-start-1 lg:row-start-2">
         {
           examples.map(({ file, search, rows, enter, menu }, index) => (
             <div class:list={["invisible col-start-1 row-start-1", shown[index]]}>
@@ -180,7 +181,7 @@ const numbered =
                       <span class="size-7 shrink-0" />
                       <span class="min-w-0 grow self-start py-1">
                         <span class="block text-sm/5 wrap-anywhere">{title}</span>
-                        <span class="block text-xs/4 wrap-anywhere text-soft">{subtitle}</span>
+                        <span class="block text-[0.8125rem]/4 wrap-anywhere text-soft">{subtitle}</span>
                       </span>
                       <span class="text-xs text-soft @max-[20.5rem]:sr-only">{file}</span>
                     </li>
@@ -194,7 +195,7 @@ const numbered =
         }
       </div>
       <!-- Where to read more and where to start, one line each, so no two links share a line. -->
-      <dl class="flex flex-col gap-3 text-soft lg:col-start-1 lg:row-start-2">
+      <dl class="flex flex-col gap-3 text-soft lg:col-start-1 lg:row-start-3">
         {
           start.map(([term, links]) => (
             <div>
