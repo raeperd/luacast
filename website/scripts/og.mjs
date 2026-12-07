@@ -16,7 +16,7 @@ try {
     "--window-size=640,336",
     "--force-device-scale-factor=1.875",
     "--hide-scrollbars",
-    // The caret blinks for 4.4s and then rests in view.
+    // The page's fonts load before the shot.
     "--virtual-time-budget=5000",
     `http://localhost:${server.port}/`,
   ]);

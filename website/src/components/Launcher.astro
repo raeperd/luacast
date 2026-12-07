@@ -6,9 +6,11 @@ import Crescent from "./Crescent.astro";
 import Keys from "./Keys.astro";
 import Lua from "./Lua.astro";
 import Tile from "./Tile.astro";
+import search from "../assets/search.svg?raw";
 
 const { repo } = Astro.props;
-// web.lua declares no keyword, so it answers every search, the headline included.
+// web.lua declares no keyword, so it answers every search, the headline included. Its icon is an
+// image beside it in the extensions folder, search.svg here.
 const web = `-- ~/.luacast/extensions/web.lua
 local ddg = "https://duckduckgo.com/?q="
 return {
@@ -17,6 +19,7 @@ return {
       {
         title = "Search DuckDuckGo",
         subtitle = q,
+        icon = "search.svg",
         url = ddg .. luacast.url.encode(q),
       },
     }
@@ -28,42 +31,59 @@ const app = (name: string, tone: string) => ({
   subtitle: `/System/Applications/${name}.app`,
   source: "apps",
 });
-// Every source but web.lua is a bundled extension, at app/extensions/<source>/init.lua.
+// Every source but web.lua is a bundled extension, at app/extensions/<source>/init.lua. A bundled
+// file is shown in parts: each is the first line from where the last part ended that matches, and
+// the lines after it, so the excerpt follows the file as it changes. The parts are the function
+// that makes a row and the table the file returns, which holds the keyword and the search.
 const searches = [
-  { text: "Bring your own search.", rows: [{ tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua" }], enter: "opens the results in your browser." },
-  { text: "cal", rows: [app("Calendar", "bg-red-600 text-white"), app("Calculator", "bg-orange-700 text-white")], enter: "opens Calendar." },
-  { text: "12% of 80", rows: [{ tone: "", title: "9.6", subtitle: "12% of 80", source: "calculator" }], enter: "copies the result." },
-  { text: "emoji rocket", rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }], enter: `pastes it into the app you were in, given <a href="#permissions" class="text-ink underline hover:decoration-ink">Accessibility</a>.` },
-];
-// Each search's bundled file as it ships, read at build time. web.lua has none: it is printed above.
+  { text: "Bring your own search.", rows: [{ tone: "", title: "Search DuckDuckGo", subtitle: "Bring your own search.", source: "web.lua", icon: search }], enter: "opens the results in your browser." },
+  {
+    text: "cal",
+    rows: [app("Calendar", "bg-red-600 text-white"), app("Calculator", "bg-orange-700 text-white")],
+    enter: "opens Calendar.",
+    parts: [[/^local function row\(/, 1], [/^  return \{$/, 3], [/^return \{$/, 3]],
+  },
+  {
+    text: "12% of 80",
+    rows: [{ tone: "", title: "9.6", subtitle: "12% of 80", source: "calculator" }],
+    enter: "copies the result.",
+    parts: [[/^local function answer_row\(/, 1], [/^  return \{ title/, 1], [/^return \{$/, 3]],
+  },
+  {
+    text: "emoji rocket",
+    rows: [{ tone: "", title: "🚀 rocket", subtitle: "travel & places transport-air", source: "emoji" }],
+    enter: `pastes it into the app you were in, given <a href="#permissions" class="text-ink underline hover:decoration-ink">Accessibility</a>.`,
+    parts: [[/^local function row\(/, 1], [/^  return \{$/, 3], [/^return \{$/, 5]],
+  },
+] as { text: string; rows: { tone: string; title: string; subtitle: string; source: string; icon?: string }[]; enter: string; parts?: [RegExp, number][] }[];
+// Each search's bundled file as it ships, read at build time. web.lua is not one: it is printed above.
 const bundled = import.meta.glob<string>("../../../app/extensions/*/init.lua", { query: "?raw", import: "default", eager: true });
 const files = searches.map(({ rows }) => bundled[`../../../app/extensions/${rows[0].source}/init.lua`]);
-// The first lines of a bundled file that fit under its rows: 10 under one row, and a second row
-// takes the room of three. The last of them says the file goes on, at the indent of the line it
-// replaces, so a cut never reads as the file's end.
-const excerpt = (file: string, rows: number) => {
-  const lines = file.split("\n", 13 - 3 * rows);
-  const indent = lines.pop()!.match(/^\s*/)![0];
-  return [...lines, `${indent}-- …`].join("\n");
+// What is left out between two parts and after the last is a `-- …`, at the indent of the first
+// line it stands for, so a cut never reads as the file's end.
+const excerpt = (file: string, parts: [RegExp, number][]) => {
+  const lines = file.trimEnd().split("\n");
+  const shown: string[] = [];
+  let at = 0;
+  const cut = () => shown.push(`${lines[at].match(/^\s*/)![0]}-- …`);
+  for (const [pattern, count] of parts) {
+    const start = lines.findIndex((line, index) => index >= at && pattern.test(line));
+    if (start < 0) throw new Error(`No line from ${at + 1} on matches ${pattern}`);
+    if (shown.length > 0 && start > at) cut();
+    shown.push(...lines.slice(start, start + count));
+    at = start + count;
+  }
+  if (at < lines.length) cut();
+  return shown.join("\n");
 };
-// Tailwind only emits a class it finds written out, so the ones for search n are spelled here: the
-// one that shows it, and the one that blinks its caret. The caret blinks a few times and rests, and
-// taking the animation off a search that is not picked starts it again when it is.
+// Tailwind only emits a class it finds written out, so the one that shows search n is spelled here.
 const shown = [
   "group-has-[#search-0:checked]/hero:visible",
   "group-has-[#search-1:checked]/hero:visible",
   "group-has-[#search-2:checked]/hero:visible",
   "group-has-[#search-3:checked]/hero:visible",
 ];
-const blink = [
-  "motion-safe:group-has-[#search-0:checked]/hero:animate-caret",
-  "motion-safe:group-has-[#search-1:checked]/hero:animate-caret",
-  "motion-safe:group-has-[#search-2:checked]/hero:animate-caret",
-  "motion-safe:group-has-[#search-3:checked]/hero:animate-caret",
-];
-// The caret is as tall as the line and stays after the last word when the headline wraps.
 const query = "col-start-1 row-start-1";
-const caret = "ml-[0.1em] inline-block h-[1lh] w-[0.06em] bg-on-bar align-top";
 const code = "px-3 text-xs/[1.125rem] md:px-5 md:text-[0.8125rem]/[1.375rem]";
 // What is picked is drawn with a ground or a shadow, and forced colours drop both: there a chip
 // takes the system's colours for what is selected, and a row an outline in them. Chromium keeps a
@@ -82,12 +102,12 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
     <div class="grid">
       <!-- Another search covers the headline without taking it from a screen reader. -->
       <h1 class:list={[query, "group-has-[input:not(#search-0):checked]/hero:opacity-0"]}>
-        {searches[0].text}<span class:list={[caret, blink[0]]}></span>
+        {searches[0].text}
       </h1>
       {
         searches.slice(1).map(({ text }, index) => (
           <p aria-hidden="true" class:list={[query, "invisible", shown[index + 1]]}>
-            {text}<span class:list={[caret, blink[index + 1]]} />
+            {text}
           </p>
         ))
       }
@@ -117,20 +137,17 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
           ))
         }
       </fieldset>
-      <!-- Every search is laid in one cell, and web.lua, printed whole, sets its height. A bundled
-           file shows the first lines that fit in it over its own name, which takes two lines on a
-           phone. No Lua wraps, so a
-           line longer than the panel scrolls sideways: with the small right padding web.lua's
-           longest fits a 370px phone, and scrolls on a narrower one. A row is as tall as the
-           app's until its text needs more: nothing in it is cut short. -->
+      <!-- Every search is laid in one cell, as tall as the tallest. A bundled file's parts sit over
+           its own name, and a Lua line longer than the panel wraps. A row is as tall as the app's
+           until its text needs more: nothing in it is cut short. -->
       <div class="grid">
         {
-          searches.map(({ rows, enter }, index) => (
+          searches.map(({ rows, enter, parts }, index) => (
             <div class:list={["invisible col-start-1 row-start-1 flex min-w-0 flex-col", shown[index]]}>
               <ul class="p-1 pt-2 md:p-2 md:pt-3">
                 {rows.map((row, selected) => (
                   <li class:list={["flex min-h-12 items-center gap-2.5 rounded-full py-1.5 pr-3 pl-2 md:min-h-14 md:gap-4 md:py-2 md:pr-4 md:pl-3", selected === 0 && ["bg-rule", picked]]}>
-                    <Tile source={row.source} letter={row.tone && row.title[0]} tone={row.tone} class="size-7 text-sm md:size-9 md:text-base" />
+                    <Tile source={row.source} svg={row.icon} letter={row.tone && row.title[0]} tone={row.tone} class="size-7 text-sm md:size-9 md:text-base" />
                     <span class="min-w-0 grow">
                       <span class="block text-base/5 wrap-anywhere md:text-lg/6">{row.title}</span>
                       <span class="block text-xs/4 wrap-anywhere text-soft">{row.subtitle}</span>
@@ -142,11 +159,11 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
               <p class="border-b border-rule px-3 pt-1 pb-3 text-sm text-soft md:px-5">
                 <Keys chord="↵" named class="mr-1.5" /><Fragment set:html={enter} />
               </p>
-              {files[index] ? (
+              {parts ? (
                 <>
-                  <Lua code={excerpt(files[index], rows.length)} name={`app/extensions/${rows[0].source}/init.lua`} class:list={[code, "scroll-shade-x-timeline py-3 md:py-4"]} />
+                  <Lua code={excerpt(files[index], parts)} name={`app/extensions/${rows[0].source}/init.lua`} class:list={[code, "py-3 md:py-4"]} />
                   <!-- The link's target is as tall as the line under the file, so the words take the ring and the pressed ground. -->
-                  <p class:list={[code, "mt-auto flex flex-wrap justify-between gap-x-4 border-t border-rule py-2 font-mono text-soft md:py-3"]}>
+                  <p class:list={[code, "mt-auto flex flex-wrap justify-between wrap-anywhere gap-x-4 border-t border-rule py-2 font-mono text-soft md:py-3"]}>
                     <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="group/file -my-2 py-2 text-ink underline outline-none hover:decoration-ink active:bg-transparent md:-my-3 md:py-3">
                       <span class="rounded-sm group-focus-visible/file:focus-ring group-active/file:bg-rule">app/extensions/{rows[0].source}/init.lua</span>
                     </a>
@@ -154,7 +171,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
                   </p>
                 </>
               ) : (
-                <Lua code={web} name="~/.luacast/extensions/web.lua" class:list={[code, "scroll-shade-x-timeline py-3 max-md:pr-1.5 md:py-4"]} />
+                <Lua code={web} name="~/.luacast/extensions/web.lua" class:list={[code, "py-3 md:py-4"]} />
               )}
             </div>
           ))
