@@ -147,9 +147,8 @@ impl Vm {
     fn run(&self, req: Value) {
         match self.invoke(None, RUN_TIMEOUT, req) {
             Ok(Value::Bool(false)) => return,
-            Ok(_) => {}
             Err(Failed(msg)) => self.fail(None, &msg),
-            Err(Cancelled) => {}
+            _ => {}
         }
         crate::emit(Event::RunFinished);
     }
