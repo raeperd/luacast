@@ -81,7 +81,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | Name | What it does | Returns |
 | --- | --- | --- |
 | `luacast.dir` | The folder luacast keeps its files in | The path, `~/.luacast` |
-| `luacast.exec(program, args)` | Runs a program found on `PATH` with a list of arguments, and waits for it | Its output, its exit status (nil when a signal ended it) and its error output |
+| `luacast.exec(program, args, opts)` | Runs a program found on `PATH` with a list of arguments, and waits for it. Optional `opts`: `cwd`, `stdin`, `env` (`false` removes a key), `timeout` (seconds), `max_bytes` (default 16 MiB) | Its output, its exit status (nil when ended by a signal, timeout or `max_bytes`), its error output and whether output was truncated |
 | `luacast.sleep(ms)` | Waits `ms` milliseconds | `false` when a newer search has started, `true` otherwise |
 | `luacast.http.get(url)` | Fetches a URL with `curl`, following redirects | The body and the status code |
 | `luacast.json.null` | Stands for a JSON `null`, in what `decode` returns and `encode` takes | A read-only value |

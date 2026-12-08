@@ -19,10 +19,9 @@ local commands = {
   { title = "Export Backup", run = function()
     local out = backup_dir() .. "/luacast-backup-" .. os.date("%Y-%m-%d-%H%M") .. ".zip"
     -- Clipboard history stays out; -y keeps symlinks as links.
-    local _, status, err = luacast.exec("/bin/sh", {
-      "-c", 'cd "$1" && shift && exec /usr/bin/zip -qry "$@"', "sh",
-      dir, out, ".", "-x", "clipboard.json", "clipboard", "clipboard/*",
-    })
+    local _, status, err = luacast.exec("/usr/bin/zip", {
+      "-qry", out, ".", "-x", "clipboard.json", "clipboard", "clipboard/*",
+    }, { cwd = dir })
     assert(status == 0, err)
     luacast.open(out, "reveal")
   end },
