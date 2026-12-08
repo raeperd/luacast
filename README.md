@@ -94,6 +94,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.fs.stat(path)` | Looks up a file or folder | `{ real, modified, added }`, the resolved path and two times in seconds since 1970, or nil when nothing is there |
 | `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
 | `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
+| `luacast.running()` | Lists running applications | A map of bundle path to process ID |
 | `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped | The key's value, or nil |
 | `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 40 anywhere inside, 20 its letters in order (only when `loose` is `true`), or nil |
 | `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |

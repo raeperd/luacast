@@ -312,6 +312,7 @@ local api = {
       return sys.fs_list(expand(dir), order == "newest")
     end,
   },
+  running = sys.running_apps,
   plist = { read = function(path) return sys.plist_read(expand(path)) end },
   config = setmetatable({}, {
     __index = function(_, key) return current_config[key] end,

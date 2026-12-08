@@ -3,11 +3,13 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stddef.h>
@@ -621,6 +623,77 @@ static int sys_match(lua_State *L) {
     return 1;
 }
 
+// Lists running GUI apps via AppKit's NSWorkspace when AppKit is linked (as in luacast),
+// avoiding the 60-200 ms `lsappinfo list` subprocess. Returns nil when AppKit is absent.
+static pthread_once_t ws_once = PTHREAD_ONCE_INIT;
+static void *ws_cls = NULL;
+static void *(*ws_pool_push)(void) = NULL;
+static void (*ws_pool_pop)(void *) = NULL;
+static void *(*ws_msg0)(void *, void *) = NULL;
+static unsigned long (*ws_msg_ul)(void *, void *) = NULL;
+static void *(*ws_msg_idx)(void *, void *, unsigned long) = NULL;
+static signed char (*ws_msg_bool)(void *, void *) = NULL;
+static int (*ws_msg_int)(void *, void *) = NULL;
+static const char *(*ws_msg_cstr)(void *, void *) = NULL;
+static void *ws_shared, *ws_running, *ws_count, *ws_at, *ws_term, *ws_pid, *ws_url, *ws_path, *ws_utf8;
+
+static void resolve_workspace(void) {
+    void *(*get_class)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
+    void *(*sel_reg)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
+    ws_pool_push = dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPush");
+    ws_pool_pop = dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPop");
+    void *msg_sym = dlsym(RTLD_DEFAULT, "objc_msgSend");
+    if (get_class && sel_reg && ws_pool_push && ws_pool_pop && msg_sym) {
+        ws_cls = get_class("NSWorkspace");
+        if (ws_cls) {
+            ws_msg0 = msg_sym;
+            ws_msg_ul = msg_sym;
+            ws_msg_idx = msg_sym;
+            ws_msg_bool = msg_sym;
+            ws_msg_int = msg_sym;
+            ws_msg_cstr = msg_sym;
+            ws_shared = sel_reg("sharedWorkspace");
+            ws_running = sel_reg("runningApplications");
+            ws_count = sel_reg("count");
+            ws_at = sel_reg("objectAtIndex:");
+            ws_term = sel_reg("isTerminated");
+            ws_pid = sel_reg("processIdentifier");
+            ws_url = sel_reg("bundleURL");
+            ws_path = sel_reg("path");
+            ws_utf8 = sel_reg("UTF8String");
+        }
+    }
+}
+
+static int sys_running_apps(lua_State *L) {
+    pthread_once(&ws_once, resolve_workspace);
+    if (!ws_cls) {
+        lua_pushnil(L);
+        return 1;
+    }
+    void *pool = ws_pool_push();
+    void *ws = ws_msg0(ws_cls, ws_shared);
+    void *arr = ws ? ws_msg0(ws, ws_running) : NULL;
+    unsigned long n = arr ? ws_msg_ul(arr, ws_count) : 0;
+    lua_createtable(L, 0, n < INT_MAX ? (int)n : INT_MAX);
+    for (unsigned long i = 0; i < n; i++) {
+        void *app = ws_msg_idx(arr, ws_at, i);
+        if (!app || ws_msg_bool(app, ws_term)) continue;
+        int pid = ws_msg_int(app, ws_pid);
+        if (pid <= 0 || (kill((pid_t)pid, 0) != 0 && errno != EPERM)) continue;
+        void *url = ws_msg0(app, ws_url);
+        if (!url) continue;
+        void *pobj = ws_msg0(url, ws_path);
+        const char *path = pobj ? ws_msg_cstr(pobj, ws_utf8) : NULL;
+        if (path && *path) {
+            lua_pushinteger(L, pid);
+            lua_setfield(L, -2, path);
+        }
+    }
+    ws_pool_pop(pool);
+    return 1;
+}
+
 #define PLIST_MAX_DEPTH 64
 
 static int push_cf_string(lua_State *L, CFStringRef str) {
@@ -883,7 +956,7 @@ lua_State *lc_new(const char *api, size_t len) {
     luaL_Reg sys[] = {
         { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mtime", sys_fs_mtime },
         { "fs_stat", sys_fs_stat }, { "json_escape", sys_json_escape }, { "match", sys_match },
-        { "plist_read", sys_plist_read }, { "sleep", sys_sleep },
+        { "plist_read", sys_plist_read }, { "running_apps", sys_running_apps }, { "sleep", sys_sleep },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);
