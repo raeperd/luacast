@@ -20,6 +20,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
 const UNLOAD_TIMEOUT: Duration = Duration::from_secs(1);
 const API_LUA: &str = include_str!("api.lua");
+const TYPES_LUA: &str = include_str!("../types/luacast.lua");
 
 // lua.c says what the first two do; the third is Lua's own.
 unsafe extern "C" {
@@ -252,8 +253,14 @@ pub struct Engine {
 
 impl Engine {
     pub fn start() -> Arc<Self> {
-        let dir = config::data_dir().join("extensions");
+        let data = config::data_dir();
+        let dir = data.join("extensions");
         _ = std::fs::create_dir_all(&dir);
+        let types = data.join("types/luacast.lua");
+        if std::fs::read(&types).ok().as_deref() != Some(TYPES_LUA.as_bytes()) {
+            _ = std::fs::create_dir_all(types.parent().unwrap());
+            _ = std::fs::write(&types, TYPES_LUA);
+        }
         let bundled = std::env::var_os("LUACAST_BUILTIN_DIR")
             .map(PathBuf::from)
             .or_else(|| Some(std::env::current_exe().ok()?.parent()?.join("../Resources/extensions")));

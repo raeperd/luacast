@@ -765,3 +765,26 @@ fn keywords_unload_and_extensions_introspection_work() {
     launcher.type_text("pr 99");
     launcher.listed("pr:99:true");
 }
+
+#[test]
+fn meta_types_file_is_written_on_startup_and_covers_luacast_globals() {
+    let mut launcher = Launcher::start();
+    let types = std::fs::read_to_string(launcher.home.join("types/luacast.lua")).unwrap();
+    assert!(types.starts_with("---@meta\n"));
+    launcher.install(
+        "keys.lua",
+        r#"return { keyword = "keys", keyword_only = true, search = function()
+            local names = {}
+            for k in pairs(luacast) do names[#names + 1] = k end
+            table.sort(names)
+            return { { title = table.concat(names, ",") } }
+        end }"#,
+    );
+    launcher.type_text("keys");
+    let listed = launcher.results("keys");
+    let keys = &listed.rows[0].title;
+    for key in keys.split(',') {
+        let needle = format!("---@field {key} ");
+        assert!(types.contains(&needle), "types/luacast.lua missing {needle}");
+    }
+}
