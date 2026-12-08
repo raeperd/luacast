@@ -713,3 +713,55 @@ fn notify_keep_open_refresh_and_set_query_update_launcher_in_place() {
     assert!(jumped.visible);
     assert_eq!(jumped.query, "stay next");
 }
+
+#[test]
+fn keywords_unload_and_extensions_introspection_work() {
+    let mut launcher = Launcher::builder().config(r#"{ "disabled": ["off.lua"] }"#).start();
+    std::fs::write(launcher.extensions().join("off.lua"), echo("off")).unwrap();
+    let after = launcher.snapshot().status_events;
+    let staged = launcher.home.join("broken.lua");
+    std::fs::write(&staged, "return { nope = true }").unwrap();
+    std::fs::rename(&staged, launcher.extensions().join("broken.lua")).unwrap();
+    launcher.status("Error in broken.lua:", after);
+
+    launcher.install(
+        "multi.lua",
+        r#"return {
+            keywords = { "gh", "pr" },
+            keyword_only = true,
+            unload = function() luacast.store.set("unloaded", true) end,
+            search = function(q, ctx)
+                local summary = {}
+                for _, ext in ipairs(luacast.extensions()) do
+                    if ext.name == "multi.lua" or ext.name == "broken.lua" or ext.name == "off.lua" then
+                        summary[#summary + 1] = ext.name .. "=" .. ext.status .. ":" .. ext.source
+                    end
+                end
+                return { {
+                    title = tostring(ctx.trigger) .. ":" .. q .. ":" .. tostring(luacast.store.get("unloaded")),
+                    subtitle = table.concat(summary, ","),
+                } }
+            end,
+        }"#,
+    );
+    launcher.type_text("gh repo");
+    let first = launcher.listed("gh:repo:nil");
+    assert_eq!(first.rows[0].subtitle, "broken.lua=error:user,multi.lua=ready:user,off.lua=disabled:user");
+
+    launcher.type_text("pr 42");
+    launcher.listed("pr:42:nil");
+
+    // Reloading runs the outgoing VM's `unload()` before starting the new one.
+    launcher.install(
+        "multi.lua",
+        r#"return {
+            keywords = { "gh", "pr" },
+            keyword_only = true,
+            search = function(q, ctx)
+                return { { title = tostring(ctx.trigger) .. ":" .. q .. ":" .. tostring(luacast.store.get("unloaded")) } }
+            end,
+        }"#,
+    );
+    launcher.type_text("pr 99");
+    launcher.listed("pr:99:true");
+}

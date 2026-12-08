@@ -232,7 +232,7 @@ end
 
 local init = json_decode((...), false)
 local name, entry = init.name, init.entry
-local current_config, config_schema, effects, call_timeout = init.config, init.schema, {}, 5
+local current_config, config_schema, current_extensions, effects, call_timeout = init.config, init.schema, init.extensions or {}, {}, 5
 local home = os.getenv("HOME")
 
 local function expand(path)
@@ -326,6 +326,14 @@ local function http_request(url, opts)
   return resp, tonumber(code)
 end
 
+local function clone_val(v)
+  if type(v) ~= "table" or v == JSON_NULL then return v end
+  local out = {}
+  for k, val in pairs(v) do out[k] = clone_val(val) end
+  if JSON_OBJECTS[v] then JSON_OBJECTS[out] = true end
+  return out
+end
+
 local api = {
   dir = init.dir,
   exec = exec,
@@ -367,6 +375,7 @@ local api = {
     end,
   },
   running = sys.running_apps,
+  extensions = function() return clone_val(current_extensions) end,
   plist = { read = function(path) return sys.plist_read(expand(path)) end },
   config = setmetatable({}, {
     __index = function(_, key) return current_config[key] end,
@@ -394,13 +403,6 @@ api.match = sys.match
 -- A file that cannot be read or parsed is an error, so `set` never writes over it.
 local store = api.dir .. "/data/" .. name:gsub("%.lua$", "") .. ".json"
 local store_cache, store_mtime, store_size = nil, nil, nil
-local function clone_val(v)
-  if type(v) ~= "table" or v == JSON_NULL then return v end
-  local out = {}
-  for k, val in pairs(v) do out[k] = clone_val(val) end
-  if JSON_OBJECTS[v] then JSON_OBJECTS[out] = true end
-  return out
-end
 local function stored()
   local mtime, size = sys.fs_mtime(store)
   if mtime == nil and size == 2 then store_cache, store_mtime, store_size = {}, nil, nil; return {} end
@@ -552,11 +554,11 @@ local function make_action(item, title)
   return item.run or url and function() api.open(url) end or function() api.clipboard.write(text) end
 end
 
-local function search(query, keyword)
+local function search(query, keyword, trigger)
   if type(module.debounce) == "number" and module.debounce > 0 then
     if not api.sleep(module.debounce) then return {} end
   end
-  local found = module.search(query, { keyword = keyword })
+  local found = module.search(query, { keyword = keyword, trigger = trigger })
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
   local bucket, rows = {}, {}
   buckets[#buckets + 1] = bucket
@@ -597,7 +599,7 @@ local function search(query, keyword)
 end
 
 local ops = {
-  search = function(req) return module.search and search(req.query, req.keyword) or {} end,
+  search = function(req) return module.search and search(req.query, req.keyword, req.trigger) or {} end,
   query = function(req) return module.query and module.query(req.query) or nil end,
   run = function(req)
     local cb = callbacks[req.id] and callbacks[req.id][req.extra]
@@ -606,19 +608,34 @@ local ops = {
   end,
   copied = function(req) return module.copied and module.copied(req.copy) or nil end,
   settings = function() return module.settings and module.settings() or nil end,
+  unload = function() return module.unload and module.unload() or nil end,
 }
 
+local keywords, seen_kw = {}, {}
+local function add_kw(k)
+  if type(k) == "string" and k ~= "" and not seen_kw[k] then
+    seen_kw[k] = true
+    keywords[#keywords + 1] = k
+  end
+end
+add_kw(module.keyword)
+if type(module.keywords) == "table" then
+  for _, k in ipairs(module.keywords) do add_kw(k) end
+end
+
 local declared = {
-  keyword = type(module.keyword) == "string" and module.keyword or nil,
+  keywords = keywords,
   keyword_only = module.keyword_only == true,
   query = module.query ~= nil,
   empty = module.empty == true,
   copied = module.copied ~= nil,
   settings = module.settings ~= nil,
+  unload = module.unload ~= nil,
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
   local req = json_decode(request, false)
   if req.config ~= nil then current_config = req.config end
+  if req.extensions ~= nil then current_extensions = req.extensions end
   effects, call_timeout = {}, req.op == "run" and 30 or 5
   local ok, result = pcall(function() return ops[req.op] and ops[req.op](req) end)
   return reply(ok and { ok = true, value = result, effects = effects } or { ok = false, error = tostring(result), effects = effects })
