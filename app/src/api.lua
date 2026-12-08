@@ -322,19 +322,7 @@ local api = {
     end,
     list = function(dir, order)
       if order and order ~= "newest" then error("fs.list cannot order by " .. string.format("%q", order), 0) end
-      local path = expand(dir)
-      local names = sys.fs_list(path)
-      for at, file in ipairs(names) do names[at] = nfc(file) end
-      table.sort(names)
-      if order == "newest" then
-        local times, at = {}, {}
-        for i, file in ipairs(names) do
-          local real, modified = sys.fs_stat(path .. "/" .. file)
-          times[file], at[file] = real and modified or -math.huge, i
-        end
-        table.sort(names, function(a, b) return times[a] > times[b] or (times[a] == times[b] and at[a] < at[b]) end)
-      end
-      return names
+      return sys.fs_list(expand(dir), order == "newest")
     end,
   },
   plist = { read = function(path) return sys.plist_read(expand(path)) end },
@@ -428,30 +416,46 @@ end
 
 -- A file that cannot be read or parsed is an error, so `set` never writes over it.
 local store = api.dir .. "/data/" .. name:gsub("%.lua$", "") .. ".json"
+local store_cache, store_mtime, store_size = nil, nil, nil
+local function clone_val(v)
+  if type(v) ~= "table" or v == JSON_NULL then return v end
+  local out = {}
+  for k, val in pairs(v) do out[k] = clone_val(val) end
+  if JSON_OBJECTS[v] then JSON_OBJECTS[out] = true end
+  return out
+end
 local function stored()
+  local mtime, size = sys.fs_mtime(store)
+  if mtime == nil and size == 2 then store_cache, store_mtime, store_size = {}, nil, nil; return {} end
+  if mtime ~= nil and store_cache and mtime == store_mtime and size == store_size then return store_cache end
   local file, message, code = io.open(store)
   if not file then
     -- 2 is ENOENT: no file yet is an empty store.
-    if code == 2 then return {} end
+    if code == 2 then store_cache, store_mtime, store_size = {}, nil, nil; return {} end
     error(message, 0)
   end
   local text = assert(file:read("a"))
   file:close()
-  return json_decode(text, false)
+  local parsed = json_decode(text, false)
+  store_cache, store_mtime, store_size = parsed, mtime, size
+  return parsed
 end
 api.store = {
-  get = function(key) return stored()[key] end,
+  get = function(key) return clone_val(stored()[key]) end,
   set = function(key, value)
-    local values = stored()
-    values[key] = value
+    local values = clone_val(stored())
+    values[key] = clone_val(value)
     if next(values) == nil then json_object(values) end
+    local encoded = api.json.encode(values)
     local file = io.open(store, "w")
     if not file then
       api.exec("/bin/mkdir", { "-p", api.dir .. "/data" })
       file = assert(io.open(store, "w"))
     end
-    assert(file:write(api.json.encode(values)))
+    assert(file:write(encoded))
     file:close()
+    local mtime, size = sys.fs_mtime(store)
+    store_cache, store_mtime, store_size = values, mtime, size
   end,
 }
 

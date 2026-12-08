@@ -6,13 +6,16 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -39,7 +42,7 @@ static uint64_t now(void) {
 
 static int stop_reason(void) {
     if (!call.stop) {
-        if (call.seq && __atomic_load_n(call.current, __ATOMIC_SEQ_CST) != call.seq) {
+        if (call.seq && __atomic_load_n(call.current, __ATOMIC_ACQUIRE) != call.seq) {
             call.stop = LC_CANCELLED;
         } else if (now() > call.deadline) {
             call.stop = LC_TIMED_OUT;
@@ -49,7 +52,8 @@ static int stop_reason(void) {
 }
 
 // Lua code cannot be interrupted from outside its thread, so it asks every HOOK_EVERY instructions.
-#define HOOK_EVERY 1000
+// 20,000 instructions is under 0.1 ms on Apple silicon, avoiding per-microsecond clock syscalls.
+#define HOOK_EVERY 20000
 
 static void hook(lua_State *L, lua_Debug *ar);
 
@@ -87,41 +91,242 @@ static int sys_sleep(lua_State *L) {
     return 1;
 }
 
+// Decodes one UTF-8 codepoint starting at s[*pos], advancing *pos. Invalid bytes decode as 0xFFFD.
+static uint32_t utf8_next(const unsigned char *s, size_t len, size_t *pos) {
+    size_t i = *pos;
+    unsigned char c = s[i++];
+    if (c < 0x80) {
+        *pos = i;
+        return c;
+    }
+    uint32_t cp;
+    size_t extra;
+    if ((c & 0xE0) == 0xC0) {
+        cp = c & 0x1F;
+        extra = 1;
+    } else if ((c & 0xF0) == 0xE0) {
+        cp = c & 0x0F;
+        extra = 2;
+    } else if ((c & 0xF8) == 0xF0) {
+        cp = c & 0x07;
+        extra = 3;
+    } else {
+        *pos = i;
+        return 0xFFFD;
+    }
+    if (i + extra > len) {
+        *pos = i;
+        return 0xFFFD;
+    }
+    for (size_t k = 0; k < extra; k++) {
+        unsigned char b = s[i + k];
+        if ((b & 0xC0) != 0x80) {
+            *pos = i;
+            return 0xFFFD;
+        }
+        cp = (cp << 6) | (b & 0x3F);
+    }
+    *pos = i + extra;
+    return cp;
+}
+
+static size_t utf8_encode(uint32_t cp, char *out) {
+    if (cp < 0x80) {
+        out[0] = (char)cp;
+        return 1;
+    } else if (cp < 0x800) {
+        out[0] = (char)(0xC0 | (cp >> 6));
+        out[1] = (char)(0x80 | (cp & 0x3F));
+        return 2;
+    } else if (cp < 0x10000) {
+        out[0] = (char)(0xE0 | (cp >> 12));
+        out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[2] = (char)(0x80 | (cp & 0x3F));
+        return 3;
+    } else {
+        out[0] = (char)(0xF0 | (cp >> 18));
+        out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[3] = (char)(0x80 | (cp & 0x3F));
+        return 4;
+    }
+}
+
+// Composes Hangul NFD jamo (U+1100..U+11FF, UTF-8 lead byte 0xE1) into NFC syllables.
+// Output is never longer than input; returns output length.
+static size_t hangul_nfc(const char *src, size_t len, char *dst) {
+    if (!memchr(src, 0xE1, len)) {
+        memcpy(dst, src, len);
+        return len;
+    }
+    const unsigned char *s = (const unsigned char *)src;
+    size_t pos = 0, out = 0;
+    uint32_t prev = 0;
+    size_t prev_off = 0;
+    int has_prev = 0;
+    while (pos < len) {
+        size_t start = pos;
+        uint32_t cp = utf8_next(s, len, &pos);
+        if (has_prev && prev >= 0x1100 && prev <= 0x1112 && cp >= 0x1161 && cp <= 0x1175) {
+            prev = 0xAC00 + (prev - 0x1100) * 588 + (cp - 0x1161) * 28;
+            out = prev_off + utf8_encode(prev, dst + prev_off);
+        } else if (has_prev && prev >= 0xAC00 && prev <= 0xD7A3 && (prev - 0xAC00) % 28 == 0
+                   && cp >= 0x11A8 && cp <= 0x11C2) {
+            prev = prev + (cp - 0x11A7);
+            out = prev_off + utf8_encode(prev, dst + prev_off);
+        } else {
+            size_t blen = pos - start;
+            prev_off = out;
+            prev = cp;
+            has_prev = (cp != 0xFFFD);
+            memcpy(dst + out, src + start, blen);
+            out += blen;
+        }
+    }
+    return out;
+}
+
+struct dir_entry {
+    char *name;
+    size_t len;
+    double modified;
+};
+
+static int cmp_entry_name(const void *a, const void *b) {
+    const struct dir_entry *ea = a, *eb = b;
+    size_t min_len = ea->len < eb->len ? ea->len : eb->len;
+    int c = memcmp(ea->name, eb->name, min_len);
+    if (c != 0) return c;
+    return (ea->len > eb->len) - (ea->len < eb->len);
+}
+
+static int cmp_entry_newest(const void *a, const void *b) {
+    const struct dir_entry *ea = a, *eb = b;
+    if (ea->modified != eb->modified) return ea->modified > eb->modified ? -1 : 1;
+    return cmp_entry_name(a, b);
+}
+
 static int sys_fs_list(lua_State *L) {
     const char *path = luaL_checkstring(L, 1);
-    lua_newtable(L);
+    int newest = lua_toboolean(L, 2);
     DIR *dir = opendir(path);
-    if (!dir) return 1;
-    lua_Integer n = 0;
+    if (!dir) {
+        lua_newtable(L);
+        return 1;
+    }
+    int dfd = dirfd(dir);
+    size_t count = 0, cap = 64;
+    struct dir_entry *items = malloc(cap * sizeof(*items));
+    if (!items) {
+        closedir(dir);
+        return luaL_error(L, "out of memory");
+    }
     for (struct dirent *ent; (ent = readdir(dir)) != NULL;) {
-        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-        lua_pushstring(L, ent->d_name);
-        lua_rawseti(L, -2, ++n);
+        const char *dname = ent->d_name;
+        if (dname[0] == '.' && (dname[1] == '\0' || (dname[1] == '.' && dname[2] == '\0'))) continue;
+        if (count == cap) {
+            size_t next = cap * 2;
+            struct dir_entry *grown = realloc(items, next * sizeof(*items));
+            if (!grown) {
+                for (size_t i = 0; i < count; i++) free(items[i].name);
+                free(items);
+                closedir(dir);
+                return luaL_error(L, "out of memory");
+            }
+            items = grown;
+            cap = next;
+        }
+        size_t nlen = strlen(dname);
+        char *buf = malloc(nlen + 1);
+        if (!buf) {
+            for (size_t i = 0; i < count; i++) free(items[i].name);
+            free(items);
+            closedir(dir);
+            return luaL_error(L, "out of memory");
+        }
+        size_t clen = hangul_nfc(dname, nlen, buf);
+        buf[clen] = '\0';
+        double modified = -INFINITY;
+        if (newest) {
+            struct stat st;
+            if (fstatat(dfd, dname, &st, 0) == 0) {
+                modified = (double)st.st_mtimespec.tv_sec + (double)st.st_mtimespec.tv_nsec / 1e9;
+            }
+        }
+        items[count++] = (struct dir_entry){ .name = buf, .len = clen, .modified = modified };
     }
     closedir(dir);
+    if (count > 1) {
+        qsort(items, count, sizeof(*items), newest ? cmp_entry_newest : cmp_entry_name);
+    }
+    lua_createtable(L, count < INT_MAX ? (int)count : INT_MAX, 0);
+    for (size_t i = 0; i < count; i++) {
+        lua_pushlstring(L, items[i].name, items[i].len);
+        lua_rawseti(L, -2, (lua_Integer)(i + 1));
+        free(items[i].name);
+    }
+    free(items);
     return 1;
+}
+
+static int sys_fs_mtime(lua_State *L) {
+    const char *path = luaL_checkstring(L, 1);
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        lua_pushnil(L);
+        lua_pushinteger(L, errno);
+        return 2;
+    }
+    lua_pushnumber(L, (double)st.st_mtimespec.tv_sec + (double)st.st_mtimespec.tv_nsec / 1e9);
+    lua_pushinteger(L, (lua_Integer)st.st_size);
+    return 2;
 }
 
 static int sys_fs_stat(lua_State *L) {
     const char *path = luaL_checkstring(L, 1);
-    char real[PATH_MAX];
-    if (!realpath(path, real)) return 0;
+    // Single getattrlist resolves the canonical path and both timestamps in one syscall.
+    // Field order must follow macOS attribute bit order: MODTIME < FULLPATH < ADDEDTIME.
     struct attrlist attr;
     memset(&attr, 0, sizeof(attr));
     attr.bitmapcount = ATTR_BIT_MAP_COUNT;
+    attr.commonattr = ATTR_CMN_MODTIME | ATTR_CMN_FULLPATH | ATTR_CMN_ADDEDTIME;
+    struct __attribute__((packed, aligned(4))) {
+        u_int32_t length;
+        struct timespec modified;
+        attrreference_t fullpath;
+        struct timespec added;
+        char buf[PATH_MAX];
+    } reply;
+    if (getattrlist(path, &attr, &reply, sizeof(reply), 0) == 0 && reply.length >= offsetof(typeof(reply), buf)
+        && reply.fullpath.attr_length > 0) {
+        const char *base = (const char *)&reply.fullpath;
+        const char *end = (const char *)&reply + (reply.length < sizeof(reply) ? reply.length : sizeof(reply));
+        if (reply.fullpath.attr_dataoffset >= 0 && base + reply.fullpath.attr_dataoffset <= end
+            && (size_t)(end - (base + reply.fullpath.attr_dataoffset)) >= reply.fullpath.attr_length) {
+            const char *fp = base + reply.fullpath.attr_dataoffset;
+            size_t fp_len = reply.fullpath.attr_length;
+            if (fp[fp_len - 1] == '\0') fp_len--;
+            lua_pushlstring(L, fp, fp_len);
+            lua_pushnumber(L, (double)reply.modified.tv_sec + (double)reply.modified.tv_nsec / 1e9);
+            lua_pushnumber(L, (double)reply.added.tv_sec + (double)reply.added.tv_nsec / 1e9);
+            return 3;
+        }
+    }
+    char real[PATH_MAX];
+    if (!realpath(path, real)) return 0;
     attr.commonattr = ATTR_CMN_MODTIME | ATTR_CMN_ADDEDTIME;
     struct __attribute__((packed, aligned(4))) {
         u_int32_t length;
         struct timespec modified;
         struct timespec added;
-    } reply;
-    memset(&reply, 0, sizeof(reply));
-    if (getattrlist(path, &attr, &reply, sizeof(reply), 0) != 0 || reply.length != sizeof(reply)) {
+    } fb;
+    memset(&fb, 0, sizeof(fb));
+    if (getattrlist(path, &attr, &fb, sizeof(fb), 0) != 0 || fb.length != sizeof(fb)) {
         return 0;
     }
     lua_pushstring(L, real);
-    lua_pushnumber(L, (double)reply.modified.tv_sec + (double)reply.modified.tv_nsec / 1e9);
-    lua_pushnumber(L, (double)reply.added.tv_sec + (double)reply.added.tv_nsec / 1e9);
+    lua_pushnumber(L, (double)fb.modified.tv_sec + (double)fb.modified.tv_nsec / 1e9);
+    lua_pushnumber(L, (double)fb.added.tv_sec + (double)fb.added.tv_nsec / 1e9);
     return 3;
 }
 
@@ -339,8 +544,8 @@ lua_State *lc_new(const char *api, size_t len) {
     lua_State *L = luaL_newstate();
     luaL_openlibs(L);
     luaL_Reg sys[] = {
-        { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_stat", sys_fs_stat },
-        { "plist_read", sys_plist_read }, { "sleep", sys_sleep },
+        { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mtime", sys_fs_mtime },
+        { "fs_stat", sys_fs_stat }, { "plist_read", sys_plist_read }, { "sleep", sys_sleep },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);
