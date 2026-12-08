@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
@@ -63,6 +64,7 @@ pub struct Settings {
 }
 
 static CURRENT: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| RwLock::new(load()));
+static VERSION: AtomicU64 = AtomicU64::new(1);
 
 pub fn get() -> Arc<Settings> {
     CURRENT.read().unwrap().clone()
@@ -71,8 +73,12 @@ pub fn get() -> Arc<Settings> {
 pub fn raw() -> Arc<Raw> {
     get().raw.clone()
 }
+pub fn version() -> u64 {
+    VERSION.load(Ordering::Acquire)
+}
 pub fn reload() {
     *CURRENT.write().unwrap() = load();
+    VERSION.fetch_add(1, Ordering::Release);
 }
 // What a worker checks a `luacast.config` write against, before the write reaches `set`.
 pub fn schema() -> Value {
@@ -134,6 +140,7 @@ pub fn set(field: &str, value: Value) {
     _ = std::fs::create_dir_all(path.parent().unwrap());
     _ = std::fs::write(&path, serde_json::to_string_pretty(&file).unwrap() + "\n");
     *CURRENT.write().unwrap() = Arc::new(parse(file));
+    VERSION.fetch_add(1, Ordering::Release);
 }
 
 pub fn create() -> bool {
