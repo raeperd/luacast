@@ -51,6 +51,14 @@ pub fn emit(event: Event) {
 
 static APP: OnceLock<AppHandle<Launcher>> = OnceLock::new();
 
+struct PendingConfirm {
+    message: String,
+    source: String,
+    id: usize,
+    extra: usize,
+    keep_open: bool,
+}
+
 struct Launcher {
     me: AppHandle<Launcher>,
     engine: Arc<Engine>,
@@ -68,6 +76,7 @@ struct Launcher {
     empty_rows: bool,
     selected: usize,
     menu: Option<usize>,
+    confirming: Option<PendingConfirm>,
     visible: bool,
     active: bool,
     hidden_at: Option<Instant>,
@@ -114,6 +123,7 @@ fn main() {
             empty_rows: false,
             selected: 0,
             menu: None,
+            confirming: None,
             visible: false,
             active: false,
             hidden_at: None,
@@ -280,7 +290,8 @@ impl Launcher {
             self.set_expanded(true);
         }
         let had_rows = !self.rows.is_empty();
-        (self.rows, self.selected, self.menu, self.searched, self.searching) = (Vec::new(), 0, None, query, true);
+        (self.rows, self.selected, self.menu, self.confirming, self.searched, self.searching) =
+            (Vec::new(), 0, None, None, query, true);
         if had_rows {
             self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
         }
@@ -332,11 +343,24 @@ impl Launcher {
         if let Some(p) = &self.placed {
             p.hidden();
         }
-        (self.menu, self.hidden_at, self.visible, self.welcome) = (None, Some(Instant::now()), false, false);
+        (self.menu, self.confirming, self.hidden_at, self.visible, self.welcome) =
+            (None, None, Some(Instant::now()), false, false);
         self.me.hide();
     }
 
     fn on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.confirming.is_some() {
+            match ev.key {
+                Key::Enter => {
+                    if let Some(p) = self.confirming.take() {
+                        self.execute(&p.source, p.id, p.extra, p.keep_open);
+                    }
+                }
+                Key::Escape => self.confirming = None,
+                _ => {}
+            }
+            return true;
+        }
         let ctrl = |c| ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt && matches!(&ev.key, Key::Text(t) if t == c);
         let (down, up) = (ev.key == Key::Down || ctrl("n"), ev.key == Key::Up || ctrl("p"));
         if let Some(i) = self.menu {
@@ -349,6 +373,13 @@ impl Launcher {
             }
             return true;
         }
+        if self.expanded
+            && let Some(row) = self.rows.get(self.selected)
+            && let Some(i) = row.action_meta.iter().position(|m| m.key.as_deref().is_some_and(|k| matches_chord(ev, k)))
+        {
+            self.perform(i + 1);
+            return true;
+        }
         match () {
             _ if down => {
                 self.set_expanded(true);
@@ -359,7 +390,7 @@ impl Launcher {
             _ if up => self.select(self.selected.saturating_sub(1), tx),
             _ if ev.key == Key::Escape && self.input.text.is_empty() => self.hide(),
             _ if ev.key == Key::Escape => self.input.replace_text(""),
-            _ if ev.key == Key::Enter && ev.mods.cmd => self.perform(1),
+            _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),
             _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
                 self.hide();
@@ -392,9 +423,24 @@ impl Launcher {
         let Some(row) = self.rows.get(self.selected).filter(|r| self.expanded && extra <= r.actions.len()) else {
             return;
         };
-        let keep_open =
-            if extra == 0 { row.keep_open } else { row.action_meta.get(extra - 1).is_some_and(|m| m.keep_open) };
-        self.engine.run(&row.source, row.id, extra);
+        let (keep_open, confirm) = if extra == 0 {
+            (row.keep_open, row.confirm.clone())
+        } else {
+            let meta = row.action_meta.get(extra - 1);
+            (meta.is_some_and(|m| m.keep_open), meta.and_then(|m| m.confirm.clone()))
+        };
+        if let Some(message) = confirm {
+            self.menu = None;
+            self.confirming =
+                Some(PendingConfirm { message, source: row.source.clone(), id: row.id, extra, keep_open });
+            return;
+        }
+        let (source, id) = (row.source.clone(), row.id);
+        self.execute(&source, id, extra, keep_open);
+    }
+
+    fn execute(&mut self, source: &str, id: usize, extra: usize, keep_open: bool) {
+        self.engine.run(source, id, extra);
         if keep_open {
             self.menu = None;
         } else {
@@ -415,7 +461,13 @@ impl Launcher {
             "compose" => _ = self.input.ime(&Ime::Preedit(arg.into(), None, Vec::new())),
             "commit" => _ = self.input.finish_composition(),
             "next" => _ = self.on_key(&KeyEvent { key: Key::Down, mods: Mods::default() }, tx),
-            "enter" => self.perform(0),
+            "enter" => {
+                if let Some(p) = self.confirming.take() {
+                    self.execute(&p.source, p.id, p.extra, p.keep_open);
+                } else {
+                    self.perform(0);
+                }
+            }
             "action" => match arg.parse() {
                 Ok(n) if (1..=self.actions().map_or(0, <[_]>::len)).contains(&n) => self.perform(n),
                 _ => bad(),
@@ -459,6 +511,7 @@ impl Launcher {
             rows: self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect(),
             selected: self.selected,
             menu: self.menu,
+            confirming: self.confirming.as_ref().map(|c| c.message.clone()),
             actions_hint: self.actions().is_some(),
             scale: self.scale(),
             expanded: self.expanded,
@@ -473,22 +526,68 @@ impl Launcher {
 }
 
 fn key_event(name: &str) -> Option<KeyEvent> {
-    let (m, key) = name.rsplit_once('+').unwrap_or(("", name));
-    if !m.is_empty() && !m.split('+').all(|h| matches!(h, "cmd" | "ctrl" | "alt")) {
+    let lower = name.to_ascii_lowercase();
+    let (m, key) = lower.rsplit_once('+').unwrap_or(("", &lower));
+    if !m.is_empty() && !m.split('+').all(|h| matches!(h, "cmd" | "ctrl" | "alt" | "shift")) {
         return None;
     }
-    let (cmd, ctrl, alt) = (m.contains("cmd"), m.contains("ctrl"), m.contains("alt"));
-    let mods = Mods { cmd, ctrl, alt, logo: cmd, ..Mods::default() };
+    let (cmd, ctrl, alt, shift) = (m.contains("cmd"), m.contains("ctrl"), m.contains("alt"), m.contains("shift"));
+    let mods = Mods { cmd, ctrl, alt, shift, logo: cmd };
     let key = match key {
         "down" => Key::Down,
         "up" => Key::Up,
-        "escape" => Key::Escape,
-        "enter" => Key::Enter,
+        "escape" | "esc" => Key::Escape,
+        "enter" | "return" => Key::Enter,
+        "backspace" => Key::Backspace,
+        "delete" => Key::Delete,
+        "tab" => Key::Tab,
         k if k.chars().count() == 1 && cmd => Key::Command(k.chars().next()?),
         k if k.chars().count() == 1 => Key::Text(k.into()),
         _ => return None,
     };
     Some(KeyEvent { key, mods })
+}
+
+fn matches_chord(ev: &KeyEvent, chord: &str) -> bool {
+    let Some(target) = key_event(chord) else { return false };
+    // Require a modifier so bare letters never hijack typing in the search field.
+    if !(target.mods.cmd || target.mods.ctrl || target.mods.alt) {
+        return false;
+    }
+    if ev.mods.cmd != target.mods.cmd
+        || ev.mods.ctrl != target.mods.ctrl
+        || ev.mods.alt != target.mods.alt
+        || ev.mods.shift != target.mods.shift
+    {
+        return false;
+    }
+    match (&ev.key, &target.key) {
+        (Key::Command(a), Key::Command(b)) => a.eq_ignore_ascii_case(b),
+        (Key::Text(a), Key::Text(b)) => a.eq_ignore_ascii_case(b),
+        (a, b) => a == b,
+    }
+}
+
+fn format_chord(chord: &str) -> String {
+    let lower = chord.to_ascii_lowercase();
+    let (m, key) = lower.rsplit_once('+').unwrap_or(("", &lower));
+    let mut out = String::new();
+    for (flag, glyph) in [("ctrl", "⌃"), ("alt", "⌥"), ("shift", "⇧"), ("cmd", "⌘")] {
+        if m.contains(flag) {
+            out.push_str(glyph);
+        }
+    }
+    match key {
+        "enter" | "return" => out.push('↵'),
+        "backspace" => out.push('⌫'),
+        "delete" => out.push('⌦'),
+        "escape" | "esc" => out.push('⎋'),
+        "tab" => out.push('⇥'),
+        "up" => out.push('↑'),
+        "down" => out.push('↓'),
+        k => out.push_str(&k.to_ascii_uppercase()),
+    }
+    out
 }
 
 static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
@@ -557,17 +656,27 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let mut body = col().w_full().grow(1.).min_h(0.).py(8.).child(results);
     let actions = launcher.actions();
     if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
+        let meta = launcher.rows.get(launcher.selected).map(|r| r.action_meta.as_slice()).unwrap_or(&[]);
         let menu = box_(20.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
-        let menu = actions
-            .iter()
-            .enumerate()
-            .fold(menu, |m, (i, a)| m.child(item_row(32., 16., i == chosen).child(label(a, normal, fg))));
+        let menu = actions.iter().enumerate().fold(menu, |m, (i, a)| {
+            let mut item = item_row(32., 16., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
+            if let Some(key) = meta.get(i).and_then(|am| am.key.as_deref()) {
+                item = item.child(text(format_chord(key)).font(small).color(muted));
+            }
+            m.child(item)
+        });
         body = body.child(menu);
     }
     let mut status = row().w_full().px(16.).py(6.).gap(12.).border_sides([1., 0., 0., 0.], rule);
-    status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
-    if actions.is_some() {
-        status = status.child(text("⌘K Actions").font(small).color(muted));
+    if let Some(confirm) = &launcher.confirming {
+        status = status
+            .child(label(&confirm.message, small, fg).grow(1.).align_y(Align::Center))
+            .child(text("↵ Confirm · Esc Cancel").font(small).color(muted));
+    } else {
+        status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
+        if actions.is_some() {
+            status = status.child(text("⌘K Actions").font(small).color(muted));
+        }
     }
     let crescent = el()
         .size(20., 20.)
