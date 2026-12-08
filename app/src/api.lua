@@ -533,7 +533,8 @@ local declared = {
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
   local req = json_decode(request, false)
-  current_config, effects, call_timeout = req.config, {}, req.op == "run" and 30 or 5
+  if req.config ~= nil then current_config = req.config end
+  effects, call_timeout = {}, req.op == "run" and 30 or 5
   local ok, result = pcall(function() return ops[req.op] and ops[req.op](req) end)
   return reply(ok and { ok = true, value = result, effects = effects } or { ok = false, error = tostring(result), effects = effects })
 end

@@ -2,7 +2,8 @@
 // by one-way JSON strings, so Lua never calls back into Rust. Only the latest foreground search
 // counts.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -85,6 +86,7 @@ struct Vm {
     name: String,
     current: Arc<AtomicU64>,
     lua: *mut c_void,
+    config_version: Cell<u64>,
 }
 
 impl Drop for Vm {
@@ -94,9 +96,21 @@ impl Drop for Vm {
 }
 
 impl Vm {
+    fn is_current(&self, seq: u64) -> bool {
+        self.current.load(Ordering::Acquire) == seq
+    }
+
     /// Calls into Lua, stopping it once `limit` has passed or the search `seq` is no longer the
     /// current one.
-    fn invoke(&self, seq: Option<u64>, limit: Duration, req: Value) -> Result<Value, Failure> {
+    fn invoke(&self, seq: Option<u64>, limit: Duration, mut req: Value) -> Result<Value, Failure> {
+        let mut sent_config = None;
+        let ver = config::version();
+        if self.config_version.get() != ver {
+            if let Some(obj) = req.as_object_mut() {
+                obj.entry("config").or_insert_with(|| Value::Object((*config::raw()).clone()));
+            }
+            sent_config = Some(ver);
+        }
         let (req, mut out, mut len) = (req.to_string(), std::ptr::null(), 0);
         let status = unsafe {
             lc_call(
@@ -115,6 +129,9 @@ impl Vm {
         // lua.c's LC_OK, LC_ERROR, LC_CANCELLED and LC_TIMED_OUT.
         match status {
             0 => {
+                if let Some(ver) = sent_config {
+                    self.config_version.set(ver);
+                }
                 let reply: Reply = serde_json::from_slice(text()).map_err(|e| Failed(e.to_string()))?;
                 apply_effects(reply.effects);
                 if reply.ok {
@@ -196,17 +213,43 @@ impl Engine {
             if !engine.is_current(seq) {
                 return;
             }
+            let rx = engine.ask(query, Some(seq));
             let mut rows: Vec<snapshot::Row> = Vec::new();
-            for batch in engine.ask(query, Some(seq)) {
+            while let Ok(first) = rx.recv() {
                 if !engine.is_current(seq) {
                     return;
                 }
-                if batch.is_empty() {
-                    continue;
+                let mut added = !first.is_empty();
+                rows.extend(first);
+                let mut done = false;
+                loop {
+                    match rx.try_recv() {
+                        Ok(more) => {
+                            if !more.is_empty() {
+                                added = true;
+                                rows.extend(more);
+                            }
+                        }
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            done = true;
+                            break;
+                        }
+                    }
                 }
-                rows.extend(batch);
-                rows.sort_by(rank);
-                crate::emit(Event::Search(seq, Search::Partial(rows.clone())));
+                if !engine.is_current(seq) {
+                    return;
+                }
+                if added {
+                    rows.sort_by(rank);
+                }
+                if done {
+                    crate::emit(Event::Search(seq, Search::Finished(rows)));
+                    return;
+                }
+                if added {
+                    crate::emit(Event::Search(seq, Search::Partial(rows.clone())));
+                }
             }
             if engine.is_current(seq) {
                 crate::emit(Event::Search(seq, Search::Finished(rows)));
@@ -231,7 +274,10 @@ impl Engine {
         for ext in exts.iter().filter(|e| e.declared.query) {
             let ((tx, rx), q) = (mpsc::channel(), query.clone());
             ext.send(move |vm| {
-                let req = json!({ "op": "query", "query": q, "config": *config::raw() });
+                if seq.is_some_and(|s| !vm.is_current(s)) {
+                    return;
+                }
+                let req = json!({ "op": "query", "query": q });
                 _ = tx.send(vm.call::<Option<String>>(seq, req).flatten());
             });
             query = rx.recv().ok().flatten().unwrap_or(query);
@@ -248,7 +294,10 @@ impl Engine {
         for ext in matching {
             let (q, has_kw, tx) = (text.to_string(), kw.is_some(), tx.clone());
             ext.send(move |vm| {
-                let req = json!({ "op": "search", "query": q, "keyword": has_kw, "config": *config::raw() });
+                if seq.is_some_and(|s| !vm.is_current(s)) {
+                    return;
+                }
+                let req = json!({ "op": "search", "query": q, "keyword": has_kw });
                 if let Some(found) = vm.call(seq, req) {
                     _ = tx.send(found);
                 }
@@ -263,7 +312,7 @@ impl Engine {
             for ext in hooks {
                 let copy = copy.clone();
                 ext.send(move |vm| {
-                    let req = json!({ "op": "copied", "copy": copy, "config": *config::raw() });
+                    let req = json!({ "op": "copied", "copy": copy });
                     if let Err(Failed(msg)) = vm.invoke(None, TIMEOUT, req) {
                         vm.fail(None, &msg);
                     }
@@ -274,13 +323,13 @@ impl Engine {
 
     pub fn run(&self, source: &str, id: usize, extra: usize) {
         if let Some(ext) = self.extensions.lock().unwrap().get(source) {
-            ext.send(move |vm| vm.run(json!({ "op": "run", "id": id, "extra": extra, "config": *config::raw() })));
+            ext.send(move |vm| vm.run(json!({ "op": "run", "id": id, "extra": extra })));
         }
     }
 
     pub fn open_settings(&self) {
         for ext in self.extensions.lock().unwrap().values().filter(|e| e.declared.settings) {
-            ext.send(|vm| vm.run(json!({ "op": "settings", "config": *config::raw() })));
+            ext.send(|vm| vm.run(json!({ "op": "settings" })));
         }
     }
 
@@ -290,7 +339,7 @@ impl Engine {
 
     fn boot_and_watch(&self) {
         let names: BTreeSet<String> = self.dirs().flat_map(list_dir).filter(|n| !n.starts_with('.')).collect();
-        names.iter().for_each(|n| self.reload(n));
+        self.reload_many(names.iter().map(String::as_str));
 
         let (data, (tx, rx)) = (config::data_dir(), mpsc::channel());
         let _w = match (|| -> notify::Result<_> {
@@ -312,13 +361,17 @@ impl Engine {
             while let Ok(next) = rx.recv_timeout(Duration::from_millis(50)) {
                 batch.push(next);
             }
-            let (mut cfg_changed, mut dirty) = (false, HashSet::new());
+            let (mut cfg_changed, mut dirty) = (false, Vec::new());
+            let mut push_dirty = |name: String| {
+                dirty.retain(|existing| existing != &name);
+                dirty.push(name);
+            };
             for p in batch {
                 let Ok(rel) = p.strip_prefix(&data).or_else(|_| p.strip_prefix(&canon)) else { continue };
                 let mut parts = rel.components().filter_map(|c| c.as_os_str().to_str());
                 match (parts.next(), parts.next()) {
                     (Some("config.json"), None) => cfg_changed = true,
-                    (Some("extensions"), Some(n)) if !n.starts_with('.') => _ = dirty.insert(n.to_string()),
+                    (Some("extensions"), Some(n)) if !n.starts_with('.') => push_dirty(n.to_string()),
                     _ => {}
                 }
             }
@@ -326,43 +379,53 @@ impl Engine {
                 config::reload();
                 crate::emit(Event::Config);
                 let now = config::get().disabled.clone();
-                dirty.extend(now.symmetric_difference(&disabled).cloned());
+                for name in now.symmetric_difference(&disabled) {
+                    push_dirty(name.clone());
+                }
                 disabled = now;
             }
-            dirty.iter().for_each(|n| self.reload(n));
+            self.reload_many(dirty.iter().map(String::as_str));
         }
     }
 
-    fn reload(&self, name: &str) {
-        if config::get().disabled.contains(name) {
-            if self.extensions.lock().unwrap().remove(name).is_some() {
-                crate::emit(Event::Status(None, format!("Disabled {name}")));
+    fn reload_many<'a>(&self, names: impl IntoIterator<Item = &'a str>) {
+        let disabled = &config::get().disabled;
+        let mut loading = Vec::new();
+        for name in names {
+            if disabled.contains(name) {
+                if self.extensions.lock().unwrap().remove(name).is_some() {
+                    crate::emit(Event::Status(None, format!("Disabled {name}")));
+                }
+                continue;
             }
-            return;
-        }
-        let entry = self.dirs().find_map(|dir| {
-            let path = dir.join(name);
-            let entry = if path.is_dir() { path.join("init.lua") } else { path };
-            (entry.is_file() && entry.extension().is_some_and(|e| e == "lua")).then_some(entry)
-        });
-        let Some(entry) = entry else {
-            self.extensions.lock().unwrap().remove(name);
-            return crate::emit(Event::Status(None, format!("Removed {name}")));
-        };
-        let started = Instant::now();
-        let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
-        let (current, thread_name) = (self.current.clone(), name.to_string());
-        thread::spawn(move || run_vm(thread_name, entry, current, loaded, queue));
-        match load_result.recv() {
-            Ok(Ok(declared)) => {
-                self.extensions.lock().unwrap().insert(name.into(), Extension { jobs, declared });
-                crate::emit(Event::Status(None, format!("Loaded {name} in {} ms", started.elapsed().as_millis())));
-            }
-            other => {
+            let entry = self.dirs().find_map(|dir| {
+                let path = dir.join(name);
+                let entry = if path.is_dir() { path.join("init.lua") } else { path };
+                (entry.is_file() && entry.extension().is_some_and(|e| e == "lua")).then_some(entry)
+            });
+            let Some(entry) = entry else {
                 self.extensions.lock().unwrap().remove(name);
-                if let Ok(Err(msg)) = other {
-                    let line = msg.lines().next().unwrap_or_default();
-                    crate::emit(Event::Status(None, format!("Error in {name}: {line}")));
+                crate::emit(Event::Status(None, format!("Removed {name}")));
+                continue;
+            };
+            let started = Instant::now();
+            let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
+            let (current, thread_name) = (self.current.clone(), name.to_string());
+            thread::spawn(move || run_vm(thread_name, entry, current, loaded, queue));
+            loading.push((name.to_string(), started, jobs, load_result));
+        }
+        for (name, started, jobs, load_result) in loading {
+            match load_result.recv() {
+                Ok(Ok(declared)) => {
+                    self.extensions.lock().unwrap().insert(name.clone(), Extension { jobs, declared });
+                    crate::emit(Event::Status(None, format!("Loaded {name} in {} ms", started.elapsed().as_millis())));
+                }
+                other => {
+                    self.extensions.lock().unwrap().remove(&name);
+                    if let Ok(Err(msg)) = other {
+                        let line = msg.lines().next().unwrap_or_default();
+                        crate::emit(Event::Status(None, format!("Error in {name}: {line}")));
+                    }
                 }
             }
         }
@@ -376,9 +439,14 @@ fn run_vm(
     loaded: mpsc::Sender<Result<Declared, String>>,
     queue: mpsc::Receiver<Job>,
 ) {
-    let vm = Vm { name, current, lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) } };
+    let vm = Vm {
+        name,
+        current,
+        lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) },
+        config_version: Cell::new(0),
+    };
     let (dir, schema) = (config::data_dir(), config::schema());
-    let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "config": *config::raw(), "schema": schema });
+    let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "schema": schema });
     let declared = vm
         .invoke(None, TIMEOUT, init)
         .and_then(|v| serde_json::from_value(v).map_err(|e| Failed(format!("invalid extension declaration: {e}"))))

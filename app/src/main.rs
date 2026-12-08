@@ -8,7 +8,7 @@ mod snapshot;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::BufRead;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
 use rune::{
@@ -272,8 +272,11 @@ impl Launcher {
         if !query.is_empty() {
             self.set_expanded(true);
         }
+        let had_rows = !self.rows.is_empty();
         (self.rows, self.selected, self.menu, self.searched, self.searching) = (Vec::new(), 0, None, query, true);
-        self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
+        if had_rows {
+            self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
+        }
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
         }
@@ -475,6 +478,15 @@ fn key_event(name: &str) -> Option<KeyEvent> {
     Some(KeyEvent { key, mods })
 }
 
+static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
+    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
+        .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
+});
+static LIGHT_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
+    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0x111a36, 0xffffff]
+        .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
+});
+
 fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let cfg = config::get();
     let dark = match cfg.theme {
@@ -484,12 +496,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
-    let [bg, deep, rule, fg, muted, placeholder, bar_fill, on_bar] = (if dark {
-        [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
-    } else {
-        [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0x111a36, 0xffffff]
-    })
-    .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap());
+    let [bg, deep, rule, fg, muted, placeholder, bar_fill, on_bar] =
+        *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
     let box_ = |r| col().fill(bg).border(1., rule).radius(r);
