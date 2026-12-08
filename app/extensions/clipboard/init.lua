@@ -2,26 +2,94 @@
 -- `clip <text>` lists pinned entries first, then newest first; Enter pastes into the front app.
 local color = require("color")
 local LIMIT, file = 200, luacast.dir .. "/clipboard.json"
+local swatches = luacast.dir .. "/clipboard/colors/"
+local SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" rx="3" fill="%s"/></svg>'
+local cache, written_swatches = nil, {}
 
-local function history()
-  local saved = io.open(file)
-  local entries = saved and luacast.json.decode(saved:read("a")) or {}
-  if saved then saved:close() end
+local function prune_swatches(kept)
+  for _, name in ipairs(luacast.fs.list(swatches)) do
+    if not kept[name] then os.remove(swatches .. name); written_swatches[name] = nil end
+  end
+end
+
+local function prepare_entries(raw)
+  local ordered, kept = {}, {}
+  for _, pinned in ipairs({ true, false }) do
+    for _, entry in ipairs(raw) do
+      if (entry.pinned == true) == pinned then
+        local text, kind = entry.text, entry.kind or "text"
+        local nl = text:find("\n", 1, true)
+        local first = nl and text:sub(1, nl - 1) or text
+        local lines = nl and (select(2, text:gsub("\n", "")) + 1) or 1
+        -- An image is searched by its title, not by the path of its file.
+        local title, subtitle, searched = first, lines .. (lines == 1 and " line" or " lines"), text
+        if kind == "file" then
+          title, subtitle = lines == 1 and first:match("[^/]+$") or lines .. " files", first:match("^(.*)/[^/]+$")
+        elseif kind == "image" then
+          title, subtitle, searched = "Image " .. entry.size.width .. "×" .. entry.size.height, "", nil
+          searched = title
+        end
+        local icon, hex, swatch_name = kind == "image" and text or nil, nil, nil
+        -- Only short single-line strings can be a CSS colour notation (#RGB, #RRGGBB, rgb(...), hsl(...)).
+        if #text <= 40 and not nl then
+          local r, g, b, notation = color.parse(text)
+          local notations = r and color.notations(r, g, b)
+          if notations then
+            local others = {}
+            for _, name in ipairs({ "hex", "rgb", "hsl" }) do
+              if name ~= notation then others[#others + 1] = notations[name] end
+            end
+            subtitle, hex = table.concat(others, " · "), notations.hex
+            swatch_name = hex:sub(2) .. ".svg"
+            kept[swatch_name], icon = true, swatches .. swatch_name
+          end
+        end
+        ordered[#ordered + 1] = {
+          text = text, kind = kind, at = entry.at, pinned = entry.pinned == true,
+          title = title, subtitle_tail = subtitle ~= "" and " · " .. subtitle or "",
+          searched_lower = searched:lower(), icon = icon, hex = hex, swatch_name = swatch_name,
+        }
+      end
+    end
+  end
+  return ordered, kept
+end
+
+local function load_cache()
+  local st = luacast.fs.stat(file)
+  if not st then
+    if not cache or cache.mtime ~= nil then
+      prune_swatches({})
+      cache = { mtime = nil, raw = {}, ordered = {}, kept = {} }
+    end
+    return cache
+  end
+  if cache and cache.mtime == st.modified then return cache end
+  local saved = assert(io.open(file))
+  local entries = luacast.json.decode(saved:read("a"))
+  saved:close()
   for _, entry in ipairs(entries) do entry.kind = entry.kind or "text" end
-  return entries
+  local ordered, kept = prepare_entries(entries)
+  prune_swatches(kept)
+  cache = { mtime = st.modified, raw = entries, ordered = ordered, kept = kept }
+  return cache
 end
 
 -- Saves what `change` returns; a corrupt file errors rather than being overwritten.
 local function update(change)
-  local before = history()
-  local after, kept = change(before), {}
-  for _, entry in ipairs(after) do kept[entry.text] = true end
+  local before = load_cache().raw
+  local after, kept_texts = change(before), {}
+  for _, entry in ipairs(after) do entry.kind = entry.kind or "text"; kept_texts[entry.text] = true end
   for _, entry in ipairs(before) do
-    if entry.kind == "image" and not kept[entry.text] then os.remove(entry.text) end
+    if entry.kind == "image" and not kept_texts[entry.text] then os.remove(entry.text) end
   end
   local saved = assert(io.open(file, "w"))
   saved:write(luacast.json.encode(after))
   saved:close()
+  local st = luacast.fs.stat(file)
+  local ordered, kept = prepare_entries(after)
+  prune_swatches(kept)
+  cache = { mtime = st and st.modified or nil, raw = after, ordered = ordered, kept = kept }
 end
 
 local function record(copy)
@@ -43,9 +111,18 @@ local function record(copy)
   end)
 end
 
-local function age(at)
-  local s = os.time() - at
+local function age(now, at)
+  local s = now - at
   return s < 60 and "just now" or s < 3600 and s // 60 .. "m ago" or s < 86400 and s // 3600 .. "h ago" or s // 86400 .. "d ago"
+end
+
+local function ensure_swatch(item)
+  if written_swatches[item.swatch_name] then return end
+  local f = io.open(item.icon, "w")
+  if not f then luacast.exec("/bin/mkdir", { "-p", swatches }); f = assert(io.open(item.icon, "w")) end
+  f:write(SVG:format(item.hex))
+  f:close()
+  written_swatches[item.swatch_name] = true
 end
 
 return {
@@ -62,71 +139,38 @@ return {
     local kind = (word == "text" or word == "file" or word == "image") and word or nil
     if kind then q = rest end
 
-    local rows, swatches, kept, saved, entries = {}, luacast.dir .. "/clipboard/colors/", {}, history(), {}
-    for _, pinned in ipairs({ true, false }) do
-      for _, e in ipairs(saved) do if (e.pinned == true) == pinned then entries[#entries + 1] = e end end
-    end
-    for _, entry in ipairs(entries) do
-      local lines = select(2, entry.text:gsub("\n", "")) + 1
-      local first = entry.text:match("[^\n]*")
-      -- An image is searched by its title, not by the path of its file.
-      local title, subtitle, searched = first, lines .. (lines == 1 and " line" or " lines"), entry.text
-      if entry.kind == "file" then
-        title, subtitle = lines == 1 and first:match("[^/]+$") or lines .. " files", first:match("^(.*)/[^/]+$")
-      elseif entry.kind == "image" then
-        title, subtitle = "Image " .. entry.size.width .. "×" .. entry.size.height, ""
-        searched = title
-      end
-      local icon = entry.kind == "image" and entry.text or nil
-      local r, g, b, notation = color.parse(entry.text)
-      local notations = r and color.notations(r, g, b)
-      if notations then
-        local others = {}
-        for _, name in ipairs({ "hex", "rgb", "hsl" }) do
-          if name ~= notation then others[#others + 1] = notations[name] end
-        end
-        subtitle = table.concat(others, " · ")
-        kept[notations.hex:sub(2) .. ".svg"] = true
-        icon = swatches .. notations.hex:sub(2) .. ".svg"
-      end
-      if (not kind or entry.kind == kind) and searched:lower():find(q, 1, true) then
-        if notations then
-          local svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" rx="3" fill="%s"/></svg>'
-          local f = io.open(icon, "w")
-          if not f then luacast.exec("/bin/mkdir", { "-p", swatches }); f = assert(io.open(icon, "w")) end
-          f:write(svg:format(notations.hex))
-          f:close()
-        end
+    local rows, ordered, now, empty_q = {}, load_cache().ordered, os.time(), q == ""
+    for _, item in ipairs(ordered) do
+      if (not kind or item.kind == kind) and (empty_q or item.searched_lower:find(q, 1, true)) then
+        if item.hex then ensure_swatch(item) end
+        local text, entry_kind, pinned = item.text, item.kind, item.pinned
         rows[#rows + 1] = {
-          title = title,
-          subtitle = (entry.pinned and "Pinned · " or "") .. age(entry.at) .. (subtitle ~= "" and " · " .. subtitle or ""),
-          icon = icon,
-          run = function() luacast.paste(entry.text, entry.kind) end,
+          title = item.title,
+          subtitle = (pinned and "Pinned · " or "") .. age(now, item.at) .. item.subtitle_tail,
+          icon = item.icon,
+          run = function() luacast.paste(text, entry_kind) end,
           actions = {
-            { title = "Copy to Clipboard", run = function() luacast.clipboard.write(entry.text, entry.kind) end },
+            { title = "Copy to Clipboard", run = function() luacast.clipboard.write(text, entry_kind) end },
             { title = "Paste as Plain Text", run = function()
-              if entry.kind == "image" then luacast.paste(entry.text, entry.kind)
-              else luacast.paste(entry.text:gsub("\r\n?", "\n"):match("^%s*(.-)%s*$")) end
+              if entry_kind == "image" then luacast.paste(text, entry_kind)
+              else luacast.paste(text:gsub("\r\n?", "\n"):match("^%s*(.-)%s*$")) end
             end },
-            { title = entry.pinned and "Unpin" or "Pin", run = function()
+            { title = pinned and "Unpin" or "Pin", run = function()
               update(function(es)
-                for _, e in ipairs(es) do if e.text == entry.text then e.pinned = not entry.pinned end end
+                for _, e in ipairs(es) do if e.text == text then e.pinned = not pinned end end
                 return es
               end)
             end },
             { title = "Delete Entry", run = function()
               update(function(es)
                 local out = {}
-                for _, e in ipairs(es) do if e.text ~= entry.text then out[#out + 1] = e end end
+                for _, e in ipairs(es) do if e.text ~= text then out[#out + 1] = e end end
                 return out
               end)
             end },
           },
         }
       end
-    end
-    for _, name in ipairs(luacast.fs.list(swatches)) do
-      if not kept[name] then os.remove(swatches .. name) end
     end
     return rows
   end,
