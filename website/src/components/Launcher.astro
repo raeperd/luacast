@@ -114,13 +114,20 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
     </div>
   </div>
 
-  <!-- On a phone the copy comes first, under the bar, so the first screen says what luacast is
-       and holds the download, and the panel follows on its own. -->
-  <div class="mr-5 grid max-w-[69.5rem] items-start gap-x-10 gap-y-8 pb-20 max-sm:pt-6 lg:grid-cols-[minmax(0,1fr)_25rem] lg:pb-28">
-    <!-- From sm up the top half-bar of the panel is behind the bar. The left margin is the bar's
-         text offset less a row's, so a row's title starts under the headline and its icon under
-         the crescent. -->
-    <div class="ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page sm:-mt-[0.95em] sm:pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)]">
+  <!-- The copy comes first in the source and on screen: under the bar on a phone, so the first
+       screen says what luacast is and holds the download, and in the left column from lg up, so it
+       is read before the panel. The copy column is capped at a share of the row, so a reader's own
+       text size cannot squeeze the panel. -->
+  <div class="mr-5 grid max-w-[69.5rem] items-start gap-x-10 gap-y-8 pt-6 pb-20 lg:grid-cols-[min(25rem,36%)_minmax(0,1fr)] lg:pt-0 lg:pb-28">
+    <!-- The bar hides the panel's top half-bar, so beside it the copy's first line sits level with
+         the example searches. -->
+    <div class="min-w-0 lg:pt-4">
+      <div class="flex flex-col items-start gap-6 text-base"><slot /></div>
+    </div>
+    <!-- From lg up the panel is beside the copy and its top half-bar is behind the bar. Under lg the
+         left margin is the bar's text offset less a row's, so a row's title starts under the
+         headline and its icon under the crescent. -->
+    <div class="@container ml-[max(0px,calc(1.95em-3.125rem))] min-w-0 overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page lg:-mt-[0.95em] lg:pt-[0.95em] font-system shadow-2xl shadow-black/15 md:ml-[calc(1.95em-4.4375rem)] lg:ml-0">
       <!-- The searches come before their rows, so picking one and reading on meets what it returned.
            A label is a 44px target around its chip, so the labels' own height spaces the rows. -->
       <fieldset class="flex min-w-0 flex-wrap items-center gap-x-2 border-b border-rule px-2.5 py-px md:px-5">
@@ -139,7 +146,8 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
       </fieldset>
       <!-- Every search is laid in one cell, as tall as the tallest. A bundled file's parts sit over
            its own name, and a Lua line longer than the panel wraps. A row is as tall as the app's
-           until its text needs more: nothing in it is cut short. -->
+           until its text needs more: nothing in it is cut short. A panel under 20rem, on a phone or
+           at a reader's own text size, has room for a row's title or its source, not both. -->
       <div class="grid">
         {
           searches.map(({ rows, enter, parts }, index) => (
@@ -149,38 +157,33 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
                   <li class:list={["flex min-h-12 items-center gap-2.5 rounded-full py-1.5 pr-3 pl-2 md:min-h-14 md:gap-4 md:py-2 md:pr-4 md:pl-3", selected === 0 && ["bg-rule", picked]]}>
                     <Tile source={row.source} svg={row.icon} letter={row.tone && row.title[0]} tone={row.tone} class="size-7 text-sm md:size-9 md:text-base" />
                     <span class="min-w-0 grow">
-                      <span class="block text-base/5 wrap-anywhere md:text-lg/6">{row.title}</span>
+                      <span class="block text-base/5 md:text-lg/6">{row.title}</span>
                       <span class="block text-[0.8125rem]/4 wrap-anywhere text-soft">{row.subtitle}</span>
                     </span>
-                    <span class="text-xs text-soft max-xs:sr-only">{row.source}</span>
+                    <span class="text-[0.8125rem] text-soft @max-[20rem]:sr-only">{row.source}</span>
                   </li>
                 ))}
               </ul>
               <p class="border-b border-rule px-3 pt-1 pb-3 text-sm text-soft md:px-5">
                 <Keys chord="↵" named class="mr-1.5" /><Fragment set:html={enter} />
               </p>
-              {parts ? (
-                <>
-                  <Lua code={excerpt(files[index], parts)} name={`app/extensions/${rows[0].source}/init.lua`} class:list={[code, "py-3 md:py-4"]} />
-                  <!-- The link's target is as tall as the line under the file, so the words take the ring and the pressed ground. -->
-                  <p class:list={[code, "mt-auto flex flex-wrap justify-between wrap-anywhere gap-x-4 border-t border-rule py-2 font-mono text-soft md:py-3"]}>
-                    <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="group/file -my-2 py-2 text-ink underline outline-none hover:decoration-ink active:bg-transparent md:-my-3 md:py-3">
-                      <span class="rounded-sm group-focus-visible/file:focus-ring group-active/file:bg-rule">app/extensions/{rows[0].source}/init.lua</span>
-                    </a>
-                    {files[index].trimEnd().split("\n").length} lines
-                  </p>
-                </>
-              ) : (
-                <Lua code={web} name="~/.luacast/extensions/web.lua" class:list={[code, "py-3 md:py-4"]} />
-              )}
+              <Lua code={parts ? excerpt(files[index], parts) : web} name={parts ? `app/extensions/${rows[0].source}/init.lua` : "~/.luacast/extensions/web.lua"} class:list={[code, "py-3 md:py-4"]} />
+              <!-- The link's target is as tall as the line under the file, so the words take the ring and the pressed ground. web.lua is
+                   the reader's own file, so its line names the folder it goes in and links nowhere. -->
+              <p class:list={[code, "mt-auto flex flex-wrap justify-between wrap-anywhere gap-x-4 border-t border-rule py-2 font-mono text-soft md:py-3"]}>
+                {parts ? (
+                  <a href={`${repo}/blob/main/app/extensions/${rows[0].source}/init.lua`} class="group/file -my-2 py-2 text-ink underline outline-none hover:decoration-ink active:bg-transparent md:-my-3 md:py-3">
+                    <span class="rounded-sm group-focus-visible/file:focus-ring group-active/file:bg-rule">app/extensions/{rows[0].source}/init.lua</span>
+                  </a>
+                ) : (
+                  <span class="text-ink wrap-break-word">~/.luacast/<wbr />extensions/<wbr />web.lua</span>
+                )}
+                {(parts ? files[index] : web).trimEnd().split("\n").length} lines
+              </p>
             </div>
           ))
         }
       </div>
-    </div>
-    <!-- The bar hides the panel's top half-bar, so the copy starts level with what shows. -->
-    <div class="max-sm:order-first lg:pt-[0.95em]">
-      <div class="flex flex-col items-start gap-6 text-base"><slot /></div>
     </div>
   </div>
 </div>
