@@ -42,8 +42,7 @@ jobs:
           # codesign builds the certificate chain from the search list; delete-keychain takes it off again.
           security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
           echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-      - run: make build
-        working-directory: app
+      - run: make release
       - name: Notarize
         if: env.DEVELOPER_ID_P12 != ''
         env:

@@ -7,12 +7,12 @@ APP := dist/luacast.app
 # image are signed for notarization; without it they are signed ad hoc, which only this Mac trusts.
 SIGN = codesign --force $(if $(SIGN_KEYCHAIN),--timestamp --keychain "$(SIGN_KEYCHAIN)" --sign "Developer ID Application",--sign -)
 
-.PHONY: build run dev lint fmt test
+.PHONY: build release run dev lint fmt test
 
 build:
 	cargo build --release
-	rm -rf $(APP) dist/luacast.dmg dist/icon.iconset dist/image
-	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources dist/icon.iconset dist/image
+	rm -rf $(APP) dist/icon.iconset
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources dist/icon.iconset
 	cp $(or $(CARGO_TARGET_DIR),target)/release/luacast $(APP)/Contents/MacOS/
 	cp -R extensions $(APP)/Contents/Resources/extensions
 	cp assets/Info.plist $(APP)/Contents/
@@ -24,13 +24,19 @@ build:
 	iconutil -c icns dist/icon.iconset -o $(APP)/Contents/Resources/icon.icns
 # The hardened runtime notarization requires blocks Apple Events unless the app is entitled to them.
 	$(SIGN) --options runtime --entitlements assets/entitlements.plist $(APP)
+	rm -rf dist/icon.iconset
+	du -sh $(APP)
+
 # The image holds the app beside a link to /Applications, so installing is one drag in one window.
+release: build
+	rm -rf dist/luacast.dmg dist/image
+	mkdir -p dist/image
 	cp -R $(APP) dist/image/
 	ln -s /Applications dist/image/Applications
 	hdiutil create -volname luacast -srcfolder dist/image -ov -format UDZO dist/luacast.dmg >/dev/null
 	$(SIGN) dist/luacast.dmg
-	rm -rf dist/icon.iconset dist/image
-	du -sh $(APP) dist/luacast.dmg
+	rm -rf dist/image
+	du -sh dist/luacast.dmg
 
 run: build
 	open $(APP)

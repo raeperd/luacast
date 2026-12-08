@@ -22,16 +22,17 @@ A minimal launcher for macOS. Bring your own features.
 - The [Release workflow](.github/workflows/release.yml) signs with Developer ID when its secrets are set, and ad hoc otherwise
 - Run the Release workflow by hand to sign and notarize the DMG without publishing it
 
-From `app/`:
-
 ```sh
-make build                         # dist/luacast.app and dist/luacast.dmg
-make run                           # builds and opens the app; then press Control+Option+Space
-make dev                           # debug build, run straight from cargo
-make lint                          # cargo fmt --check and clippy, as CI runs them
-make test                          # end-to-end tests against the real app; NAME=calculator for one file
-../scripts/verify-hotkey-focus.sh  # the real shortcut and Korean IME, on an unlocked screen
+make run                        # builds and opens app/dist/luacast.app; then press Control+Option+Space
+make dev                        # debug build, run straight from cargo
+make lint                       # cargo fmt --check and clippy, as CI runs them
+make test                       # end-to-end tests against the real app; NAME=calculator for one file
+make build                      # the app and the website, which needs Node and pnpm
+make release                    # the app and app/dist/luacast.dmg, as the Release workflow builds them
+scripts/verify-hotkey-focus.sh  # the real shortcut and Korean IME, on an unlocked screen
 ```
+
+`app/Makefile` takes the same app targets from `app/`.
 
 ## Extensions
 

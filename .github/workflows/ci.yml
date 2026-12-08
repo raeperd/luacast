@@ -31,4 +31,3 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/target" >> "$GITHUB_ENV"
       - run: rustup component add clippy rustfmt
       - run: make lint
-        working-directory: app

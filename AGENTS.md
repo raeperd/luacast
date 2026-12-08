@@ -2,7 +2,7 @@
 
 ## Commands
 
-Run make from `app/`; its `Makefile` puts `~/.cargo/bin`, which is not on the default `PATH`, in front. To run cargo directly, `export PATH="$HOME/.cargo/bin:$PATH"` and run it from `app/`.
+Run make from the root or `app/`; `app/Makefile` puts `~/.cargo/bin`, which is not on the default `PATH`, in front. To run cargo directly, `export PATH="$HOME/.cargo/bin:$PATH"` and run it from `app/`.
 
 A change is ready when these pass:
 
