@@ -15,7 +15,12 @@ function print(...)
   io.stderr:write(table.concat(parts, "\t"), "\n")
 end
 
-local byte, sub, find = string.byte, string.sub, string.find
+local byte, sub, find, format, char = string.byte, string.sub, string.find, string.format, string.char
+local concat, sort = table.concat, table.sort
+local type, pairs, ipairs, next, tonumber, tostring = type, pairs, ipairs, next, tonumber, tostring
+local math_type, math_huge = math.type, math.huge
+local utf8_len, utf8_char = utf8.len, utf8.char
+local json_escape = sys.json_escape
 local MAX_DEPTH = 128
 local JSON_NULL = setmetatable({}, {
   __newindex = function() error("luacast.json.null is read-only", 0) end,
@@ -29,11 +34,6 @@ local function json_object(t)
   return t
 end
 
-local ESC = { ['"'] = '\\"', ["\\"] = "\\\\", ["\b"] = "\\b", ["\f"] = "\\f", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
-for b = 0, 31 do
-  local c = string.char(b)
-  ESC[c] = ESC[c] or string.format("\\u%04x", b)
-end
 local UNESC = { [34] = '"', [92] = "\\", [47] = "/", [98] = "\b", [102] = "\f", [110] = "\n", [114] = "\r", [116] = "\t" }
 local INDENTS = setmetatable({}, {
   __index = function(t, d) local s = "\n" .. string.rep("  ", d); t[d] = s; return s end,
@@ -42,12 +42,12 @@ local INDENTS = setmetatable({}, {
 local function sanitize_utf8(s)
   local out, i = {}, 1
   while i <= #s do
-    local ok, err = utf8.len(s, i)
+    local ok, err = utf8_len(s, i)
     if ok then out[#out + 1] = sub(s, i); break end
     if err > i then out[#out + 1] = sub(s, i, err - 1) end
     out[#out + 1], i = "\239\191\189", err + 1
   end
-  return table.concat(out)
+  return concat(out)
 end
 
 local function encode_val(v, pretty, depth, buf, n, visiting)
@@ -55,13 +55,13 @@ local function encode_val(v, pretty, depth, buf, n, visiting)
   if v == nil or v == JSON_NULL then buf[n + 1] = "null"; return n + 1
   elseif t == "boolean" then buf[n + 1] = v and "true" or "false"; return n + 1
   elseif t == "number" then
-    if v ~= v or v == math.huge or v == -math.huge then error("cannot encode non-finite number as JSON", 0) end
-    if math.type(v) == "integer" then buf[n + 1] = string.format("%d", v); return n + 1 end
+    if v ~= v or v == math_huge or v == -math_huge then error("cannot encode non-finite number as JSON", 0) end
+    if math_type(v) == "integer" then buf[n + 1] = tostring(v); return n + 1 end
     local s = tostring(v)
-    buf[n + 1] = tonumber(s) == v and s or string.format("%.17g", v)
+    buf[n + 1] = tonumber(s) == v and s or format("%.17g", v)
     return n + 1
   elseif t == "string" then
-    buf[n + 1], buf[n + 2], buf[n + 3] = '"', v:gsub('[%z\1-\31\\"]', ESC), '"'
+    buf[n + 1], buf[n + 2], buf[n + 3] = '"', json_escape(v), '"'
     return n + 3
   elseif t ~= "table" then error("cannot encode " .. t .. " as JSON", 0)
   elseif visiting[v] then error("cannot encode cyclic table as JSON", 0)
@@ -73,7 +73,7 @@ local function encode_val(v, pretty, depth, buf, n, visiting)
     if type(k) == "string" then
       all_int = false
       if all_str then keys = keys or {}; keys[count] = k end
-    elseif math.type(k) == "integer" and k >= 1 then
+    elseif math_type(k) == "integer" and k >= 1 then
       if k > max_i then max_i = k end
       all_str = false
     else
@@ -93,13 +93,13 @@ local function encode_val(v, pretty, depth, buf, n, visiting)
     end
     n = n + 1; buf[n] = pretty and (close .. "]") or "]"
   elseif all_str then
-    if pretty then table.sort(keys) end
+    if pretty then sort(keys) end
     local colon = pretty and ": " or ":"
     n = n + 1; buf[n] = pretty and ("{" .. pad) or "{"
     for i = 1, count do
       if i > 1 then n = n + 1; buf[n] = sep end
       local k = keys[i]
-      buf[n + 1], buf[n + 2], buf[n + 3], buf[n + 4] = '"', k:gsub('[%z\1-\31\\"]', ESC), '"', colon
+      buf[n + 1], buf[n + 2], buf[n + 3], buf[n + 4] = '"', json_escape(k), '"', colon
       n = encode_val(v[k], pretty, depth + 1, buf, n + 4, visiting)
     end
     n = n + 1; buf[n] = pretty and (close .. "}") or "}"
@@ -114,11 +114,15 @@ end
 local function json_encode(root, pretty)
   local buf = {}
   local n = encode_val(root, pretty, 0, buf, 0, {})
-  local out = table.concat(buf, "", 1, n)
-  return utf8.len(out) and out or sanitize_utf8(out)
+  local out = concat(buf, "", 1, n)
+  return utf8_len(out) and out or sanitize_utf8(out)
 end
 
-local function skip_ws(s, i) return find(s, "[^ \t\n\r]", i) or #s + 1 end
+local function skip_ws(s, i)
+  local b = byte(s, i)
+  if b == 32 or b == 9 or b == 10 or b == 13 then return find(s, "[^ \t\n\r]", i + 1) or #s + 1 end
+  return i
+end
 
 local function parse_str(s, i)
   i = i + 1
@@ -129,7 +133,7 @@ local function parse_str(s, i)
   while true do
     if j > i then n = n + 1; out[n] = sub(s, i, j - 1) end
     local b = byte(s, j)
-    if b == 34 then return table.concat(out, "", 1, n), j + 1
+    if b == 34 then return concat(out, "", 1, n), j + 1
     elseif b ~= 92 then error("unescaped control character in JSON string", 0) end
     local eb = byte(s, j + 1)
     local un = UNESC[eb]
@@ -149,9 +153,9 @@ local function parse_str(s, i)
       elseif cp >= 0xDC00 and cp <= 0xDFFF then
         error("unpaired low surrogate in JSON string", 0)
       end
-      n = n + 1; out[n] = utf8.char(cp)
+      n = n + 1; out[n] = utf8_char(cp)
     else
-      error("invalid escape \\" .. (eb and string.char(eb) or ""), 0)
+      error("invalid escape \\" .. (eb and char(eb) or ""), 0)
     end
     j = find(s, '[%z\1-\31\\"]', i)
     if not j then error("unterminated JSON string", 0) end
@@ -172,7 +176,7 @@ local function parse_num(s, i)
     if not j then error("invalid JSON number at byte " .. i, 0) end
   end
   local num = tonumber(sub(s, i, j))
-  if not num or num == math.huge or num == -math.huge then error("JSON number out of range at byte " .. i, 0) end
+  if not num or num == math_huge or num == -math_huge then error("JSON number out of range at byte " .. i, 0) end
   return num, j + 1
 end
 
@@ -214,7 +218,7 @@ end
 
 local function json_decode(s, keep_null)
   if type(s) ~= "string" then error("expected JSON string", 0) end
-  if not utf8.len(s) then error("invalid UTF-8 in JSON", 0) end
+  if not utf8_len(s) then error("invalid UTF-8 in JSON", 0) end
   local value, i = parse_val(s, 1, keep_null, 0)
   i = skip_ws(s, i)
   if i <= #s then error("trailing JSON at byte " .. i, 0) end
@@ -399,10 +403,57 @@ end
 
 -- The `n` rows the list would put first, keeping equal scores in their incoming order.
 function api.best(rows, n)
+  local total = #rows
+  if n <= 0 or total == 0 then return {} end
+  -- Keep a size-n min-heap of the worst kept item at index 1 so non-qualifying items reject in O(1).
+  if n < total then
+    local hs, ha, hr = {}, {}, {}
+    local function worse(s1, a1, s2, a2) return s1 < s2 or (s1 == s2 and a1 > a2) end
+    local function sift_up(i)
+      while i > 1 do
+        local p = i // 2
+        if not worse(hs[i], ha[i], hs[p], ha[p]) then break end
+        hs[i], hs[p], ha[i], ha[p], hr[i], hr[p] = hs[p], hs[i], ha[p], ha[i], hr[p], hr[i]
+        i = p
+      end
+    end
+    local function sift_down(i, len)
+      while true do
+        local l, r, best_i = i * 2, i * 2 + 1, i
+        if l <= len and worse(hs[l], ha[l], hs[best_i], ha[best_i]) then best_i = l end
+        if r <= len and worse(hs[r], ha[r], hs[best_i], ha[best_i]) then best_i = r end
+        if best_i == i then break end
+        hs[i], hs[best_i], ha[i], ha[best_i], hr[i], hr[best_i] = hs[best_i], hs[i], ha[best_i], ha[i], hr[best_i], hr[i]
+        i = best_i
+      end
+    end
+    for at = 1, n do
+      local r = rows[at]
+      hs[at], ha[at], hr[at] = r.score or 50, at, r
+      sift_up(at)
+    end
+    local min_s, max_a = hs[1], ha[1]
+    for at = n + 1, total do
+      local r = rows[at]
+      local s = r.score or 50
+      if s > min_s or (s == min_s and at < max_a) then
+        hs[1], ha[1], hr[1] = s, at, r
+        sift_down(1, n)
+        min_s, max_a = hs[1], ha[1]
+      end
+    end
+    local best = {}
+    for i = n, 1, -1 do
+      best[i] = hr[1]
+      hs[1], ha[1], hr[1] = hs[i], ha[i], hr[i]
+      sift_down(1, i - 1)
+    end
+    return best
+  end
   local ranked, best = {}, {}
   for at, row in ipairs(rows) do ranked[at] = { row = row, at = at, score = row.score or 50 } end
-  table.sort(ranked, function(a, b) return a.score > b.score or (a.score == b.score and a.at < b.at) end)
-  for at = 1, math.min(n, #ranked) do best[at] = ranked[at].row end
+  sort(ranked, function(a, b) return a.score > b.score or (a.score == b.score and a.at < b.at) end)
+  for at = 1, total do best[at] = ranked[at].row end
   return best
 end
 

@@ -830,14 +830,60 @@ static int sys_exec(lua_State *L) {
     return call.stop ? stop_error(L) : 3;
 }
 
+// Escapes a string for JSON (RFC 8259 control chars, '"', '\\'). Returns the input string
+// unchanged without allocation when no byte needs escaping.
+static int sys_json_escape(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    size_t i = 0;
+    while (i < len) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20 || c == '"' || c == '\\') break;
+        i++;
+    }
+    if (i == len) {
+        lua_pushvalue(L, 1);
+        return 1;
+    }
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    if (i > 0) luaL_addlstring(&b, s, i);
+    static const char HEX[] = "0123456789abcdef";
+    for (; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 0x20 && c != '"' && c != '\\') {
+            luaL_addchar(&b, (char)c);
+        } else if (c == '"') {
+            luaL_addlstring(&b, "\\\"", 2);
+        } else if (c == '\\') {
+            luaL_addlstring(&b, "\\\\", 2);
+        } else if (c == '\b') {
+            luaL_addlstring(&b, "\\b", 2);
+        } else if (c == '\f') {
+            luaL_addlstring(&b, "\\f", 2);
+        } else if (c == '\n') {
+            luaL_addlstring(&b, "\\n", 2);
+        } else if (c == '\r') {
+            luaL_addlstring(&b, "\\r", 2);
+        } else if (c == '\t') {
+            luaL_addlstring(&b, "\\t", 2);
+        } else {
+            char esc[6] = { '\\', 'u', '0', '0', HEX[c >> 4], HEX[c & 0xF] };
+            luaL_addlstring(&b, esc, 6);
+        }
+    }
+    luaL_pushresult(&b);
+    return 1;
+}
+
 // A state with api.lua compiled at stack index 1.
 lua_State *lc_new(const char *api, size_t len) {
     lua_State *L = luaL_newstate();
     luaL_openlibs(L);
     luaL_Reg sys[] = {
         { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mtime", sys_fs_mtime },
-        { "fs_stat", sys_fs_stat }, { "match", sys_match }, { "plist_read", sys_plist_read },
-        { "sleep", sys_sleep },
+        { "fs_stat", sys_fs_stat }, { "json_escape", sys_json_escape }, { "match", sys_match },
+        { "plist_read", sys_plist_read }, { "sleep", sys_sleep },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);
