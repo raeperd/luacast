@@ -6,6 +6,7 @@
 import Crescent from "./Crescent.astro";
 import Keys from "./Keys.astro";
 import Lua from "./Lua.astro";
+import Section from "./Section.astro";
 
 const { repo } = Astro.props;
 const link = "text-ink underline hover:decoration-ink";
@@ -91,8 +92,8 @@ return {
 ];
 const gets = [
   ["rows", "A title, and optionally a subtitle, an icon, a score, an action and more actions for the ⌘K menu."],
-  ["luacast", "HTTP, JSON, exec, files, a per-extension store and the clipboard."],
-  ["its own Lua state", "Each extension runs apart from the others, with its own Lua state. A slow or broken one leaves the others alone."],
+  ["luacast", "HTTP, JSON, files, the clipboard, exec, which runs a program and returns what it printed, and a store, which keeps values between launches in a file of the extension's own."],
+  ["kept apart", "Each extension runs on its own thread, in its own Lua interpreter, and shares no variables with another. A slow or broken one leaves the others alone."],
   ["errors", "A file that does not load, or an error in a search or a row's action, shows in the launcher's status bar. A call is stopped after 5 seconds, a row's action after 30."],
 ];
 // What to read, and what to copy: a term, and its links.
@@ -110,22 +111,17 @@ const shown = [
 // The empty string after the slash is the number's text for a screen reader, which reads the code
 // alone. The gutter is the number's width and margin, so a wrapped line hangs clear of it. The
 // count starts on the code, because the block is a container, which keeps its counters inside it.
+// Under xs the numbers go, so a path in a comment fits a line whole.
 const numbered =
-  "[&>code]:[counter-reset:line] [--gutter:2rem] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)_/_''] [&_.line]:before:[counter-increment:line]";
+  "[&>code]:[counter-reset:line] [--gutter:2rem] max-xs:[--gutter:0px] max-xs:[&_.line]:before:hidden [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-soft [&_.line]:before:content-[counter(line)_/_''] [&_.line]:before:[counter-increment:line]";
 ---
 
-<section id="extensions" class="border-t border-rule" style="view-timeline-name: --extensions">
-  <div class="mx-auto flex max-w-6xl flex-col gap-10 px-5 py-12 sm:py-16 lg:py-24">
-    <div class="grid gap-x-12 gap-y-4 lg:grid-cols-[5fr_7fr]">
-      <h2 class="font-display text-h2 text-balance">
-        A feature is one Lua file.
-      </h2>
-      <div class="flex max-w-[46ch] flex-col gap-4 text-soft">
+<Section id="extensions" title="A feature is one Lua file.">
+    <div class="mt-4 flex max-w-[46ch] flex-col gap-4 text-soft">
         <p>Save it in <code>~/.luacast/extensions/</code> and it loads at once. Ask a coding agent for the feature you miss, then type its keyword.</p>
         <!-- v0.2.0 runs every extension on a search with no keyword, and keyword_only came after it. -->
         <p><code>keyword_only</code> is newer than v0.2.0, the download: there an extension with a keyword also answers every search without one. A build from source has it.</p>
         <p>Every feature above is a bundled extension, written the same way. Yours replaces a bundled one of the same name.</p>
-      </div>
     </div>
 
     <!-- The examples share one cell each, the files theirs and the launchers theirs, and the one not
@@ -133,23 +129,25 @@ const numbered =
          the tab changes. On a wide screen the tabs run over both columns, because a tab switches
          the launcher on the left and the file on the right, and the file spans two rows, so the
          links to start from fill the room beside it under the launcher. -->
-    <div class="group/extensions grid grid-cols-1 items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <fieldset class="flex flex-wrap border-b border-rule lg:col-span-2">
+    <div class="group/extensions mt-10 grid grid-cols-1 items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <fieldset class="flex min-w-0 overflow-x-auto border-b border-rule lg:col-span-2">
         <legend class="sr-only">Example extensions</legend>
         {
           examples.map(({ file }, index) => (
-            <>
+            // The hidden radio is as big as its label, so when an arrow key moves the focus along a
+            // row too narrow for it, the row scrolls the whole label into view.
+            <span class="relative flex shrink-0">
               <input
                 type="radio"
                 name="extension"
                 id={`extension-${index}`}
                 checked={index === 0}
-                class="sr-only [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] forced-colors:[&:checked+label]:bg-[Highlight]! forced-colors:[&:checked+label]:text-[HighlightText]! forced-colors:[&:checked+label]:forced-color-adjust-none forced-colors:[&:checked:focus-visible+label]:outline-[HighlightText] forced-colors:[&:checked:focus-visible+label]:-outline-offset-4 [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
+                class="sr-only size-full! [&:checked+label]:bg-ground [&:checked+label]:text-ink [&:checked+label]:shadow-[inset_0_-2px_var(--color-ink)] forced-colors:[&:checked+label]:bg-[Highlight]! forced-colors:[&:checked+label]:text-[HighlightText]! forced-colors:[&:checked+label]:forced-color-adjust-none forced-colors:[&:checked:focus-visible+label]:outline-[HighlightText] forced-colors:[&:checked:focus-visible+label]:-outline-offset-4 [&:checked+label:active]:bg-rule [&:checked+label:hover]:shadow-[inset_0_-3px_var(--color-ink)]"
               />
-              <label for={`extension-${index}`} class="cursor-pointer px-4 py-3.5 font-mono text-sm text-soft -outline-offset-2 hover:text-ink active:bg-rule active:text-ink">
+              <label for={`extension-${index}`} class="cursor-pointer px-4 py-3.5 font-mono text-sm text-soft -outline-offset-2 hover:text-ink active:bg-rule active:text-ink max-xs:px-3">
                 {file}
               </label>
-            </>
+            </span>
           ))
         }
       </fieldset>
@@ -170,10 +168,10 @@ const numbered =
           examples.map(({ file, search, rows, enter, menu }, index) => (
             <div class:list={["invisible col-start-1 row-start-1", shown[index]]}>
               <div role="figure" aria-label={`The launcher after typing ${search}`} class="overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page font-system shadow-xl shadow-black/15">
-                <p class="mx-2 mt-1.5 flex h-10 items-center gap-3 rounded-full bg-bar px-3 text-xl/7 text-on-bar selection:bg-on-bar selection:text-bar">
+                <p class="mx-2 mt-1.5 flex h-10 items-center gap-3 rounded-full bg-bar forced-colors:border forced-colors:border-[CanvasText] px-3 text-xl/7 text-on-bar selection:bg-on-bar selection:text-bar">
                   <Crescent class="mx-1 size-5 shrink-0" />
                   {search}
-                  <span class="-ml-2.5 h-6 w-0.5 bg-on-bar" />
+                  <span class="-ml-2.5 h-6 border-l-2 border-on-bar" />
                 </p>
                 <ul class="@container mt-1.5 flex min-h-40 flex-col p-2">
                   {rows.map(([title, subtitle], selected) => (
@@ -207,7 +205,7 @@ const numbered =
       </dl>
     </div>
 
-    <div class="grid gap-x-12 gap-y-4 lg:grid-cols-[5fr_7fr]">
+    <div class="mt-10 grid gap-x-12 gap-y-4 lg:grid-cols-[5fr_7fr]">
       <h3 class="font-display text-h3">What an extension gets</h3>
       <dl class="border-t border-rule">
         {
@@ -220,5 +218,4 @@ const numbered =
         }
       </dl>
     </div>
-  </div>
-</section>
+</Section>

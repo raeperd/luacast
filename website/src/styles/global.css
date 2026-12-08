@@ -156,12 +156,13 @@
      gutter (a line number), so the rest of a wrapped line hangs two characters further in. The
      first line takes all of the padding back, and a line number keeps its own indent. The hang is
      at most half the block, so a deep line in a narrow block keeps room for its code: half in
-     container units, because a percentage means another width in padding than in text-indent. Wrapping
-     anywhere keeps a URL from widening the block. */
+     container units, because a percentage means another width in padding than in text-indent. A line
+     wraps where text may break, as at a space or after a slash, and inside a word only when the
+     word is wider than the block. */
   .lua {
     container-type: inline-size;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .lua .line {
     --hang: min(var(--gutter, 0px) + var(--indent) + 2ch, 50cqi);
