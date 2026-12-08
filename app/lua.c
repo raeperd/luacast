@@ -330,6 +330,297 @@ static int sys_fs_stat(lua_State *L) {
     return 3;
 }
 
+static inline unsigned char ascii_lower(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') ? (unsigned char)(c + 32) : c;
+}
+
+static inline int is_alnum_cp(uint32_t cp) {
+    return (cp >= 0x30 && cp <= 0x39)
+        || (cp >= 0x41 && cp <= 0x5A)
+        || (cp >= 0x61 && cp <= 0x7A)
+        || (cp >= 0x80 && !(cp >= 0x2000 && cp <= 0x206F) && cp != 0x00A0);
+}
+
+static inline int is_ascii_str(const char *s, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        if ((unsigned char)s[i] >= 0x80) return 0;
+    }
+    return 1;
+}
+
+// Fast pure-ASCII path for score_spelling.
+static int score_spelling_ascii(const char *needle, size_t nlen, const char *spelling, size_t slen, int loose) {
+    char stack_low[256], stack_init[256];
+    char *low = slen <= sizeof(stack_low) ? stack_low : malloc(slen);
+    if (!low) return 0;
+    for (size_t i = 0; i < slen; i++) low[i] = (char)ascii_lower((unsigned char)spelling[i]);
+
+    int score = 0;
+    if (slen == nlen && memcmp(low, needle, nlen) == 0) {
+        score = 100;
+        goto done;
+    }
+    if (slen >= nlen && memcmp(low, needle, nlen) == 0) {
+        score = 80;
+        goto done;
+    }
+    char *init = slen <= sizeof(stack_init) ? stack_init : malloc(slen);
+    if (!init) goto done;
+    size_t init_len = 0;
+    unsigned char prev = ' ';
+    for (size_t i = 0; i < slen; i++) {
+        unsigned char c = (unsigned char)spelling[i];
+        int prev_alnum = (prev >= '0' && prev <= '9') || (prev >= 'A' && prev <= 'Z') || (prev >= 'a' && prev <= 'z');
+        int prev_lower = (prev >= 'a' && prev <= 'z');
+        int curr_upper = (c >= 'A' && c <= 'Z');
+        if ((!prev_alnum && prev != '\'') || (prev_lower && curr_upper)) {
+            if (i + nlen <= slen && memcmp(low + i, needle, nlen) == 0) {
+                score = 60;
+                if (init != stack_init) free(init);
+                goto done;
+            }
+            if ((c >= '0' && c <= '9') || curr_upper || (c >= 'a' && c <= 'z')) {
+                init[init_len++] = low[i];
+            }
+        }
+        prev = c;
+    }
+    if (init_len >= nlen && memcmp(init, needle, nlen) == 0) {
+        score = 50;
+        if (init != stack_init) free(init);
+        goto done;
+    }
+    if (init != stack_init) free(init);
+    if (nlen <= slen && memmem(low, slen, needle, nlen) != NULL) {
+        score = 40;
+        goto done;
+    }
+    if (loose && nlen <= slen) {
+        size_t k = 0;
+        for (size_t i = 0; i < slen; i++) {
+            if (low[i] == needle[k]) {
+                if (++k == nlen) {
+                    score = 20;
+                    break;
+                }
+            }
+        }
+    }
+done:
+    if (low != stack_low) free(low);
+    return score;
+}
+
+static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *wanted, size_t wlen,
+                               const char *spelling, size_t slen, int loose) {
+    char stack_low[256], stack_init[256];
+    char *low = slen <= sizeof(stack_low) ? stack_low : malloc(slen);
+    if (!low) return 0;
+    for (size_t i = 0; i < slen; i++) low[i] = (char)ascii_lower((unsigned char)spelling[i]);
+
+    int score = 0;
+    if (slen == nlen && memcmp(low, needle, nlen) == 0) {
+        score = 100;
+        goto done;
+    }
+    if (slen >= nlen && memcmp(low, needle, nlen) == 0) {
+        score = 80;
+        goto done;
+    }
+    char *init = slen <= sizeof(stack_init) ? stack_init : malloc(slen);
+    if (!init) goto done;
+    size_t init_len = 0, pos = 0;
+    uint32_t prev = 0x20;
+    const unsigned char *sp = (const unsigned char *)spelling;
+    while (pos < slen) {
+        size_t start = pos;
+        uint32_t cp = utf8_next(sp, slen, &pos);
+        int prev_lower = (prev >= 0x61 && prev <= 0x7A);
+        int curr_upper = (cp >= 0x41 && cp <= 0x5A);
+        if ((!is_alnum_cp(prev) && prev != 0x27 && prev != 0x2019) || (prev_lower && curr_upper)) {
+            if (start + nlen <= slen && memcmp(low + start, needle, nlen) == 0) {
+                score = 60;
+                if (init != stack_init) free(init);
+                goto done;
+            }
+            if (is_alnum_cp(cp)) {
+                size_t clen = pos - start;
+                memcpy(init + init_len, low + start, clen);
+                init_len += clen;
+            }
+        }
+        prev = cp;
+    }
+    if (init_len >= nlen && memcmp(init, needle, nlen) == 0) {
+        score = 50;
+        if (init != stack_init) free(init);
+        goto done;
+    }
+    if (init != stack_init) free(init);
+    if (nlen <= slen && memmem(low, slen, needle, nlen) != NULL) {
+        score = 40;
+        goto done;
+    }
+    if (loose && wlen > 0) {
+        size_t k = 0, lpos = 0;
+        const unsigned char *lp = (const unsigned char *)low;
+        while (lpos < slen) {
+            uint32_t cp = utf8_next(lp, slen, &lpos);
+            if (cp == wanted[k]) {
+                if (++k == wlen) {
+                    score = 20;
+                    break;
+                }
+            }
+        }
+    }
+done:
+    if (low != stack_low) free(low);
+    return score;
+}
+
+static inline int is_c_space(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static int phrase_word_match(const char *phrase, size_t plen, const char *needle, size_t nlen) {
+    if (nlen == 0) return 1;
+    if (nlen > plen) return 0;
+    size_t i = 0;
+    while (i < plen) {
+        while (i < plen && is_c_space((unsigned char)phrase[i])) i++;
+        if (i + nlen > plen) break;
+        size_t k = 0;
+        while (k < nlen && ascii_lower((unsigned char)phrase[i + k]) == (unsigned char)needle[k]) k++;
+        if (k == nlen) return 1;
+        while (i < plen && !is_c_space((unsigned char)phrase[i])) i++;
+    }
+    return 0;
+}
+
+static const char *const HANGUL_INITIALS[19] = {
+    "\xE3\x84\xB1", "\xE3\x84\xB2", "\xE3\x84\xB4", "\xE3\x84\xB7", "\xE3\x84\xB8",
+    "\xE3\x84\xB9", "\xE3\x85\x81", "\xE3\x85\x82", "\xE3\x85\x83", "\xE3\x85\x85",
+    "\xE3\x85\x86", "\xE3\x85\x87", "\xE3\x85\x88", "\xE3\x85\x89", "\xE3\x85\x8A",
+    "\xE3\x85\x8B", "\xE3\x85\x8C", "\xE3\x85\x8D", "\xE3\x85\x8E",
+};
+
+static int sys_match(lua_State *L) {
+    size_t qlen, namelen;
+    const char *q = luaL_checklstring(L, 1, &qlen);
+    const char *name = luaL_checklstring(L, 2, &namelen);
+    int has_phrases = lua_istable(L, 3);
+    int loose = lua_isboolean(L, 4) && lua_toboolean(L, 4);
+
+    int q_ascii = is_ascii_str(q, qlen);
+    int name_ascii = is_ascii_str(name, namelen);
+
+    char stack_needle[128];
+    char *needle = qlen <= sizeof(stack_needle) ? stack_needle : malloc(qlen + 1);
+    if (!needle) return luaL_error(L, "out of memory");
+    size_t nlen;
+    if (q_ascii) {
+        nlen = qlen;
+        for (size_t i = 0; i < qlen; i++) needle[i] = (char)ascii_lower((unsigned char)q[i]);
+    } else {
+        nlen = hangul_nfc(q, qlen, needle);
+        for (size_t i = 0; i < nlen; i++) needle[i] = (char)ascii_lower((unsigned char)needle[i]);
+    }
+
+    int best = 0;
+    if (q_ascii && name_ascii) {
+        best = score_spelling_ascii(needle, nlen, name, namelen, loose);
+    } else {
+        uint32_t stack_wanted[128];
+        uint32_t *wanted = NULL;
+        size_t wlen = 0;
+        if (loose) {
+            wanted = nlen <= 128 ? stack_wanted : malloc(nlen * sizeof(uint32_t));
+            if (!wanted) {
+                if (needle != stack_needle) free(needle);
+                return luaL_error(L, "out of memory");
+            }
+            size_t pos = 0;
+            while (pos < nlen) wanted[wlen++] = utf8_next((const unsigned char *)needle, nlen, &pos);
+        }
+        char stack_comp[256];
+        char *comp = namelen <= sizeof(stack_comp) ? stack_comp : malloc(namelen + 1);
+        if (!comp) {
+            if (wanted && wanted != stack_wanted) free(wanted);
+            if (needle != stack_needle) free(needle);
+            return luaL_error(L, "out of memory");
+        }
+        size_t clen = name_ascii ? namelen : hangul_nfc(name, namelen, comp);
+        if (name_ascii) memcpy(comp, name, namelen);
+
+        best = score_spelling_utf8(needle, nlen, wanted, wlen, comp, clen, loose);
+
+        if (!name_ascii) {
+            int has_hangul = 0;
+            for (size_t i = 0; i < clen; i++) {
+                unsigned char b = (unsigned char)comp[i];
+                if (b >= 234 && b <= 237) {
+                    has_hangul = 1;
+                    break;
+                }
+            }
+            if (has_hangul) {
+                // Each 3-byte Hangul syllable maps to a 3-byte Jamo initial, so length never grows.
+                char stack_hi[256];
+                char *hi = clen <= sizeof(stack_hi) ? stack_hi : malloc(clen + 1);
+                if (hi) {
+                    size_t pos = 0, out = 0;
+                    int changed = 0;
+                    const unsigned char *cp_src = (const unsigned char *)comp;
+                    while (pos < clen) {
+                        size_t start = pos;
+                        uint32_t cp = utf8_next(cp_src, clen, &pos);
+                        if (cp >= 0xAC00 && cp <= 0xD7A3) {
+                            memcpy(hi + out, HANGUL_INITIALS[(cp - 0xAC00) / 588], 3);
+                            out += 3;
+                            changed = 1;
+                        } else {
+                            size_t blen = pos - start;
+                            memcpy(hi + out, comp + start, blen);
+                            out += blen;
+                        }
+                    }
+                    if (changed) {
+                        int s = score_spelling_utf8(needle, nlen, wanted, wlen, hi, out, loose);
+                        if (s > best) best = s;
+                    }
+                    if (hi != stack_hi) free(hi);
+                }
+            }
+        }
+        if (comp != stack_comp) free(comp);
+        if (wanted && wanted != stack_wanted) free(wanted);
+    }
+
+    if (best < 55 && has_phrases) {
+        lua_Integer idx = 1;
+        while (lua_rawgeti(L, 3, idx++) != LUA_TNIL) {
+            size_t plen = 0;
+            const char *phrase = lua_tolstring(L, -1, &plen);
+            if (phrase && phrase_word_match(phrase, plen, needle, nlen)) {
+                lua_pop(L, 1);
+                best = 55;
+                break;
+            }
+            lua_pop(L, 1);
+        }
+        if (best < 55) lua_pop(L, 1);
+    }
+
+    if (needle != stack_needle) free(needle);
+    if (best > 20 || (best == 20 && loose)) {
+        lua_pushinteger(L, best);
+        return 1;
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
 #define PLIST_MAX_DEPTH 64
 
 static int push_cf_string(lua_State *L, CFStringRef str) {
@@ -545,7 +836,8 @@ lua_State *lc_new(const char *api, size_t len) {
     luaL_openlibs(L);
     luaL_Reg sys[] = {
         { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mtime", sys_fs_mtime },
-        { "fs_stat", sys_fs_stat }, { "plist_read", sys_plist_read }, { "sleep", sys_sleep },
+        { "fs_stat", sys_fs_stat }, { "match", sys_match }, { "plist_read", sys_plist_read },
+        { "sleep", sys_sleep },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);
