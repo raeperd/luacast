@@ -330,3 +330,49 @@ fn a_position_no_display_shows_is_forgotten() {
     assert_ne!(snapshot.position, Some([-99999., -99999.]));
     assert!(!file.exists());
 }
+
+#[test]
+fn action_shortcuts_and_inline_confirm_work_from_the_keyboard() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "chords.lua",
+        r#"return {
+            keyword = "ch",
+            keyword_only = true,
+            search = function(q)
+                return { {
+                    title = "item " .. q,
+                    confirm = "Run " .. q .. "?",
+                    copy = "confirmed-" .. q,
+                    actions = {
+                        { title = "Pin", key = "cmd+p", keep_open = true, run = function() luacast.notify("Pinned " .. q) end },
+                        { title = "Delete", key = "cmd+backspace", confirm = "Delete " .. q .. "?", copy = "deleted-" .. q },
+                    },
+                } }
+            end,
+        }"#,
+    );
+    launcher.send("toggle");
+    launcher.type_text("ch one");
+    let before = launcher.listed("item one").runs_finished;
+
+    // Action shortcut runs directly without opening ⌘K.
+    launcher.send("key cmd+p");
+    launcher.ran(before);
+    let pinned = launcher.wait_for("pin status", |s| s.status == "Pinned one");
+    assert!(pinned.visible);
+
+    // Inline confirmation cancels on Escape and runs on Enter.
+    set_clipboard("");
+    launcher.send("key cmd+backspace");
+    launcher.wait_for("delete confirm", |s| s.confirming.as_deref() == Some("Delete one?"));
+    launcher.send("key escape");
+    launcher.wait_for("confirm dismissed", |s| s.confirming.is_none());
+    assert_eq!(clipboard(), "");
+
+    launcher.send("enter");
+    launcher.wait_for("row confirm", |s| s.confirming.as_deref() == Some("Run one?"));
+    launcher.send("key enter");
+    launcher.wait_for("launcher to hide", |s| !s.visible);
+    wait_until("confirmed copy", || clipboard() == "confirmed-one");
+}

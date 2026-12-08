@@ -17,6 +17,8 @@ pub struct Snapshot {
     pub rows: Vec<Row>,
     pub selected: usize,
     pub menu: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirming: Option<String>,
     pub actions_hint: bool,
     pub scale: f32,
     pub expanded: bool,
@@ -32,6 +34,10 @@ pub struct Snapshot {
 pub struct ActionMeta {
     #[serde(default)]
     pub keep_open: bool,
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub confirm: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -45,6 +51,8 @@ pub struct Row {
     pub actions: Vec<String>,
     #[serde(default, skip_serializing)]
     pub keep_open: bool,
+    #[serde(default, skip_serializing)]
+    pub confirm: Option<String>,
     #[serde(default, skip_serializing)]
     pub action_meta: Vec<ActionMeta>,
     pub score: f64,

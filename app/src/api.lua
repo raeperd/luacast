@@ -570,7 +570,11 @@ local function search(query, keyword)
     fns[0] = make_action(item, title)
     for n, extra in ipairs(item.actions or {}) do
       actions[n], fns[n] = extra.title .. "", make_action(extra, extra.title)
-      action_meta[n] = { keep_open = extra.keep_open == true }
+      action_meta[n] = {
+        keep_open = extra.keep_open == true,
+        key = type(extra.key) == "string" and extra.key or nil,
+        confirm = type(extra.confirm) == "string" and extra.confirm or nil,
+      }
     end
     next_id = next_id + 1
     callbacks[next_id], bucket[at] = fns, next_id
@@ -584,6 +588,7 @@ local function search(query, keyword)
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,
       keep_open = item.keep_open == true,
+      confirm = type(item.confirm) == "string" and item.confirm or nil,
       action_meta = action_meta,
       score = item.score or 50,
     }
