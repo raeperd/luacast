@@ -119,7 +119,7 @@ end
 local function ensure_swatch(item)
   if written_swatches[item.swatch_name] then return end
   local f = io.open(item.icon, "w")
-  if not f then luacast.exec("/bin/mkdir", { "-p", swatches }); f = assert(io.open(item.icon, "w")) end
+  if not f then luacast.fs.mkdir(swatches); f = assert(io.open(item.icon, "w")) end
   f:write(SVG:format(item.hex))
   f:close()
   written_swatches[item.swatch_name] = true
