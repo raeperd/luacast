@@ -27,14 +27,14 @@
   --breakpoint-xs: 22.5rem;
 
   /* On a phone the bar's one line caps the h1: at 6.9vw the headline ends at the page's right
-     margin. On a 320px screen that is 22px, so the h2 comes down to 21px there to stay under it,
-     over the h3's 20px, which keeps its quarter over the body's 16px. */
+     margin. The h2 grows a fifth slower, so on a phone it stays a step under the h1, down to 20px
+     on a 320px screen under its 22px. The h3 comes down to 18px there, a step over the body's 16px. */
   --text-h1: clamp(1.25rem, 6.9vw, 3.75rem);
-  --text-h2: clamp(1.3125rem, 6.4vw, 2.25rem);
+  --text-h2: clamp(1.25rem, 5.6vw, 2.25rem);
   --text-h2--line-height: 1.2;
   --text-h2--font-weight: 600;
   --text-h2--letter-spacing: -0.025em;
-  --text-h3: 1.25rem;
+  --text-h3: clamp(1.125rem, 5vw, 1.25rem);
   --text-h3--line-height: 1.4;
   --text-h3--font-weight: 600;
   --text-h3--letter-spacing: -0.025em;
