@@ -7,9 +7,8 @@
 const { repo } = Astro.props;
 ---
 
-<!-- A phone or tablet cannot open the image, and a narrow window may be on one. There the first
-     action mails this page to the reader, to open on their Mac, and the download steps down to an
-     outline. -->
+<!-- A phone or tablet cannot open the image. There the first action mails this page to the
+     reader, to open on their Mac, and the download steps down to an outline. -->
 <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
   <a href={`mailto:?subject=${encodeURIComponent("luacast, a minimal launcher for macOS")}&body=${encodeURIComponent(Astro.site!.href)}`} class="hidden min-h-12 items-center rounded-full bg-bar px-6 font-medium text-on-bar hover:bg-bar/85 active:bg-bar/70 phone:inline-flex forced-colors:border forced-colors:border-[ButtonText]">Send this page to my Mac</a>
   <a href={`${repo}/releases/latest/download/luacast.dmg`} class="inline-flex min-h-12 items-center rounded-full bg-bar px-6 font-medium text-on-bar hover:bg-bar/85 active:bg-bar/70 phone:border phone:border-soft/70 phone:bg-transparent phone:text-ink phone:hover:border-ink phone:hover:bg-transparent phone:active:bg-rule forced-colors:border forced-colors:border-[ButtonText]">Download for Apple silicon</a>
