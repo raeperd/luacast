@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Manual check for what the control commands in app/tests/e2e.rs skip: the
 # global shortcut, real keys and IME typing, and the front app staying in front.
-# Needs an unlocked screen and scripts/test-e2e.sh to have built the app.
+# Needs an unlocked screen and make test to have built the app.
 # --post sends the shortcut through System Events instead of asking you to
 # press it; the terminal then needs the Accessibility permission.
 set -u

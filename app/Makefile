@@ -1,0 +1,54 @@
+# A fresh shell may not have ~/.cargo/bin on PATH.
+export PATH := $(HOME)/.cargo/bin:$(PATH)
+
+VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' Cargo.toml | head -n 1)
+APP := dist/luacast.app
+# With SIGN_KEYCHAIN set to a keychain holding a Developer ID Application certificate, the app and
+# image are signed for notarization; without it they are signed ad hoc, which only this Mac trusts.
+SIGN = codesign --force $(if $(SIGN_KEYCHAIN),--timestamp --keychain "$(SIGN_KEYCHAIN)" --sign "Developer ID Application",--sign -)
+
+.PHONY: build run dev lint fmt test
+
+build:
+	cargo build --release
+	rm -rf $(APP) dist/luacast.dmg dist/icon.iconset dist/image
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources dist/icon.iconset dist/image
+	cp $(or $(CARGO_TARGET_DIR),target)/release/luacast $(APP)/Contents/MacOS/
+	cp -R extensions $(APP)/Contents/Resources/extensions
+	cp assets/Info.plist $(APP)/Contents/
+	plutil -replace CFBundleShortVersionString -string $(VERSION) $(APP)/Contents/Info.plist
+	for size in 16 32 128 256 512; do \
+	  sips -z $$size $$size assets/icon.png --out dist/icon.iconset/icon_$${size}x$${size}.png >/dev/null && \
+	  sips -z $$((size * 2)) $$((size * 2)) assets/icon.png --out dist/icon.iconset/icon_$${size}x$${size}@2x.png >/dev/null || exit 1; \
+	done
+	iconutil -c icns dist/icon.iconset -o $(APP)/Contents/Resources/icon.icns
+# The hardened runtime notarization requires blocks Apple Events unless the app is entitled to them.
+	$(SIGN) --options runtime --entitlements assets/entitlements.plist $(APP)
+# The image holds the app beside a link to /Applications, so installing is one drag in one window.
+	cp -R $(APP) dist/image/
+	ln -s /Applications dist/image/Applications
+	hdiutil create -volname luacast -srcfolder dist/image -ov -format UDZO dist/luacast.dmg >/dev/null
+	$(SIGN) dist/luacast.dmg
+	rm -rf dist/icon.iconset dist/image
+	du -sh $(APP) dist/luacast.dmg
+
+run: build
+	open $(APP)
+
+# Runs the bare binary, which finds the built-in extensions only through LUACAST_BUILTIN_DIR.
+dev:
+	LUACAST_BUILTIN_DIR=$(CURDIR)/extensions cargo run
+
+lint:
+	cargo fmt --check
+	cargo clippy --all-targets -- -D warnings
+
+fmt:
+	cargo fmt
+
+# NAME picks one file, tests/$(NAME).rs, and FILTER goes to cargo test; without NAME every file
+# runs. Each test starts the real app, which registers the global shortcut and uses the system
+# clipboard, so tests run one at a time under a lock shared by every checkout, taken after compiling.
+test:
+	cargo test --no-run --test '$(or $(NAME),*)'
+	lockf -k /tmp/1search-e2e.lock cargo test --test '$(or $(NAME),*)' -- --test-threads=1 $(FILTER)

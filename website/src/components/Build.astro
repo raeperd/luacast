@@ -12,7 +12,7 @@ const { repo } = Astro.props;
 // One command line, joined by && so it stops at the first step that fails: a clone that fails
 // never builds an older folder. The backslashes break it into lines that each read as a step and
 // each fit a 320px phone, the URL's the longest.
-const commands = ["git clone \\", `${repo} \\`, "&& cd luacast \\", "&& scripts/package.sh \\", "&& open dist/luacast.app"];
+const commands = ["git clone \\", `${repo} \\`, "&& cd luacast/app \\", "&& make run"];
 // The note and the commands are one block of code, in one type.
 const type = "font-mono text-[0.8125rem]/6 max-sm:tracking-[-0.03em] sm:text-base/8";
 ---
@@ -28,7 +28,7 @@ const type = "font-mono text-[0.8125rem]/6 max-sm:tracking-[-0.03em] sm:text-bas
   <!-- Over the commands and naming its own, so it is read as a note on no other, in two lines
        that each fit a 320px phone. The time is one build on an M1 Pro with no crate downloaded
        yet: 123 seconds, the clone included. -->
-  <p class:list={[type, "mt-3 text-soft"]}># package.sh builds .app and .dmg,<br /># about 2 minutes the first time</p>
+  <p class:list={[type, "mt-3 text-soft"]}># make run builds .app and .dmg,<br /># about 2 minutes the first time</p>
   <!-- A phone's letters sit a third of a pixel closer, so no line wraps at 320px. The field is as
        tall as its lines, and nothing shows a scrollbar. -->
   <textarea
