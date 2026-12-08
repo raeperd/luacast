@@ -801,48 +801,191 @@ static int sys_plist_read(lua_State *L) {
     return 1;
 }
 
+#define EXEC_DEFAULT_MAX_BYTES (16 * 1024 * 1024)
+
 struct output {
     int fd; // -1 once the program closed its end
     char *data;
     size_t len, cap;
 };
 
-static void read_ready(struct output *o) {
-    if (o->len + 4096 > o->cap) o->data = realloc(o->data, o->cap = o->cap * 2 + 4096);
-    ssize_t n = read(o->fd, o->data + o->len, o->cap - o->len);
+static int read_ready(struct output *o, size_t *total, size_t max_bytes) {
+    if (*total >= max_bytes) {
+        // Probe for one more byte: EOF means output fit exactly; any byte means overflow.
+        char extra;
+        ssize_t n = read(o->fd, &extra, 1);
+        if (n > 0) return 1;
+        if (n == 0 || errno != EINTR) {
+            close(o->fd);
+            o->fd = -1;
+        }
+        return 0;
+    }
+    size_t room = max_bytes - *total;
+    size_t want = room < 4096 ? room : 4096;
+    if (o->len + want > o->cap) {
+        size_t next = o->cap * 2 + 4096;
+        if (next < o->len + want) next = o->len + want;
+        if (next > o->len + room) next = o->len + room;
+        char *grown = realloc(o->data, next);
+        if (!grown) return 1;
+        o->data = grown;
+        o->cap = next;
+    }
+    ssize_t n = read(o->fd, o->data + o->len, want);
     if (n > 0) {
         o->len += (size_t)n;
-    } else if (n == 0 || errno != EINTR) {
+        *total += (size_t)n;
+        return 0;
+    }
+    if (n == 0 || errno != EINTR) {
         close(o->fd);
         o->fd = -1;
     }
+    return 0;
 }
 
-// exec(program, argument...) runs the program found on PATH and returns what it printed, its exit
-// status (nil when a signal ended it) and what it printed as errors. A call that has to end kills
-// the program and everything it started.
+static char **build_env(lua_State *L, int env_idx, size_t *out_count) {
+    size_t cap = 64, len = 0;
+    char **list = malloc(cap * sizeof(*list));
+    if (!list) return NULL;
+    for (char **e = environ; e && *e; e++) {
+        if (len + 2 >= cap) {
+            char **grown = realloc(list, (cap *= 2) * sizeof(*list));
+            if (!grown) goto fail;
+            list = grown;
+        }
+        if (!(list[len] = strdup(*e))) goto fail;
+        len++;
+    }
+    lua_pushnil(L);
+    while (lua_next(L, env_idx) != 0) {
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            size_t klen;
+            const char *k = lua_tolstring(L, -2, &klen);
+            for (size_t i = 0; i < len;) {
+                if (strncmp(list[i], k, klen) == 0 && list[i][klen] == '=') {
+                    free(list[i]);
+                    list[i] = list[--len];
+                } else {
+                    i++;
+                }
+            }
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                size_t vlen;
+                const char *v = lua_tolstring(L, -1, &vlen);
+                if (len + 2 >= cap) {
+                    char **grown = realloc(list, (cap *= 2) * sizeof(*list));
+                    if (!grown) {
+                        lua_pop(L, 2);
+                        goto fail;
+                    }
+                    list = grown;
+                }
+                char *entry = malloc(klen + 1 + vlen + 1);
+                if (!entry) {
+                    lua_pop(L, 2);
+                    goto fail;
+                }
+                memcpy(entry, k, klen);
+                entry[klen] = '=';
+                memcpy(entry + klen + 1, v, vlen + 1);
+                list[len++] = entry;
+            }
+        }
+        lua_pop(L, 1);
+    }
+    list[len] = NULL;
+    *out_count = len;
+    return list;
+fail:
+    for (size_t i = 0; i < len; i++) free(list[i]);
+    free(list);
+    return NULL;
+}
+
+// exec(argv_table, opts?) runs argv[1] found on PATH and returns stdout, exit status (nil when a
+// signal, per-call timeout or max_bytes ended it), stderr and whether output was truncated.
 static int sys_exec(lua_State *L) {
     if (stop_reason()) return stop_error(L);
-    int n = lua_gettop(L);
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_Integer n = luaL_len(L, 1);
+    if (n < 1) return luaL_error(L, "exec expects a program name");
     const char **argv = lua_newuserdatauv(L, (size_t)(n + 1) * sizeof *argv, 0);
-    for (int i = 0; i < n; i++) argv[i] = luaL_checkstring(L, i + 1);
+    for (lua_Integer i = 0; i < n; i++) {
+        lua_geti(L, 1, i + 1);
+        argv[i] = luaL_checkstring(L, -1);
+        lua_pop(L, 1);
+    }
     argv[n] = NULL;
 
-    int out[2], err[2];
-    if (pipe(out) != 0) return luaL_error(L, "exec: %s", strerror(errno));
+    const char *cwd = NULL, *stdin_data = NULL;
+    size_t stdin_len = 0, max_bytes = EXEC_DEFAULT_MAX_BYTES;
+    uint64_t exec_deadline = call.deadline;
+    char **envp = environ;
+    size_t env_count = 0;
+
+    if (lua_istable(L, 2)) {
+        if (lua_getfield(L, 2, "cwd") == LUA_TSTRING) cwd = lua_tostring(L, -1);
+        lua_pop(L, 1);
+        if (lua_getfield(L, 2, "stdin") == LUA_TSTRING) stdin_data = lua_tolstring(L, -1, &stdin_len);
+        lua_pop(L, 1);
+        if (lua_getfield(L, 2, "max_bytes") == LUA_TNUMBER) {
+            lua_Number m = lua_tonumber(L, -1);
+            if (m >= 0) max_bytes = (size_t)m;
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 2, "timeout") == LUA_TNUMBER) {
+            lua_Number secs = lua_tonumber(L, -1);
+            if (secs > 0 && secs < 86400) {
+                uint64_t d = now() + (uint64_t)(secs * 1e9);
+                if (d < exec_deadline) exec_deadline = d;
+            }
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 2, "env") == LUA_TTABLE) {
+            envp = build_env(L, lua_gettop(L), &env_count);
+            if (!envp) {
+                lua_pop(L, 1);
+                return luaL_error(L, "exec: out of memory");
+            }
+        }
+        lua_pop(L, 1);
+    }
+
+    int out[2], err[2], in[2] = { -1, -1 };
+    if (pipe(out) != 0) goto err_out;
     if (pipe(err) != 0) {
         close(out[0]);
         close(out[1]);
-        return luaL_error(L, "exec: %s", strerror(errno));
+        goto err_out;
+    }
+    if (stdin_data && pipe(in) != 0) {
+        close(out[0]);
+        close(out[1]);
+        close(err[0]);
+        close(err[1]);
+        goto err_out;
     }
     // Another thread spawning a child at this moment must not inherit these.
     for (int i = 0; i < 2; i++) {
         fcntl(out[i], F_SETFD, FD_CLOEXEC);
         fcntl(err[i], F_SETFD, FD_CLOEXEC);
+        if (in[i] >= 0) fcntl(in[i], F_SETFD, FD_CLOEXEC);
     }
+    if (in[1] >= 0) fcntl(in[1], F_SETFL, fcntl(in[1], F_GETFL, 0) | O_NONBLOCK);
+
     posix_spawn_file_actions_t files;
     posix_spawn_file_actions_init(&files);
-    posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
+    if (cwd) {
+        // `_np` works on macOS 10.15+; the non-`_np` name needs SDK 26.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        posix_spawn_file_actions_addchdir_np(&files, cwd);
+#pragma clang diagnostic pop
+    }
+    if (in[0] >= 0) posix_spawn_file_actions_adddup2(&files, in[0], 0);
+    else posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
     posix_spawn_file_actions_adddup2(&files, out[1], 1);
     posix_spawn_file_actions_adddup2(&files, err[1], 2);
     // The program leads a process group of its own, so killing the group ends what it started. It
@@ -855,52 +998,104 @@ static int sys_exec(lua_State *L) {
     posix_spawnattr_setsigdefault(&attr, &defaults);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF);
     pid_t pid;
-    int failed = posix_spawnp(&pid, argv[0], &files, &attr, (char *const *)argv, environ);
+    int failed = posix_spawnp(&pid, argv[0], &files, &attr, (char *const *)argv, envp);
     posix_spawn_file_actions_destroy(&files);
     posix_spawnattr_destroy(&attr);
+    if (envp != environ) {
+        for (size_t i = 0; i < env_count; i++) free(envp[i]);
+        free(envp);
+    }
     close(out[1]);
     close(err[1]);
+    if (in[0] >= 0) close(in[0]);
     if (failed) {
         close(out[0]);
         close(err[0]);
+        if (in[1] >= 0) close(in[1]);
         lua_pushliteral(L, "");
         lua_pushinteger(L, 127);
         lua_pushfstring(L, "%s: %s", argv[0], strerror(failed));
-        return 3;
+        lua_pushboolean(L, 0);
+        return 4;
     }
 
+    int in_fd = in[1];
+    size_t stdin_pos = 0, total = 0;
+    if (in_fd >= 0 && stdin_len == 0) {
+        close(in_fd);
+        in_fd = -1;
+    }
     struct output outputs[2] = { { .fd = out[0] }, { .fd = err[0] } };
-    int status = 0;
+    int status = 0, truncated = 0, killed_early = 0;
     // Done once the program has closed its output and ended. Its error output
     // may stay open in a program it left running, so that is read only as far as it has come.
     while (outputs[0].fd >= 0 || waitpid(pid, &status, WNOHANG) == 0) {
-        if (stop_reason()) {
+        if (stop_reason() || now() > exec_deadline) {
             kill(-pid, SIGKILL);
             waitpid(pid, &status, 0);
+            killed_early = 1;
             break;
         }
-        struct pollfd ready[2] = { { outputs[0].fd, POLLIN, 0 }, { outputs[1].fd, POLLIN, 0 } };
+        struct pollfd ready[3] = {
+            { outputs[0].fd, POLLIN, 0 },
+            { outputs[1].fd, POLLIN, 0 },
+            { in_fd, POLLOUT, 0 },
+        };
         // Once the output has ended only the program's end is awaited, and that comes at once.
-        if (poll(ready, 2, outputs[0].fd >= 0 ? POLL_MS : 1) > 0) {
-            for (int i = 0; i < 2; i++) {
-                if (ready[i].revents) read_ready(&outputs[i]);
+        if (poll(ready, 3, outputs[0].fd >= 0 || in_fd >= 0 ? POLL_MS : 1) > 0) {
+            if (in_fd >= 0 && ready[2].revents) {
+                ssize_t w = write(in_fd, stdin_data + stdin_pos, stdin_len - stdin_pos);
+                if (w > 0) {
+                    stdin_pos += (size_t)w;
+                    if (stdin_pos >= stdin_len) {
+                        close(in_fd);
+                        in_fd = -1;
+                    }
+                } else if (w < 0 && errno != EINTR && errno != EAGAIN) {
+                    close(in_fd);
+                    in_fd = -1;
+                }
             }
+            for (int i = 0; i < 2; i++) {
+                if (ready[i].revents && read_ready(&outputs[i], &total, max_bytes)) {
+                    truncated = 1;
+                    kill(-pid, SIGKILL);
+                    waitpid(pid, &status, 0);
+                    killed_early = 1;
+                    break;
+                }
+            }
+            if (killed_early) break;
         }
     }
+    if (in_fd >= 0) close(in_fd);
     struct pollfd left = { outputs[1].fd, POLLIN, 0 };
-    while (outputs[1].fd >= 0 && !stop_reason() && poll(&left, 1, 0) > 0) read_ready(&outputs[1]);
+    while (!killed_early && outputs[1].fd >= 0 && !stop_reason() && poll(&left, 1, 0) > 0) {
+        if (read_ready(&outputs[1], &total, max_bytes)) {
+            truncated = 1;
+            break;
+        }
+    }
     for (int i = 0; i < 2; i++) {
         if (outputs[i].fd >= 0) close(outputs[i].fd);
     }
     if (!call.stop) {
         lua_pushlstring(L, outputs[0].data ? outputs[0].data : "", outputs[0].len);
-        if (WIFEXITED(status)) lua_pushinteger(L, WEXITSTATUS(status));
+        if (!killed_early && WIFEXITED(status)) lua_pushinteger(L, WEXITSTATUS(status));
         else lua_pushnil(L);
         lua_pushlstring(L, outputs[1].data ? outputs[1].data : "", outputs[1].len);
+        lua_pushboolean(L, truncated);
     }
     free(outputs[0].data);
     free(outputs[1].data);
-    return call.stop ? stop_error(L) : 3;
+    return call.stop ? stop_error(L) : 4;
+
+err_out:
+    if (envp != environ) {
+        for (size_t i = 0; i < env_count; i++) free(envp[i]);
+        free(envp);
+    }
+    return luaL_error(L, "exec: %s", strerror(errno));
 }
 
 // Escapes a string for JSON (RFC 8259 control chars, '"', '\\'). Returns the input string

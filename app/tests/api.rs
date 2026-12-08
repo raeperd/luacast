@@ -572,3 +572,33 @@ fn a_row_whose_icon_is_an_application_shows_that_applications_icon() {
     let drawn = launcher.wait_for("the Chess icon", |s| s.rows.first().is_some_and(|row| row.icon.is_some()));
     assert_eq!(drawn.rows[0].icon.as_deref(), Some("/System/Applications/Chess.app"));
 }
+
+#[test]
+fn exec_accepts_cwd_stdin_env_timeout_and_max_bytes() {
+    let mut launcher = Launcher::start();
+    let sub = launcher.home.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    launcher.install(
+        "exec_opts.lua",
+        r#"return { search = function(q)
+            local pwd = luacast.exec("/bin/pwd", {}, { cwd = luacast.dir .. "/sub" }):gsub("\n", "")
+            local piped, st1 = luacast.exec("/bin/cat", {}, { stdin = "from-" .. q })
+            local env_out = luacast.exec("/bin/sh", { "-c", "printf '%s|%s' \"$LC_TEST\" \"$HOME\"" }, {
+                env = { LC_TEST = "yes", HOME = false },
+            })
+            local exact, st2, _, tr2 = luacast.exec("/usr/bin/printf", { "12345" }, { max_bytes = 5 })
+            local cut, st3, _, tr3 = luacast.exec("/usr/bin/printf", { "123456789" }, { max_bytes = 5 })
+            local _, st4, _, tr4 = luacast.exec("/bin/sleep", { "2" }, { timeout = 0.05 })
+            return { {
+                title = table.concat({
+                    pwd:match("[^/]+$"), piped, tostring(st1), env_out,
+                    exact, tostring(st2), tostring(tr2),
+                    cut, tostring(st3), tostring(tr3),
+                    tostring(st4), tostring(tr4),
+                }, " "),
+            } }
+        end }"#,
+    );
+    launcher.type_text("ok");
+    launcher.listed("sub from-ok 0 yes| 12345 0 false 12345 nil true nil false");
+}

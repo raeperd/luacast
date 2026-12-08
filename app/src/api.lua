@@ -235,14 +235,20 @@ local name, entry = init.name, init.entry
 local current_config, config_schema, effects, call_timeout = init.config, init.schema, {}, 5
 local home = os.getenv("HOME")
 
-local function exec(prog, args)
-  local argv = {}
-  for at, arg in ipairs(args or {}) do argv[at] = tostring(arg) end
-  return sys.exec(tostring(prog), table.unpack(argv))
-end
-
 local function expand(path)
   return path == "~" and home or (path:sub(1, 2) == "~/" and home .. path:sub(2) or path)
+end
+
+local function exec(prog, args, opts)
+  local argv = { tostring(prog) }
+  for at, arg in ipairs(args or {}) do argv[at + 1] = tostring(arg) end
+  if opts ~= nil then
+    if type(opts) ~= "table" then error("exec options must be a table", 0) end
+    if opts.cwd ~= nil then
+      opts = { cwd = expand(opts.cwd), stdin = opts.stdin, env = opts.env, timeout = opts.timeout, max_bytes = opts.max_bytes }
+    end
+  end
+  return sys.exec(argv, opts)
 end
 
 local function config_valid(field, v)
