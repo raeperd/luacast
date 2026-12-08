@@ -116,4 +116,4 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.open(target, how)` | Opens a path or URL as Finder would. `how` `"reveal"` shows a path in Finder and `"edit"` opens it in the text editor. `luacast://search?text=…` shows the launcher with that text, and `luacast://quit` quits | Nothing |
 | `luacast.best(rows, n)` | Picks the `n` rows the list would put first, by `score` | A list of rows |
 
-`print` writes to luacast's error output, and `require` finds Lua files beside the extension's own. `os.exit`, `os.setlocale`, `os.execute` and `io.popen` are removed: run a program with `luacast.exec`.
+`print` writes to luacast's error output, and `require` finds Lua files beside the extension's own. `os.exit`, `os.setlocale`, `os.execute` and `io.popen` are removed: run a program with `luacast.exec`. LuaLS type definitions (`---@meta`) are written to `~/.luacast/types/luacast.lua` on startup for editor completion and coding agents.

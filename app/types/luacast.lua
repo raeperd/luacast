@@ -1,0 +1,128 @@
+---@meta
+
+---@class LuacastSearchContext
+---@field keyword boolean `true` when the search matched one of this extension's keywords.
+---@field trigger? string The matched keyword when `keyword` is `true`.
+
+---@class LuacastCopy
+---@field kind "text" | "file" | "image"
+---@field text string Copied text, newline-separated file paths, or PNG file path.
+---@field size? { width: integer, height: integer } Image dimensions when `kind` is `"image"`.
+
+---@class LuacastAction
+---@field title string
+---@field run? fun()
+---@field url? string Path or URL opened as `luacast.open` does.
+---@field copy? string Text copied to the clipboard.
+---@field keep_open? boolean Keep the launcher open after running this action.
+---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
+---@field key? string Keyboard shortcut chord (e.g. `"cmd+backspace"`, `"cmd+p"`, `"ctrl+d"`).
+
+---@class LuacastRow
+---@field title string
+---@field subtitle? string
+---@field icon? string Path to an image or `.app` bundle, absolute or relative to the extension folder.
+---@field score? number Ranking score (highest first; defaults to `50`).
+---@field run? fun()
+---@field url? string Path or URL opened as `luacast.open` does.
+---@field copy? string Text copied to the clipboard.
+---@field keep_open? boolean Keep the launcher open after running the primary action.
+---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
+---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
+
+---@class LuacastExtension
+---@field keyword? string Single keyword that routes matching searches exclusively to this extension.
+---@field keywords? string[] List of keywords that route matching searches to this extension.
+---@field keyword_only? boolean Skip plain searches that do not start with one of this extension's keywords.
+---@field empty? boolean Also call `search("")` when the search field is empty.
+---@field debounce? number Milliseconds to wait before calling `search`; cancelled when a newer search starts.
+---@field search? fun(query: string, context: LuacastSearchContext): LuacastRow[]
+---@field query? fun(query: string): string?
+---@field copied? fun(copy: LuacastCopy)
+---@field settings? fun()
+---@field unload? fun()
+
+---@class LuacastExecOpts
+---@field cwd? string Working directory (`~` is expanded).
+---@field stdin? string Bytes written to the child's standard input.
+---@field env? table<string, string | false> Environment overrides (`false` unsets a variable).
+---@field timeout? number Per-command timeout in seconds (capped by the current call limit).
+---@field max_bytes? integer Maximum combined stdout + stderr bytes before terminating (default 16 MiB).
+
+---@class LuacastHttpOpts
+---@field method? string HTTP method (e.g. `"GET"`, `"POST"`, `"PUT"`, `"DELETE"`).
+---@field headers? table<string, string> Request headers.
+---@field body? string Raw request body.
+---@field json? any Value JSON-encoded as the request body (sets `Content-Type: application/json` if absent).
+---@field timeout? number Request timeout in seconds.
+
+---@class LuacastStat
+---@field real string Canonical resolved path.
+---@field modified number Modification time in seconds since the Unix epoch.
+---@field added number Added time in seconds since the Unix epoch.
+
+---@class LuacastExtensionInfo
+---@field name string
+---@field source "user" | "bundled"
+---@field path string
+---@field keywords string[]
+---@field status "ready" | "error" | "disabled"
+---@field load_ms? integer
+---@field error? string
+
+---@class LuacastHttp
+---@field get fun(url: string, opts?: LuacastHttpOpts): string, integer
+---@field request fun(url: string, opts?: LuacastHttpOpts): string, integer
+
+---@class LuacastJson
+---@field null table Read-only sentinel representing JSON `null`.
+---@field object fun(t?: table): table Marks a table to encode as `{}` when empty.
+---@field decode fun(text: string): any
+---@field encode fun(value: any): string
+
+---@class LuacastClipboard
+---@field write fun(text: string, kind?: "text" | "file" | "image")
+
+---@class LuacastUi
+---@field set_query fun(text: string)
+---@field refresh fun()
+
+---@class LuacastFs
+---@field expand fun(path: string): string
+---@field mkdir fun(path: string): boolean
+---@field stat fun(path: string): LuacastStat?
+---@field list fun(dir: string, order?: "newest"): string[]
+
+---@class LuacastPlist
+---@field read fun(path: string): any
+
+---@class LuacastUrl
+---@field encode fun(text: string): string
+
+---@class LuacastStore
+---@field get fun(key: string): any
+---@field set fun(key: string, value: any)
+---@field update fun(key: string, fn: fun(current: any): any): any
+
+---@class luacast
+---@field dir string Data folder path (default `~/.luacast`).
+---@field exec fun(program: string, args?: string[], opts?: LuacastExecOpts): string, integer?, string, boolean
+---@field sleep fun(ms: number): boolean
+---@field http LuacastHttp
+---@field json LuacastJson
+---@field clipboard LuacastClipboard
+---@field paste fun(text: string, kind?: "text" | "file" | "image")
+---@field notify fun(message: string)
+---@field ui LuacastUi
+---@field fs LuacastFs
+---@field plist LuacastPlist
+---@field running fun(): table<string, integer>
+---@field extensions fun(): LuacastExtensionInfo[]
+---@field config table<string, any>
+---@field url LuacastUrl
+---@field match fun(query: string, name: string, phrases?: string[], loose?: boolean): integer?
+---@field store LuacastStore
+---@field confirm fun(message: string): boolean
+---@field open fun(target: string, how?: "reveal" | "edit")
+---@field best fun(rows: table[], n: integer): table[]
+luacast = {}
