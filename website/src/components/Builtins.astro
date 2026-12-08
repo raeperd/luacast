@@ -23,9 +23,9 @@ const groups = [
     lead: "When the first word is a keyword such as <code>emoji</code> or <code>clip</code>, only that extension runs.",
     items: [
       ["emoji rocket", "🚀 rocket", "travel & places transport-air", "emoji", `Lists matching emoji. Return pastes one into the app you were in, if luacast has <a href="#permissions" class="text-ink underline hover:decoration-ink">Accessibility</a>, and otherwise copies it.`],
-      ["clip", "open dist/luacast.app", "just now · 1 line", "clipboard", `Clipboard history, on by default: the last 200 copies, in <code>~/.luacast/clipboard.json</code>, but not what an app marks concealed or transient. <code>"clipboard_history": false</code> turns it off.`],
+      ["clip", "open dist/luacast.app", "just now · 1 line", "clipboard", `Clipboard history, on by default: the last 200 copies, kept on your Mac, but not what an app marks concealed or transient. <code>"clipboard_history": false</code> turns it off.`],
       ["file invoice", "invoice.pdf", "~/Documents", "files", "Asks Spotlight for files in your home folder."],
-      ["uninstall keynote", "Uninstall Keynote", "3 leftover items", "uninstall", "Moves an app and its leftovers in <code>~/Library</code> to the Trash, after you confirm, with <code>/usr/bin/trash</code>, which first appeared in macOS 15."],
+      ["uninstall keynote", "Uninstall Keynote", "3 leftover items", "uninstall", "Moves an app and its leftovers in <code>~/Library</code> to the Trash, after you confirm. Needs macOS 15 or later."],
     ],
   },
 ];
@@ -44,7 +44,7 @@ const groups = [
           {items.map(([typed, row, subtitle, source, does]) => (
             <div class="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 sm:@lg:grid-cols-[9.5rem_minmax(0,1fr)]">
               <!-- The bar's caret after the text, still: this is typed, the row under it is returned. -->
-              <dt class="font-mono text-sm/6 font-medium after:ml-0.5 after:inline-block after:h-[1.1em] after:w-px after:bg-ink after:align-text-bottom sm:@lg:pt-4">{typed}</dt>
+              <dt class="font-mono text-sm/6 font-medium after:ml-0.5 after:inline-block after:h-[1.1em] after:border-l after:border-ink after:align-text-bottom sm:@lg:pt-4">{typed}</dt>
               <dd class="flex min-h-12 items-center gap-2.5 rounded-full bg-rule forced-colors:border forced-colors:border-[CanvasText] py-1.5 pr-3 pl-2 font-system sm:min-h-14 sm:gap-4 sm:py-2 sm:pr-4 sm:pl-3">
                 <Tile source={source} letter={row[0]} tone="bg-red-600 text-white" class="size-7 text-sm sm:size-9 sm:text-base" />
                 <span class="min-w-0 grow">

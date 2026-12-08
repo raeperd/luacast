@@ -9,6 +9,6 @@ const svg = named ?? icons[`../../../app/extensions/${source}/icon.svg`];
 
 <span
   aria-hidden="true"
-  class:list={["grid shrink-0 place-items-center rounded-md font-medium [&>svg]:size-2/3 [&>svg]:stroke-soft", size, svg ? "bg-page" : tone]}
+  class:list={["grid shrink-0 place-items-center rounded-md font-medium [&>svg]:size-2/3 [&>svg]:stroke-soft forced-colors:[&>svg]:stroke-[CanvasText]", size, svg ? "bg-page" : tone]}
   set:html={svg ?? letter}
 />

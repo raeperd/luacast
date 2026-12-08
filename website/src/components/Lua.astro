@@ -22,6 +22,19 @@ const hang = {
   line(node: { properties: Record<string, unknown> }, line: number) {
     node.properties.style = `--indent: ${lines[line - 1].match(/^ */)![0].length}ch`;
   },
+  // A path, a URL or a chain of names may wrap after a slash, or after a dot that a name, a dot,
+  // a slash or a call follows, where a browser does not break it by itself. A file's extension
+  // stays on its name.
+  span(node: { children: { type: string; value?: string }[] }) {
+    node.children = node.children.flatMap((child) =>
+      child.type === "text"
+        ? child.value!.split(/(?<=\/)(?=[^/])|(?<=\.)(?=\w+[./(])/).flatMap((part, index) => [
+            ...(index > 0 ? [{ type: "element", tagName: "wbr", properties: {}, children: [] }] : []),
+            { type: "text", value: part },
+          ])
+        : [child],
+    );
+  },
 };
 ---
 

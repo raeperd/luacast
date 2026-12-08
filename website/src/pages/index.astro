@@ -269,9 +269,8 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
         </div>
       </Section>
 
-      <section id="install" class="border-t border-rule py-12 sm:py-16 lg:py-28" style="view-timeline-name: --install">
-        <div class="mx-auto grid max-w-6xl items-start gap-x-12 gap-y-8 px-5 lg:grid-cols-[5fr_7fr]">
-          <h2 class="font-display text-h2 text-balance">Download it, or build it.</h2>
+      <Section id="install" title="Download it, or build it.">
+        <div class="mt-8 grid items-start gap-x-12 gap-y-8 lg:grid-cols-[5fr_7fr]">
           <!-- release.yml signs and notarizes the image on an Apple silicon runner. scripts/package.sh
                puts a link to the Applications folder beside the app, and an image built before it
                did holds the app alone. -->
@@ -281,7 +280,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
               <code>luacast.dmg</code> is v{version}{size && `, ${size},`} for macOS 11 or later on Apple silicon, signed and notarized, and can be behind what this page shows. Open it, drag luacast to your Applications folder, then open luacast.
             </p>
           </div>
-          <div class="flex flex-col gap-4">
+          <div class="flex min-w-0 flex-col gap-4">
             <h3 class="font-display text-h3">Or build it from source</h3>
             <p class="max-w-[46ch] text-soft">It builds the newest code in the repository, which is what this page shows. It needs three things.</p>
             <dl class="max-w-[46ch] border-t border-rule [&_a]:text-ink [&_a]:underline [&_a]:hover:decoration-ink">
@@ -297,8 +296,8 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
             <p class="max-w-[46ch] text-soft">
               If the build fails, <a href={`${repo}/issues`} class={link}>open an issue</a> with what <code>scripts/package.sh</code> printed.
             </p>
+            <Build repo={repo} />
           </div>
-          <Build repo={repo} />
           <!-- What to do once either way has installed it, before Help. The chord stays whole, and
                breaks between its keycaps only where a reader's letter spacing makes it wider than a
                phone. -->
@@ -316,7 +315,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
             </p>
           </div>
         </div>
-      </section>
+      </Section>
 
       <!-- When something goes wrong after installing: a phone's section row, the footer and every
            Accessibility link lead here. -->
