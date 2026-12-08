@@ -51,14 +51,16 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 
 | Field | What it does |
 | --- | --- |
-| `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when the keyword was typed, and `query` is then the text after it |
+| `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when a keyword was typed (`context.trigger` names which one), and `query` is then the text after it |
 | `query(query)` | Called before every search. Returns the text to search for in place of `query`, or nil to keep it |
 | `keyword` | A first word that sends the search to this extension alone |
+| `keywords` | A list of keywords (in addition to or in place of `keyword`) that route to this extension |
 | `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword` |
 | `empty` | `true` also calls `search` when nothing is typed |
 | `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
 | `settings()` | Called when ⌘, is pressed in the launcher |
+| `unload()` | Called (1 s limit) before the extension's Lua state closes on reload, disable or removal |
 
 ### Rows
 
@@ -103,6 +105,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
 | `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
 | `luacast.running()` | Lists running applications | A map of bundle path to process ID |
+| `luacast.extensions()` | Lists loaded, errored and disabled extensions | A list of `{ name, source, path, keywords, status, load_ms, error }` tables |
 | `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped | The key's value, or nil |
 | `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 40 anywhere inside, 20 its letters in order (only when `loose` is `true`), or nil |
 | `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |

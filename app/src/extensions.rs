@@ -18,6 +18,7 @@ use crate::{Event, Search, config, snapshot};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
+const UNLOAD_TIMEOUT: Duration = Duration::from_secs(1);
 const API_LUA: &str = include_str!("api.lua");
 
 // lua.c says what the first two do; the third is Lua's own.
@@ -50,12 +51,57 @@ impl Extension {
 
 #[derive(Clone, serde::Deserialize)]
 struct Declared {
-    keyword: Option<String>,
+    #[serde(default)]
+    keywords: Vec<String>,
     keyword_only: bool,
     query: bool,
     empty: bool,
     copied: bool,
     settings: bool,
+    #[serde(default)]
+    unload: bool,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct ExtensionInfo {
+    name: String,
+    source: &'static str,
+    path: String,
+    keywords: Vec<String>,
+    status: &'static str,
+    load_ms: Option<u64>,
+    error: Option<String>,
+}
+
+struct Registry {
+    entries: Mutex<BTreeMap<String, ExtensionInfo>>,
+    version: AtomicU64,
+}
+
+impl Registry {
+    fn new() -> Self {
+        Self { entries: Mutex::default(), version: AtomicU64::new(1) }
+    }
+
+    fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
+    }
+
+    fn snapshot(&self) -> Value {
+        let list: Vec<ExtensionInfo> = self.entries.lock().unwrap().values().cloned().collect();
+        serde_json::to_value(list).unwrap_or_else(|_| Value::Array(Vec::new()))
+    }
+
+    fn set(&self, info: ExtensionInfo) {
+        self.entries.lock().unwrap().insert(info.name.clone(), info);
+        self.version.fetch_add(1, Ordering::Release);
+    }
+
+    fn remove(&self, name: &str) {
+        if self.entries.lock().unwrap().remove(name).is_some() {
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -90,6 +136,8 @@ struct Vm {
     current: Arc<AtomicU64>,
     lua: *mut c_void,
     config_version: Cell<u64>,
+    registry: Arc<Registry>,
+    registry_version: Cell<u64>,
 }
 
 impl Drop for Vm {
@@ -114,6 +162,14 @@ impl Vm {
             }
             sent_config = Some(ver);
         }
+        let mut sent_registry = None;
+        let rver = self.registry.version();
+        if self.registry_version.get() != rver {
+            if let Some(obj) = req.as_object_mut() {
+                obj.entry("extensions").or_insert_with(|| self.registry.snapshot());
+            }
+            sent_registry = Some(rver);
+        }
         let (req, mut out, mut len) = (req.to_string(), std::ptr::null(), 0);
         let status = unsafe {
             lc_call(
@@ -134,6 +190,9 @@ impl Vm {
             0 => {
                 if let Some(ver) = sent_config {
                     self.config_version.set(ver);
+                }
+                if let Some(rver) = sent_registry {
+                    self.registry_version.set(rver);
                 }
                 let reply: Reply = serde_json::from_slice(text()).map_err(|e| Failed(e.to_string()))?;
                 apply_effects(reply.effects);
@@ -187,6 +246,7 @@ pub struct Engine {
     dir: PathBuf,
     bundled: Option<PathBuf>,
     extensions: Mutex<BTreeMap<String, Extension>>,
+    registry: Arc<Registry>,
     current: Arc<AtomicU64>,
 }
 
@@ -197,8 +257,13 @@ impl Engine {
         let bundled = std::env::var_os("LUACAST_BUILTIN_DIR")
             .map(PathBuf::from)
             .or_else(|| Some(std::env::current_exe().ok()?.parent()?.join("../Resources/extensions")));
-        let engine =
-            Arc::new(Self { dir, bundled, extensions: Mutex::default(), current: Arc::new(AtomicU64::new(0)) });
+        let engine = Arc::new(Self {
+            dir,
+            bundled,
+            extensions: Mutex::default(),
+            registry: Arc::new(Registry::new()),
+            current: Arc::new(AtomicU64::new(0)),
+        });
         let watcher = engine.clone();
         thread::spawn(move || watcher.boot_and_watch());
         engine
@@ -286,21 +351,21 @@ impl Engine {
             query = rx.recv().ok().flatten().unwrap_or(query);
         }
         let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
-        let kw = exts.iter().any(|e| e.declared.keyword.as_deref() == Some(first)).then_some(first);
+        let kw = exts.iter().any(|e| e.declared.keywords.iter().any(|k| k == first)).then_some(first);
         let text = if kw.is_some() { rest.trim() } else { query.trim() };
         let (tx, rx) = mpsc::channel();
         let matching = exts.iter().filter(|e| {
             kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
-                e.declared.keyword.as_deref() == Some(k)
+                e.declared.keywords.iter().any(|ek| ek == k)
             })
         });
         for ext in matching {
-            let (q, has_kw, tx) = (text.to_string(), kw.is_some(), tx.clone());
+            let (q, has_kw, trigger, tx) = (text.to_string(), kw.is_some(), kw.map(str::to_string), tx.clone());
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
                     return;
                 }
-                let req = json!({ "op": "search", "query": q, "keyword": has_kw });
+                let req = json!({ "op": "search", "query": q, "keyword": has_kw, "trigger": trigger });
                 if let Some(found) = vm.call(seq, req) {
                     _ = tx.send(found);
                 }
@@ -391,42 +456,88 @@ impl Engine {
         }
     }
 
+    fn find_entry(&self, name: &str) -> Option<(&'static str, PathBuf)> {
+        let candidates = [(Some(self.dir.as_path()), "user"), (self.bundled.as_deref(), "bundled")];
+        candidates.into_iter().find_map(|(dir, source)| {
+            let path = dir?.join(name);
+            let entry = if path.is_dir() { path.join("init.lua") } else { path };
+            (entry.is_file() && entry.extension().is_some_and(|e| e == "lua")).then_some((source, entry))
+        })
+    }
+
     fn reload_many<'a>(&self, names: impl IntoIterator<Item = &'a str>) {
         let disabled = &config::get().disabled;
         let mut loading = Vec::new();
         for name in names {
+            let found = self.find_entry(name);
             if disabled.contains(name) {
-                if self.extensions.lock().unwrap().remove(name).is_some() {
+                let prev = self.extensions.lock().unwrap().remove(name);
+                let had = prev.is_some();
+                retire(prev);
+                if let Some((source, entry)) = found {
+                    self.registry.set(ExtensionInfo {
+                        name: name.into(),
+                        source,
+                        path: entry.display().to_string(),
+                        keywords: Vec::new(),
+                        status: "disabled",
+                        load_ms: None,
+                        error: None,
+                    });
+                } else {
+                    self.registry.remove(name);
+                }
+                if had {
                     crate::emit(Event::Status(None, format!("Disabled {name}")));
                 }
                 continue;
             }
-            let entry = self.dirs().find_map(|dir| {
-                let path = dir.join(name);
-                let entry = if path.is_dir() { path.join("init.lua") } else { path };
-                (entry.is_file() && entry.extension().is_some_and(|e| e == "lua")).then_some(entry)
-            });
-            let Some(entry) = entry else {
-                self.extensions.lock().unwrap().remove(name);
+            let Some((source, entry)) = found else {
+                retire(self.extensions.lock().unwrap().remove(name));
+                self.registry.remove(name);
                 crate::emit(Event::Status(None, format!("Removed {name}")));
                 continue;
             };
+            // Run the outgoing VM's `unload()` before booting its replacement so flushed state is visible.
+            let prev = self.extensions.lock().unwrap().remove(name);
+            retire(prev);
             let started = Instant::now();
             let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
-            let (current, thread_name) = (self.current.clone(), name.to_string());
-            thread::spawn(move || run_vm(thread_name, entry, current, loaded, queue));
-            loading.push((name.to_string(), started, jobs, load_result));
+            let (current, registry, thread_name, path_str) =
+                (self.current.clone(), self.registry.clone(), name.to_string(), entry.display().to_string());
+            thread::spawn(move || run_vm(thread_name, entry, current, registry, loaded, queue));
+            loading.push((name.to_string(), source, path_str, started, jobs, load_result));
         }
-        for (name, started, jobs, load_result) in loading {
+        for (name, source, path, started, jobs, load_result) in loading {
             match load_result.recv() {
                 Ok(Ok(declared)) => {
+                    let ms = started.elapsed().as_millis() as u64;
+                    let keywords = declared.keywords.clone();
                     self.extensions.lock().unwrap().insert(name.clone(), Extension { jobs, declared });
-                    crate::emit(Event::Status(None, format!("Loaded {name} in {} ms", started.elapsed().as_millis())));
+                    self.registry.set(ExtensionInfo {
+                        name: name.clone(),
+                        source,
+                        path,
+                        keywords,
+                        status: "ready",
+                        load_ms: Some(ms),
+                        error: None,
+                    });
+                    crate::emit(Event::Status(None, format!("Loaded {name} in {ms} ms")));
                 }
                 other => {
                     self.extensions.lock().unwrap().remove(&name);
                     if let Ok(Err(msg)) = other {
-                        let line = msg.lines().next().unwrap_or_default();
+                        let line = msg.lines().next().unwrap_or_default().to_string();
+                        self.registry.set(ExtensionInfo {
+                            name: name.clone(),
+                            source,
+                            path,
+                            keywords: Vec::new(),
+                            status: "error",
+                            load_ms: None,
+                            error: Some(msg),
+                        });
                         crate::emit(Event::Status(None, format!("Error in {name}: {line}")));
                     }
                 }
@@ -435,10 +546,21 @@ impl Engine {
     }
 }
 
+fn retire(prev: Option<Extension>) {
+    let Some(ext) = prev.filter(|e| e.declared.unload) else { return };
+    let (tx, rx) = mpsc::channel();
+    ext.send(move |vm| {
+        _ = vm.invoke(None, UNLOAD_TIMEOUT, json!({ "op": "unload" }));
+        _ = tx.send(());
+    });
+    _ = rx.recv_timeout(UNLOAD_TIMEOUT + Duration::from_millis(200));
+}
+
 fn run_vm(
     name: String,
     entry: PathBuf,
     current: Arc<AtomicU64>,
+    registry: Arc<Registry>,
     loaded: mpsc::Sender<Result<Declared, String>>,
     queue: mpsc::Receiver<Job>,
 ) {
@@ -447,6 +569,8 @@ fn run_vm(
         current,
         lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) },
         config_version: Cell::new(0),
+        registry,
+        registry_version: Cell::new(0),
     };
     let (dir, schema) = (config::data_dir(), config::schema());
     let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "schema": schema });
