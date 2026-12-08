@@ -667,3 +667,49 @@ fn fs_mkdir_store_update_and_debounce_work() {
     launcher.listed("abc:1:true");
     assert!(!launcher.data().join("helpers.json.tmp").exists());
 }
+
+#[test]
+fn notify_keep_open_refresh_and_set_query_update_launcher_in_place() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "stay.lua",
+        r#"local count = 0
+        return {
+            keyword = "stay",
+            keyword_only = true,
+            search = function(q)
+                return { {
+                    title = q .. " #" .. count,
+                    keep_open = true,
+                    run = function()
+                        count = count + 1
+                        luacast.notify("Bumped to " .. count)
+                        luacast.ui.refresh()
+                    end,
+                    actions = {
+                        {
+                            title = "Jump",
+                            keep_open = true,
+                            run = function() luacast.ui.set_query("stay next") end,
+                        },
+                    },
+                } }
+            end,
+        }"#,
+    );
+    launcher.send("toggle");
+    launcher.type_text("stay top");
+    let before = launcher.listed("top #0").runs_finished;
+    launcher.send("enter");
+    launcher.ran(before);
+    let refreshed = launcher.listed("top #1");
+    assert!(refreshed.visible);
+    assert_eq!(refreshed.status, "Bumped to 1");
+
+    let before_jump = refreshed.runs_finished;
+    launcher.send("action 1");
+    launcher.ran(before_jump);
+    let jumped = launcher.listed("next #1");
+    assert!(jumped.visible);
+    assert_eq!(jumped.query, "stay next");
+}

@@ -342,6 +342,18 @@ local api = {
   },
   clipboard = { write = copy_effect("clipboard.write", false) },
   paste = copy_effect("paste", true),
+  notify = function(message)
+    effects[#effects + 1] = { kind = "notify", message = tostring(message) }
+  end,
+  ui = {
+    set_query = function(text)
+      if type(text) ~= "string" then error("ui.set_query expects a string", 0) end
+      effects[#effects + 1] = { kind = "set_query", text = text }
+    end,
+    refresh = function()
+      effects[#effects + 1] = { kind = "refresh" }
+    end,
+  },
   fs = {
     expand = expand,
     mkdir = function(path) return sys.fs_mkdir(expand(path)) end,
@@ -554,10 +566,11 @@ local function search(query, keyword)
     table.remove(buckets, 1)
   end
   for at, item in ipairs(type(found) == "table" and found or {}) do
-    local title, actions, fns = item.title .. "", {}, {}
+    local title, actions, action_meta, fns = item.title .. "", {}, {}, {}
     fns[0] = make_action(item, title)
     for n, extra in ipairs(item.actions or {}) do
       actions[n], fns[n] = extra.title .. "", make_action(extra, extra.title)
+      action_meta[n] = { keep_open = extra.keep_open == true }
     end
     next_id = next_id + 1
     callbacks[next_id], bucket[at] = fns, next_id
@@ -570,6 +583,8 @@ local function search(query, keyword)
       subtitle = subtitle,
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,
+      keep_open = item.keep_open == true,
+      action_meta = action_meta,
       score = item.score or 50,
     }
   end
