@@ -9,32 +9,33 @@ interface Props {
   repo: string;
 }
 const { repo } = Astro.props;
-// Each command but the last ends in &&, so the pasted lines stop at the first one that fails: a
-// clone that fails never builds an older folder.
-const commands = [`git clone ${repo} &&`, "cd luacast &&", "scripts/package.sh &&", "open dist/luacast.app"];
+// One command line, joined by && so it stops at the first step that fails: a clone that fails
+// never builds an older folder. The backslashes break it into lines that each read as a step and
+// each fit a 320px phone, the URL's the longest.
+const commands = ["git clone \\", `${repo} \\`, "&& cd luacast \\", "&& scripts/package.sh \\", "&& open dist/luacast.app"];
 // The note and the commands are one block of code, in one type.
 const type = "font-mono text-[0.8125rem]/6 max-sm:tracking-[-0.03em] sm:text-base/8";
 ---
 
 <!-- Ground and a rule, like the folder above: the one solid bar in this section is the download. -->
-<figure aria-label="Build commands" class="w-full min-w-0 rounded-xl border border-rule bg-ground px-3 py-4 sm:p-7">
+<!-- Under xs it takes 8px of the page's margin on each side, which the URL's line needs. -->
+<figure aria-label="Build commands" class="w-full min-w-0 max-xs:-mx-2 max-xs:w-[calc(100%+1rem)] rounded-xl border border-rule bg-ground px-3 py-4 sm:p-7">
   <!-- A phone cannot run the commands. -->
   <figcaption class="text-sm text-soft">
-    <span class="pointer-coarse:hidden">Click the commands or Tab to them, press <Keys chord="⌘A" /> then <Keys chord="⌘C" />, and paste them into Terminal.</span>
+    <span class="pointer-coarse:hidden">Click or Tab into the commands, press <Keys chord="⌘A" />, <Keys chord="⌘C" />, and paste them into Terminal.</span>
     <span class="hidden pointer-coarse:inline">Run these in Terminal on your Mac.</span>
   </figcaption>
   <!-- Over the commands and naming its own, so it is read as a note on no other, in two lines
        that each fit a 320px phone. The time is one build on an M1 Pro with no crate downloaded
        yet: 123 seconds, the clone included. -->
   <p class:list={[type, "mt-3 text-soft"]}># package.sh builds .app and .dmg,<br /># about 2 minutes the first time</p>
-  <!-- A phone's letters sit a third of a pixel closer, so the clone command is two lines at 390px
-       and three at 320px. The field is as tall as its lines. Where a browser cannot size it so, a
-       phone's is six lines tall, for the clone's three, and nothing shows a scrollbar. -->
+  <!-- A phone's letters sit a third of a pixel closer, so no line wraps at 320px. The field is as
+       tall as its lines, and nothing shows a scrollbar. -->
   <textarea
     readonly
     rows={commands.length}
     aria-label="Commands to paste into Terminal"
-    class:list={[type, "-mx-1.5 block field-sizing-content w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md px-1.5 not-supports-[field-sizing:content]:max-sm:h-[6lh]"]}
+    class:list={[type, "-mx-1.5 block field-sizing-content w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md px-1.5"]}
     >{commands.join("\n")}</textarea
   >
 </figure>

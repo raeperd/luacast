@@ -375,11 +375,21 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
             </details>
           </div>
         </div>
-        <!-- The page ends on the hero's bar, empty, as the app icon draws it. -->
+        <!-- The page ends on the hero's bar, and what it holds is the page's first action again: the
+             download, or where a .dmg cannot open, the page sent to a Mac. The whole bar is the
+             link. Its radius is the hero's, for the phone's label on two lines. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
-          <div aria-hidden="true" class="flex items-center gap-[0.4em] rounded-l-full bg-bar forced-colors:border forced-colors:border-[CanvasText] py-[0.45em] pl-[0.35em] text-on-bar">
-            <Crescent class="size-[1.2em] shrink-0" />
-          </div>
+          {
+            [
+              [`${repo}/releases/latest/download/luacast.dmg`, "Download for Apple silicon", "phone:hidden"],
+              [`mailto:?subject=${encodeURIComponent("luacast, a minimal launcher for macOS")}&body=${encodeURIComponent(Astro.site!.href)}`, "Send this page to my Mac", "hidden phone:flex"],
+            ].map(([href, label, shown]) => (
+              <a href={href} class:list={[shown, "flex items-center gap-[0.4em] rounded-l-[1.1em] bg-bar py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight text-balance text-on-bar hover:bg-bar/85 active:bg-bar/70 forced-colors:border forced-colors:border-[ButtonText]"]}>
+                <Crescent class="size-[1.2em] shrink-0" />
+                {label}
+              </a>
+            ))
+          }
         </div>
       </section>
     </main>
