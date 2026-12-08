@@ -73,7 +73,8 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `run` | A function to call |
 | `url` | A path or URL to open, as `luacast.open` does |
 | `copy` | Text to copy |
-| `actions` | More actions for the ⌘K menu: a list of tables with a `title` and one of `run`, `url` and `copy` |
+| `keep_open` | `true` keeps the launcher open when the row or action runs |
+| `actions` | More actions for the ⌘K menu: a list of tables with a `title`, one of `run`, `url` and `copy`, and optionally `keep_open` |
 
 ### The `luacast` table
 
@@ -92,6 +93,9 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.json.encode(value)` | Writes a value as indented JSON with sorted keys | The JSON text |
 | `luacast.clipboard.write(text, kind)` | Copies `text`. `kind` `"file"` copies the files at the paths in `text`, one a line, and `"image"` the PNG at that path | Nothing |
 | `luacast.paste(text, kind)` | Copies as `clipboard.write` does, hides the launcher and pastes into the app in front | Nothing |
+| `luacast.notify(message)` | Shows a message in the launcher's status bar | Nothing |
+| `luacast.ui.set_query(text)` | Shows the launcher with `text` in the search field and searches for it | Nothing |
+| `luacast.ui.refresh()` | Re-runs the current search in place | Nothing |
 | `luacast.fs.expand(path)` | Replaces a leading `~` with your home folder | The path |
 | `luacast.fs.mkdir(path)` | Creates a folder and any missing parent folders | `true` |
 | `luacast.fs.stat(path)` | Looks up a file or folder | `{ real, modified, added }`, the resolved path and two times in seconds since 1970, or nil when nothing is there |

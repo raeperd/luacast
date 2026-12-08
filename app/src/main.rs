@@ -32,6 +32,8 @@ pub enum Event {
     Config,
     Hide,
     Link(String),
+    SetQuery(String),
+    Refresh,
 }
 
 /// What became of the live search with that sequence number. The rows are all it has found so
@@ -247,6 +249,11 @@ impl Launcher {
             Event::Config => self.apply_config(),
             Event::Hide => self.hide(),
             Event::Link(url) => self.open_url(&url),
+            Event::SetQuery(text) => self.show_search(&text),
+            Event::Refresh => {
+                let query = self.typed();
+                self.search(query);
+            }
             Event::Search(..) | Event::Status(..) => {}
         }
     }
@@ -385,8 +392,14 @@ impl Launcher {
         let Some(row) = self.rows.get(self.selected).filter(|r| self.expanded && extra <= r.actions.len()) else {
             return;
         };
+        let keep_open =
+            if extra == 0 { row.keep_open } else { row.action_meta.get(extra - 1).is_some_and(|m| m.keep_open) };
         self.engine.run(&row.source, row.id, extra);
-        self.hide();
+        if keep_open {
+            self.menu = None;
+        } else {
+            self.hide();
+        }
     }
 
     fn icon<'a>(&'a self, row: &'a Row) -> Option<(&'a str, &'a Image)> {

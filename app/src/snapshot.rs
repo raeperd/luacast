@@ -28,6 +28,12 @@ pub struct Snapshot {
     pub config: serde_json::Map<String, serde_json::Value>,
 }
 
+#[derive(Clone, Default, Serialize, Deserialize, Debug)]
+pub struct ActionMeta {
+    #[serde(default)]
+    pub keep_open: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Row {
     pub source: String,
@@ -37,5 +43,9 @@ pub struct Row {
     pub subtitle: String,
     pub icon: Option<String>,
     pub actions: Vec<String>,
+    #[serde(default, skip_serializing)]
+    pub keep_open: bool,
+    #[serde(default, skip_serializing)]
+    pub action_meta: Vec<ActionMeta>,
     pub score: f64,
 }

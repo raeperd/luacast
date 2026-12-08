@@ -64,6 +64,9 @@ enum Effect {
     Clipboard { text: String, media: Option<String>, paste: bool },
     Link { url: String },
     ConfigSet { key: String, value: Value },
+    Notify { message: String },
+    SetQuery { text: String },
+    Refresh,
 }
 
 #[derive(serde::Deserialize)]
@@ -473,6 +476,9 @@ fn apply_effects(effects: Vec<Effect>) {
             }
             Effect::Link { url } => crate::emit(Event::Link(url)),
             Effect::ConfigSet { key, value } => config::set(&key, value),
+            Effect::Notify { message } => crate::emit(Event::Status(None, message)),
+            Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
+            Effect::Refresh => crate::emit(Event::Refresh),
         }
     }
 }
