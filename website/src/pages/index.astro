@@ -377,16 +377,21 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
         </div>
         <!-- The page ends on the hero's bar, and what it holds is the page's first action again: the
              download, or where a .dmg cannot open, the page sent to a Mac. The whole bar is the
-             link. Its radius is the hero's, for the phone's label on two lines. -->
+             link, and the glyph after its label says what the link does, where the hero's bar holds
+             a headline. Its radius is the hero's, for the phone's label on two lines. The bar runs
+             off the page's right edge, so its focus ring is drawn inside it. -->
         <div class="pt-14 pb-20 pl-[max(1.25rem,calc(50%-34.75rem))] text-h1 lg:pt-20 lg:pb-28">
           {
             [
-              [`${repo}/releases/latest/download/luacast.dmg`, "Download for Apple silicon", "phone:hidden"],
-              [`mailto:?subject=${encodeURIComponent("luacast, a minimal launcher for macOS")}&body=${encodeURIComponent(Astro.site!.href)}`, "Send this page to my Mac", "hidden phone:flex"],
-            ].map(([href, label, shown]) => (
-              <a href={href} class:list={[shown, "flex items-center gap-[0.4em] rounded-l-[1.1em] bg-bar py-[0.45em] pl-[0.35em] font-display leading-none font-bold tracking-tight text-balance text-on-bar hover:bg-bar/85 active:bg-bar/70 forced-colors:border forced-colors:border-[ButtonText]"]}>
+              [`${repo}/releases/latest/download/luacast.dmg`, "Download for Apple silicon", "phone:hidden", "M12 3.5v12M6 10l6 6 6-6M4.5 20.5h15"],
+              [`mailto:?subject=${encodeURIComponent("luacast, a minimal launcher for macOS")}&body=${encodeURIComponent(Astro.site!.href)}`, "Send this page to my Mac", "hidden phone:flex", "M3.5 6.5h17v11h-17zM4 7l8 6.5L20 7"],
+            ].map(([href, label, shown, glyph]) => (
+              <a href={href} class:list={[shown, "flex items-center gap-[0.4em] rounded-l-[1.1em] bg-bar py-[0.45em] pr-[0.5em] pl-[0.35em] font-display leading-none font-bold tracking-tight text-balance text-on-bar hover:bg-bar/85 focus-visible:-outline-offset-6 focus-visible:outline-on-bar active:bg-bar/70 forced-colors:border forced-colors:border-[ButtonText]"]}>
                 <Crescent class="size-[1.2em] shrink-0" />
                 {label}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-[0.85em] shrink-0">
+                  <path d={glyph} />
+                </svg>
               </a>
             ))
           }

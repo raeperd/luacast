@@ -40,9 +40,10 @@
   --text-h3--letter-spacing: -0.025em;
 }
 
-/* A screen that cannot open a .dmg: a phone or tablet, or a window as narrow as one. */
+/* A screen that cannot open a .dmg: a phone or tablet, told apart by a touch screen as its only
+   input. Width says nothing here, since a Mac window can be as narrow as a phone. */
 @custom-variant phone {
-  @media (width < 40rem), (pointer: coarse) {
+  @media (pointer: coarse) and (hover: none) {
     @slot;
   }
 }
