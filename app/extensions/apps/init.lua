@@ -61,59 +61,104 @@ local function bundle(path, name, modified)
     local other = text(k)
     if other and other:lower() ~= name:lower() and other ~= names[#names] then names[#names + 1] = other end
   end
-  known = { modified = modified, id = text("CFBundleIdentifier"), names = names, version = text("CFBundleShortVersionString") }
+  local id = text("CFBundleIdentifier")
+  local id_lower = id and id:lower() or nil
+  known = {
+    modified = modified, id = id, id_lower = id_lower,
+    id_no_com = id_lower and id_lower:match("^com%.(.*)$") or nil,
+    names = names, version = text("CFBundleShortVersionString"),
+  }
   bundles[path] = known
   return known
+end
+
+local learned_paths = {}
+for path in pairs(learned.usage) do learned_paths[path] = true end
+for _, opens in pairs(learned.picks) do for path in pairs(opens) do learned_paths[path] = true end end
+
+-- Cache discovered apps while scope folders and their subfolders keep the same modification times.
+local scan_cache = nil
+local function scan_apps()
+  local scope_list = scopes()
+  local key = table.concat(scope_list, "\0")
+  if scan_cache and scan_cache.key == key then
+    local valid = true
+    for _, w in ipairs(scan_cache.watched) do
+      local st = luacast.fs.stat(w.path)
+      if (st and st.modified) ~= w.modified then valid = false; break end
+    end
+    if valid then return scan_cache.apps end
+  end
+  local watched, apps, seen = {}, {}, {}
+  local function watch(path)
+    local st = luacast.fs.stat(path)
+    watched[#watched + 1] = { path = path, modified = st and st.modified or nil }
+    return st
+  end
+  local function add(path, st)
+    st = st or luacast.fs.stat(path)
+    if not st or seen[st.real] then return end
+    seen[st.real] = true
+    local name = path:match("([^/]+)%.app$")
+    apps[#apps + 1] = { name = name, path = path, real = st.real, added = st.added, bundle = bundle(path, name, st.modified) }
+  end
+  for _, scope in ipairs(scope_list) do
+    local st = watch(scope)
+    if scope:match("%.app$") then add(scope, st)
+    elseif st then
+      for _, entry in ipairs(luacast.fs.list(scope)) do
+        local path = scope .. "/" .. entry
+        if entry:match("%.app$") then add(path)
+        else
+          local inner_list = luacast.fs.list(path)
+          if #inner_list > 0 then
+            watch(path)
+            for _, inner in ipairs(inner_list) do
+              if inner:match("%.app$") then add(path .. "/" .. inner) end
+            end
+          else
+            -- Watch empty subdirectories too so adding an app to one invalidates the cache.
+            local sub = luacast.fs.stat(path)
+            if sub then watched[#watched + 1] = { path = path, modified = sub.modified } end
+          end
+        end
+      end
+    end
+  end
+  scan_cache = { key = key, watched = watched, apps = apps }
+  return apps
 end
 
 local function list()
   local aliases, hidden, favorites = luacast.config.aliases or {}, {}, {}
   for _, name in ipairs(luacast.config.hidden or {}) do hidden[name] = true end
   for at, name in ipairs(luacast.config.favorites or {}) do favorites[name] = favorites[name] or at end
-  local apps, seen, copies = {}, {}, {}
-  local function add(path)
-    local stat = luacast.fs.stat(path)
-    if not stat or seen[stat.real] then return end
-    seen[stat.real] = true
-    local name = path:match("([^/]+)%.app$")
-    if hidden[name] then return end
-    local learnt = learned.usage[path] ~= nil
-    for _, opens in pairs(learned.picks) do learnt = learnt or opens[path] ~= nil end
-    copies[name] = (copies[name] or 0) + 1
-    apps[#apps + 1] = {
-      name = name, path = path, real = stat.real, alias = aliases[name],
-      bundle = bundle(path, name, stat.modified), favorite = favorites[name],
-      learned = learnt, new = os.time() - stat.added < 5 * 60, at = #apps,
-    }
-  end
-  for _, scope in ipairs(scopes()) do
-    if scope:match("%.app$") then add(scope)
-    else
-      for _, entry in ipairs(luacast.fs.list(scope)) do
-        local path = scope .. "/" .. entry
-        if entry:match("%.app$") then add(path)
-        else
-          for _, inner in ipairs(luacast.fs.list(path)) do
-            if inner:match("%.app$") then add(path .. "/" .. inner) end
-          end
-        end
-      end
+  local now, apps, copies = os.time(), {}, {}
+  for _, raw in ipairs(scan_apps()) do
+    local name = raw.name
+    if not hidden[name] then
+      copies[name] = (copies[name] or 0) + 1
+      apps[#apps + 1] = {
+        name = name, path = raw.path, real = raw.real, alias = aliases[name],
+        bundle = raw.bundle, favorite = favorites[name],
+        learned = learned_paths[raw.path] == true, new = now - raw.added < 5 * 60, at = #apps,
+      }
     end
   end
   for _, app in ipairs(apps) do app.duplicate = copies[app.name] > 1 end
   return apps
 end
 
-local function match(query, needle, app)
+local function match(query, needle, has_dot, app)
   local best = luacast.match(query, app.name, nil, true)
   local function consider(s) if s and (not best or s > best) then best = s end end
   for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true)) end
-  if app.bundle.id then
-    local id = app.bundle.id:lower()
-    for _, form in ipairs({ id, id:match("^com%.(.*)$") }) do
-      if form == needle then consider(100); break
-      -- Prefix match on an identifier requires a dot, so `a` does not match every `apple.*` app.
-      elseif needle:find(".", 1, true) and form:sub(1, #needle) == needle then consider(30); break end
+  local id = app.bundle.id_lower
+  if id then
+    if id == needle or app.bundle.id_no_com == needle then consider(100)
+    -- Prefix match on an identifier requires a dot, so `a` does not match every `apple.*` app.
+    elseif has_dot and (id:sub(1, #needle) == needle or (app.bundle.id_no_com and app.bundle.id_no_com:sub(1, #needle) == needle)) then
+      consider(30)
     end
   end
   if app.alias then
@@ -127,11 +172,17 @@ end
 local pids, asked = {}, nil
 local function running(now)
   if now or asked ~= os.time() then
-    local found = {}
-    for path, pid, state in luacast.exec("/usr/bin/lsappinfo", { "list" }):gmatch('bundle path="([^\n]*)"%s*\n[^\n]*\n%s*pid = (%d+)([^\n]*)') do
-      if not state:find("(terminated)", 1, true) then found[path] = pid end
+    local fast = luacast.running and luacast.running()
+    if fast then
+      pids = fast
+    else
+      local found = {}
+      for path, pid, state in luacast.exec("/usr/bin/lsappinfo", { "list" }):gmatch('bundle path="([^\n]*)"%s*\n[^\n]*\n%s*pid = (%d+)([^\n]*)') do
+        if not state:find("(terminated)", 1, true) then found[path] = pid end
+      end
+      pids = found
     end
-    pids, asked = found, os.time()
+    asked = os.time()
   end
   return pids
 end
@@ -206,6 +257,7 @@ local function actions(app, pid)
         opens[app.path] = nil
         if not next(opens) then learned.picks[text] = nil end
       end
+      learned_paths[app.path] = nil
       save("picks"); save("usage")
     end)
   end
@@ -225,9 +277,11 @@ local function row(app, needle, pid)
       if needle ~= "" then
         learned.picks[needle] = learned.picks[needle] or {}
         count(learned.picks[needle], app.path)
+        learned_paths[app.path] = true
         save("picks")
       end
       count(learned.usage, app.path)
+      learned_paths[app.path] = true
       save("usage")
     end,
   }
@@ -251,8 +305,9 @@ return {
       for text, opens in pairs(learned.picks) do
         if text:sub(1, #needle) == needle then picked[#picked + 1] = opens end
       end
+      local has_dot = needle:find(".", 1, true) ~= nil
       for _, app in ipairs(list()) do
-        local matched = match(q, needle, app)
+        local matched = match(q, needle, has_dot, app)
         if matched then
           local picks = 0
           for _, opens in ipairs(picked) do picks = picks + decayed(opens, app.path) end
