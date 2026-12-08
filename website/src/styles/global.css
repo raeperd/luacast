@@ -40,6 +40,13 @@
   --text-h3--letter-spacing: -0.025em;
 }
 
+/* A screen that cannot open a .dmg: a phone or tablet, or a window as narrow as one. */
+@custom-variant phone {
+  @media (width < 40rem), (pointer: coarse) {
+    @slot;
+  }
+}
+
 :root {
   color-scheme: dark;
   scrollbar-color: var(--color-soft) transparent;
