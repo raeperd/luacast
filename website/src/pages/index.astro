@@ -20,13 +20,15 @@ const version = cargo.match(/^version = "(.*)"$/m)![1];
 const size = ({ "0.2.0": "14.9 MB" } as Record<string, string>)[version];
 const description =
   "A minimal launcher for macOS. A Rust core of about 1,400 lines, and most features are Lua files you can read and change.";
-// What the header and a phone's section row link to: an id, which names its view timeline too, and a label.
-const sections = [
-  ["features", "Features"],
-  ["extensions", "Extensions"],
-  ["files", "Setup"],
-  ["install", "Install"],
-  ["help", "Help"],
+// What a phone's section row links to: an id, which names its view timeline too, a label, and whether
+// the header links to it as well. The header keeps to what decides a download: Setup is under "See
+// all keys" and Help in the footer.
+const sections: [string, string, boolean][] = [
+  ["features", "Features", true],
+  ["extensions", "Extensions", true],
+  ["files", "Setup", false],
+  ["install", "Install", true],
+  ["help", "Help", false],
 ];
 // What is not built in, and what to do instead: first what luacast shipped and took out, with the
 // line that closes the list, then what it never had, under the line that opens it.
@@ -135,7 +137,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
         </a>
         <!-- The space between two links is their padding, so the short ones are 44px targets too. -->
         <nav aria-label="Sections" class="-mx-3 flex max-sm:hidden">
-          {sections.map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="p-3 text-soft hover:text-ink">{label}</a>)}
+          {sections.filter(([, , header]) => header).map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="p-3 text-soft hover:text-ink">{label}</a>)}
         </nav>
         <!-- Underlined as the page's other links out are: the links beside it stay on the page. -->
         <a href={repo} class:list={[link, "-mx-1 px-1 py-3"]}>GitHub</a>
@@ -160,11 +162,12 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
       <!-- A phone's header has no room for the section links, and its first screen none for a second
            row. So they start under the hero and stay at the top of the screen from there. The end
            links grow half as much as the rest, on their inner side, so the words are evenly apart
-           and start and end at the page's margin. The ring is drawn inside a link: the row is at
-           the screen's top edge. Links too wide for the screen, at a reader's own text size,
-           scroll sideways in the one row. -->
-      <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex overflow-x-auto border-y border-rule bg-ground px-3 text-sm whitespace-nowrap max-xs:text-[0.8125rem]/5 sm:hidden">
-        {sections.map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="min-w-11 shrink-0 grow py-3 text-center text-soft -outline-offset-2 first:grow-[0.5] first:pl-2 first:text-left last:grow-[0.5] last:pr-2 last:text-right hover:text-ink">{label}</a>)}
+           and start and end at the page's margin, the row's padding and a link's own. That padding
+           keeps words apart at a reader's own text size or spacing. The ring is drawn inside a
+           link: the row is at the screen's top edge. Links too wide for the screen then scroll
+           sideways in the one row. -->
+      <nav aria-label="Sections" class="sticky top-0 z-20 -mb-px flex overflow-x-auto border-y border-rule bg-ground px-3.5 text-sm whitespace-nowrap max-xs:text-[0.8125rem]/5 sm:hidden">
+        {sections.map(([id, label]) => <a href={`#${id}`} style={`--timeline: --${id}`} class="min-w-11 shrink-0 grow px-1.5 py-3 text-center text-soft -outline-offset-2 first:grow-[0.5] first:text-left last:grow-[0.5] last:text-right hover:text-ink">{label}</a>)}
       </nav>
 
       <Section id="features" title="It ships with the basics.">
@@ -214,14 +217,16 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
                   <!-- Shut until asked for: the example above is what most people set. The summary is a
                        44px target. -->
                   <details>
-                    <summary class="-mx-1 cursor-pointer px-1 py-2.5 font-medium text-ink hover:underline">All {settings.length} settings</summary>
+                    <summary class="-mx-1 cursor-pointer px-1 py-3 font-medium text-ink hover:underline">All {settings.length} settings</summary>
                     <p>Every setting is optional. Its default comes first, then its other values where there are only a few.</p>
                     <!-- A list narrower than two longest names, on a phone or at a reader's own text size, has
-                         no room for a column of names, so there a name sits over its values. The values are a
-                         line of their own, apart from what the setting is for. -->
-                    <dl class="mt-2 grid grid-cols-[minmax(0,1fr)] gap-y-2 @min-[26rem]:grid-cols-[max-content_minmax(0,1fr)] @min-[26rem]:gap-x-4 @min-[26rem]:gap-y-1">
+                         no room for a column of names, so there a name sits over its values, and a rule
+                         parts one setting from the next. The values are a line of their own, apart from
+                         what the setting is for. In columns each setting box is `contents`, which draws no
+                         rule. -->
+                    <dl class="mt-2 grid grid-cols-[minmax(0,1fr)] divide-y divide-rule @min-[26rem]:grid-cols-[max-content_minmax(0,1fr)] @min-[26rem]:gap-x-4 @min-[26rem]:gap-y-1">
                       {settings.map(([name, values, purpose]) => (
-                        <div class="@min-[26rem]:contents">
+                        <div class="py-2 @min-[26rem]:contents">
                           <dt class="font-mono text-[0.8125rem]/5 text-ink">{name}</dt>
                           <dd>
                             {values.map((value, index) => (
@@ -302,24 +307,55 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
               Then press <Keys chord="⌃⌥Space" named class="inline-block max-w-full whitespace-normal!" />
             </p>
             <p class="max-w-[46ch] text-soft">
-              The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys. <a href="#keys" class:list={[link, "whitespace-nowrap"]}>See all keys</a>.
+              <!-- Under sm the keys are folded away, for a screen that cannot press them, and a link would
+                   land on the shut fold. -->
+              The first launch opens the launcher by itself. After that luacast has no window and no Dock icon until you press these keys.<span class="max-sm:hidden"> <a href="#keys" class:list={[link, "whitespace-nowrap"]}>See all keys</a>.</span>
             </p>
             <p class="max-w-[46ch] text-soft">
-              To paste an emoji or a clipboard entry, luacast needs Accessibility, which it does not ask for. Without it those rows only copy. <a href="#permissions" class:list={[link, "whitespace-nowrap"]}>Permissions</a>.
+              To paste an emoji or a clipboard entry, luacast needs Accessibility, which it does not ask for. Without it those rows only copy. <a href="#permissions" class:list={[link, "whitespace-nowrap"]}>Turn it on</a>.
             </p>
           </div>
         </div>
       </section>
 
-      <!-- When something goes wrong after installing: the header, a phone's section row and the
-           footer link here. -->
+      <!-- When something goes wrong after installing: a phone's section row, the footer and every
+           Accessibility link lead here. -->
       <section id="help" class="border-t border-rule pt-12 sm:pt-16 lg:pt-28" style="view-timeline-name: --help">
         <div class="mx-auto max-w-6xl px-5">
           <div>
             <h2 class="border-b border-rule pb-3 font-display text-h2">Help</h2>
-            <!-- Help is for the Mac that runs luacast, so a phone shows it shut until asked for. -->
+            <!-- What goes wrong comes first and stays open on a phone too: other sections link here, and
+                 a link lands on what it names without the browser opening a fold. -->
+            <dl>
+              <!-- Rune registers the shortcut exclusively, which fails while another app holds it, and
+                   its answer to a second `open` never shows a launcher panel. main.rs answers the
+                   link, which has a line to itself: it is too long to share one on a phone. -->
+              <div class={help}>
+                <dt class="font-medium">If the keys open nothing</dt>
+                <dd class="max-w-[46ch] text-soft">
+                  luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher. This does: <code class="mt-1 block">open "luacast://search?text="</code>
+                </dd>
+              </div>
+              <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),
+                   and nothing in the app checks or asks for the access macOS wants for that. The
+                   system extension's rows are osascript, and the app's Info.plist and entitlements
+                   name Apple Events for them. A link here marks the row. -->
+              <div id="permissions" class:list={[help, "target:-mx-3 target:rounded-md target:bg-rule target:px-3 forced-colors:target:outline forced-colors:target:outline-[Highlight]"]}>
+                <dt class="font-medium">If a row copies instead of pasting</dt>
+                <dd class="max-w-[46ch] text-soft">
+                  A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
+                </dd>
+              </div>
+              <!-- keyword_only is on main and not in v0.2.0, which runs every extension on a search
+                   with no keyword. -->
+              <div class={help}>
+                <dt class="font-medium">If an extension answers every search</dt>
+                <dd class="max-w-[46ch] text-soft">Its <code>keyword_only = true</code> needs a build from source: v0.2.0, the download, runs every extension on a search with no keyword.</dd>
+              </div>
+            </dl>
+            <!-- The chores are for the Mac that runs luacast, so a phone shows them shut until asked for. -->
             <details class="fold">
-              <summary class="cursor-pointer border-b border-rule py-3 font-medium text-ink hover:underline">Quit, update, remove and 3 more</summary>
+              <summary class="cursor-pointer border-b border-rule py-3 font-medium text-ink hover:underline">Quit, update or remove</summary>
               <dl>
                 <div class={help}>
                   <dt class="font-medium">Quit</dt>
@@ -335,31 +371,6 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
                 <div class={help}>
                   <dt class="font-medium">Remove</dt>
                   <dd class="max-w-[46ch] text-soft">Pick Launch at Login: Off if you turned that on, quit, then move the app and <code>~/.luacast</code> to the Trash.</dd>
-                </div>
-                <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),
-                     and nothing in the app checks or asks for the access macOS wants for that. The
-                     system extension's rows are osascript, and the app's Info.plist and entitlements
-                     name Apple Events for them. -->
-                <div id="permissions" class={help}>
-                  <dt class="font-medium">Permissions</dt>
-                  <dd class="max-w-[46ch] text-soft">
-                    A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
-                  </dd>
-                </div>
-                <!-- keyword_only is on main and not in v0.2.0, which runs every extension on a search
-                     with no keyword. -->
-                <div class={help}>
-                  <dt class="font-medium">If an extension answers every search</dt>
-                  <dd class="max-w-[46ch] text-soft">Its <code>keyword_only = true</code> needs a build from source: v0.2.0, the download, runs every extension on a search with no keyword.</dd>
-                </div>
-                <!-- Rune registers the shortcut exclusively, which fails while another app holds it, and
-                     its answer to a second `open` never shows a launcher panel. main.rs answers the
-                     link, which has a line to itself: it is too long to share one on a phone. -->
-                <div class={help}>
-                  <dt class="font-medium">If the keys open nothing</dt>
-                  <dd class="max-w-[46ch] text-soft">
-                    luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher. This does: <code class="mt-1 block">open "luacast://search?text="</code>
-                  </dd>
                 </div>
               </dl>
             </details>
