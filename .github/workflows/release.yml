@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v0.2.0 publishes dist/luacast.dmg as that GitHub release.
+# Pushing a tag such as v0.2.0 publishes app/dist/luacast.dmg as that GitHub release.
 on:
   push:
     tags: ['v*']
@@ -42,7 +42,7 @@ jobs:
           # codesign builds the certificate chain from the search list; delete-keychain takes it off again.
           security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
           echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-      - run: scripts/package.sh
+      - run: make release
       - name: Notarize
         if: env.DEVELOPER_ID_P12 != ''
         env:
@@ -51,11 +51,11 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: |
           echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
-          xcrun notarytool submit dist/luacast.dmg --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
-          xcrun stapler staple dist/luacast.dmg
-          spctl --assess --type open --context context:primary-signature --verbose dist/luacast.dmg
+          xcrun notarytool submit app/dist/luacast.dmg --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
+          xcrun stapler staple app/dist/luacast.dmg
+          spctl --assess --type open --context context:primary-signature --verbose app/dist/luacast.dmg
       - if: github.ref_type == 'tag'
-        run: gh release create "$GITHUB_REF_NAME" dist/luacast.dmg --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" app/dist/luacast.dmg --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Delete the signing keychain

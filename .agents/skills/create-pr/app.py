@@ -25,7 +25,7 @@ def main(checkout: Path, out: str, commands: list[str]) -> None:
     target = Path(__file__).resolve().parents[3] / "app/target"
     cargo = Path.home() / ".cargo/bin/cargo"
     subprocess.run([cargo, "build"], cwd=checkout / "app", env={**os.environ, "CARGO_TARGET_DIR": str(target)}, check=True)
-    # The lock of scripts/test-e2e.sh: the app registers the global shortcut.
+    # The lock of make test in app/Makefile: the app registers the global shortcut.
     lock = open("/tmp/1search-e2e.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
     home = Path(tempfile.mkdtemp())

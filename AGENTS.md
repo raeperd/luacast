@@ -2,13 +2,12 @@
 
 ## Commands
 
-Cargo lives in `~/.cargo/bin`, which is not on the default `PATH`: `export PATH="$HOME/.cargo/bin:$PATH"`. Run cargo from `app/`.
+Run make from the root or `app/`; `app/Makefile` puts `~/.cargo/bin`, which is not on the default `PATH`, in front. To run cargo directly, `export PATH="$HOME/.cargo/bin:$PATH"` and run it from `app/`.
 
 A change is ready when these pass:
 
-- `cargo fmt --check`
-- `cargo clippy --all-targets -- -D warnings`
-- `scripts/test-e2e.sh <name>`, for each test file `app/tests/<name>.rs` you touched. Extra arguments go to cargo test as a filter. The script waits for a machine-wide lock, because each test starts the real app with its global shortcut and the system clipboard.
+- `make lint`: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
+- `make test NAME=<name>`, for each test file `app/tests/<name>.rs` you touched. `FILTER=<filter>` goes to cargo test. It waits for a machine-wide lock, because each test starts the real app with its global shortcut and the system clipboard.
 
 ## Comments
 

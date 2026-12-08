@@ -92,8 +92,8 @@ const settings: [string, string[], string?][] = [
   ["files_in_launcher", ["false", "true"], "Lists files in every search, not only after <code>file</code>."],
   ["number_format", [`"1,234.56"`, `"1.234,56"`], "How the calculator writes a result."],
 ];
-// What scripts/package.sh needs, each with how to check for it and where to get it. The app it builds
-// asks for macOS 11 in its Info.plist, and the script builds for the Mac it runs on.
+// What make run needs, each with how to check for it and where to get it. The app it builds
+// asks for macOS 11 in its Info.plist, and it builds for the Mac it runs on.
 const needs = [
   ["macOS", "11 or later, on Apple silicon. About This Mac names both."],
   ["Rust", `<code>cargo --version</code> prints a version when you have it. If not, install it from <a href="https://rustup.rs">rustup.rs</a>.`],
@@ -271,7 +271,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
 
       <Section id="install" title="Download it, or build it.">
         <div class="mt-8 grid items-start gap-x-12 gap-y-8 lg:grid-cols-[5fr_7fr]">
-          <!-- release.yml signs and notarizes the image on an Apple silicon runner. scripts/package.sh
+          <!-- release.yml signs and notarizes the image on an Apple silicon runner. make release
                puts a link to the Applications folder beside the app, and an image built before it
                did holds the app alone. -->
           <div class="flex max-w-[46ch] flex-col items-start gap-4">
@@ -294,7 +294,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
               }
             </dl>
             <p class="max-w-[46ch] text-soft">
-              If the build fails, <a href={`${repo}/issues`} class={link}>open an issue</a> with what <code>scripts/package.sh</code> printed.
+              If the build fails, <a href={`${repo}/issues`} class={link}>open an issue</a> with what <code>make run</code> printed.
             </p>
             <Build repo={repo} />
           </div>
