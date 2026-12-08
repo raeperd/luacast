@@ -56,6 +56,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `keyword` | A first word that sends the search to this extension alone |
 | `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword` |
 | `empty` | `true` also calls `search` when nothing is typed |
+| `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
 | `settings()` | Called when ⌘, is pressed in the launcher |
 
@@ -83,7 +84,8 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.dir` | The folder luacast keeps its files in | The path, `~/.luacast` |
 | `luacast.exec(program, args, opts)` | Runs a program found on `PATH` with a list of arguments, and waits for it. Optional `opts`: `cwd`, `stdin`, `env` (`false` removes a key), `timeout` (seconds), `max_bytes` (default 16 MiB) | Its output, its exit status (nil when ended by a signal, timeout or `max_bytes`), its error output and whether output was truncated |
 | `luacast.sleep(ms)` | Waits `ms` milliseconds | `false` when a newer search has started, `true` otherwise |
-| `luacast.http.get(url)` | Fetches a URL with `curl`, following redirects | The body and the status code |
+| `luacast.http.get(url, opts)` | Fetches a URL with `curl`, following redirects (same `opts` as `http.request`) | The body and the status code |
+| `luacast.http.request(url, opts)` | Sends an HTTP request with `curl`. `opts`: `method`, `headers`, `body`, `json`, `timeout` | The body and the status code |
 | `luacast.json.null` | Stands for a JSON `null`, in what `decode` returns and `encode` takes | A read-only value |
 | `luacast.json.object(t)` | Marks `t`, or a new table, to encode as `{}` when it is empty | The table |
 | `luacast.json.decode(text)` | Parses JSON. A `null` becomes `luacast.json.null` | The value |
@@ -91,6 +93,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.clipboard.write(text, kind)` | Copies `text`. `kind` `"file"` copies the files at the paths in `text`, one a line, and `"image"` the PNG at that path | Nothing |
 | `luacast.paste(text, kind)` | Copies as `clipboard.write` does, hides the launcher and pastes into the app in front | Nothing |
 | `luacast.fs.expand(path)` | Replaces a leading `~` with your home folder | The path |
+| `luacast.fs.mkdir(path)` | Creates a folder and any missing parent folders | `true` |
 | `luacast.fs.stat(path)` | Looks up a file or folder | `{ real, modified, added }`, the resolved path and two times in seconds since 1970, or nil when nothing is there |
 | `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
 | `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
@@ -98,7 +101,8 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped | The key's value, or nil |
 | `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 40 anywhere inside, 20 its letters in order (only when `loose` is `true`), or nil |
 | `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |
-| `luacast.store.set(key, value)` | Saves a value there. nil removes the key | Nothing |
+| `luacast.store.set(key, value)` | Atomically saves a value there. nil removes the key | Nothing |
+| `luacast.store.update(key, fn)` | Calls `fn(current)` and atomically saves its return value | The new value |
 | `luacast.url.encode(text)` | Percent-encodes text for a URL | The encoded text |
 | `luacast.confirm(message)` | Asks in a dialog with Cancel and OK | `true` for OK |
 | `luacast.open(target, how)` | Opens a path or URL as Finder would. `how` `"reveal"` shows a path in Finder and `"edit"` opens it in the text editor. `luacast://search?text=…` shows the launcher with that text, and `luacast://quit` quits | Nothing |

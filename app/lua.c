@@ -271,6 +271,28 @@ static int sys_fs_list(lua_State *L) {
     return 1;
 }
 
+static int sys_fs_mkdir(lua_State *L) {
+    size_t len;
+    const char *path = luaL_checklstring(L, 1, &len);
+    if (len == 0 || len >= PATH_MAX) return luaL_error(L, "fs.mkdir: invalid path");
+    char buf[PATH_MAX];
+    memcpy(buf, path, len + 1);
+    for (char *p = buf + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(buf, 0755) != 0 && errno != EEXIST) {
+                return luaL_error(L, "fs.mkdir: %s", strerror(errno));
+            }
+            *p = '/';
+        }
+    }
+    if (mkdir(buf, 0755) != 0 && errno != EEXIST) {
+        return luaL_error(L, "fs.mkdir: %s", strerror(errno));
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 static int sys_fs_mtime(lua_State *L) {
     const char *path = luaL_checkstring(L, 1);
     struct stat st;
@@ -1149,7 +1171,7 @@ lua_State *lc_new(const char *api, size_t len) {
     lua_State *L = luaL_newstate();
     luaL_openlibs(L);
     luaL_Reg sys[] = {
-        { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mtime", sys_fs_mtime },
+        { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mkdir", sys_fs_mkdir }, { "fs_mtime", sys_fs_mtime },
         { "fs_stat", sys_fs_stat }, { "json_escape", sys_json_escape }, { "match", sys_match },
         { "plist_read", sys_plist_read }, { "running_apps", sys_running_apps }, { "sleep", sys_sleep },
         { NULL, NULL },

@@ -284,20 +284,55 @@ local function copy_effect(fn_name, paste)
   end
 end
 
+local function http_request(url, opts)
+  if opts ~= nil and type(opts) ~= "table" then error("http.request options must be a table", 0) end
+  opts = opts or {}
+  local timeout = type(opts.timeout) == "number" and opts.timeout > 0 and opts.timeout or call_timeout
+  local args = { "-sS", "-L", "--max-time", tostring(timeout), "-w", "\n%{http_code}" }
+  if opts.method ~= nil then
+    args[#args + 1] = "-X"
+    args[#args + 1] = tostring(opts.method)
+  end
+  local has_content_type = false
+  if type(opts.headers) == "table" then
+    for k, v in pairs(opts.headers) do
+      if type(k) == "string" then
+        if k:lower() == "content-type" then has_content_type = true end
+        args[#args + 1] = "-H"
+        args[#args + 1] = k .. ": " .. tostring(v)
+      end
+    end
+  end
+  local body = opts.body
+  if opts.json ~= nil then
+    body = json_encode(opts.json, false)
+    if not has_content_type then
+      args[#args + 1] = "-H"
+      args[#args + 1] = "Content-Type: application/json"
+    end
+  end
+  local exec_opts = nil
+  if body ~= nil then
+    args[#args + 1] = "--data-binary"
+    args[#args + 1] = "@-"
+    exec_opts = { stdin = tostring(body) }
+  end
+  args[#args + 1] = "--"
+  args[#args + 1] = tostring(url)
+  local out, status, err = exec("/usr/bin/curl", args, exec_opts)
+  if status ~= 0 then error(err ~= "" and err or ("curl exited with status " .. tostring(status)), 0) end
+  local resp, code = out:match("^(.*)\n(%d%d%d)$")
+  if not code then error("invalid http response", 0) end
+  return resp, tonumber(code)
+end
+
 local api = {
   dir = init.dir,
   exec = exec,
   sleep = function(ms) return not (ms > 0) or sys.sleep(ms) end,
   http = {
-    get = function(url)
-      local out, status, err = exec("/usr/bin/curl", {
-        "-sS", "-L", "--max-time", tostring(call_timeout), "-w", "\n%{http_code}", "--", url,
-      })
-      if status ~= 0 then error(err ~= "" and err or ("curl exited with status " .. tostring(status)), 0) end
-      local body, code = out:match("^(.*)\n(%d%d%d)$")
-      if not code then error("invalid http response", 0) end
-      return body, tonumber(code)
-    end,
+    request = http_request,
+    get = function(url, opts) return http_request(url, opts) end,
   },
   json = {
     null = JSON_NULL,
@@ -309,6 +344,7 @@ local api = {
   paste = copy_effect("paste", true),
   fs = {
     expand = expand,
+    mkdir = function(path) return sys.fs_mkdir(expand(path)) end,
     stat = function(path)
       local real, modified, added = sys.fs_stat(expand(path))
       return real and { real = real, modified = modified, added = added } or nil
@@ -369,22 +405,41 @@ local function stored()
   store_cache, store_mtime, store_size = parsed, mtime, size
   return parsed
 end
+local function write_store(values)
+  if next(values) == nil then json_object(values) end
+  local encoded = api.json.encode(values)
+  local tmp = store .. ".tmp"
+  local file = io.open(tmp, "w")
+  if not file then
+    api.fs.mkdir(api.dir .. "/data")
+    file = assert(io.open(tmp, "w"))
+  end
+  local ok, err = pcall(function()
+    assert(file:write(encoded))
+    assert(file:close())
+  end)
+  if not ok then
+    pcall(file.close, file)
+    os.remove(tmp)
+    error(err, 0)
+  end
+  assert(os.rename(tmp, store))
+  local mtime, size = sys.fs_mtime(store)
+  store_cache, store_mtime, store_size = values, mtime, size
+end
 api.store = {
   get = function(key) return clone_val(stored()[key]) end,
   set = function(key, value)
     local values = clone_val(stored())
     values[key] = clone_val(value)
-    if next(values) == nil then json_object(values) end
-    local encoded = api.json.encode(values)
-    local file = io.open(store, "w")
-    if not file then
-      api.exec("/bin/mkdir", { "-p", api.dir .. "/data" })
-      file = assert(io.open(store, "w"))
-    end
-    assert(file:write(encoded))
-    file:close()
-    local mtime, size = sys.fs_mtime(store)
-    store_cache, store_mtime, store_size = values, mtime, size
+    write_store(values)
+  end,
+  update = function(key, fn)
+    local values = clone_val(stored())
+    local updated = fn(values[key])
+    values[key] = clone_val(updated)
+    write_store(values)
+    return updated
   end,
 }
 
@@ -486,6 +541,9 @@ local function make_action(item, title)
 end
 
 local function search(query, keyword)
+  if type(module.debounce) == "number" and module.debounce > 0 then
+    if not api.sleep(module.debounce) then return {} end
+  end
   local found = module.search(query, { keyword = keyword })
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
   local bucket, rows = {}, {}

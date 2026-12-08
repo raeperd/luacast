@@ -602,3 +602,68 @@ fn exec_accepts_cwd_stdin_env_timeout_and_max_bytes() {
     launcher.type_text("ok");
     launcher.listed("sub from-ok 0 yes| 12345 0 false 12345 nil true nil false");
 }
+
+#[test]
+fn http_request_sends_method_headers_and_json_body() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 4096];
+        let n = stream.read(&mut buf).unwrap();
+        let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+        let body = r#"{"ok":true}"#;
+        let resp = format!("HTTP/1.1 201 Created\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(resp.as_bytes()).unwrap();
+        req
+    });
+
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "http_req.lua",
+        &format!(
+            r#"return {{ keyword = "req", keyword_only = true, search = function(q)
+                local body, code = luacast.http.request("http://{addr}/items", {{
+                    method = "POST",
+                    headers = {{ ["X-Token"] = "secret" }},
+                    json = {{ name = q }},
+                }})
+                return {{ {{ title = code .. " " .. tostring(luacast.json.decode(body).ok) }} }}
+            end }}"#
+        ),
+    );
+    launcher.type_text("req demo");
+    launcher.listed("201 true");
+    let received = server.join().unwrap();
+    assert!(received.starts_with("POST /items HTTP/1.1"), "{received}");
+    assert!(received.to_ascii_lowercase().contains("x-token: secret"), "{received}");
+    assert!(received.to_ascii_lowercase().contains("content-type: application/json"), "{received}");
+    assert!(received.ends_with(r#"{"name":"demo"}"#), "{received}");
+}
+
+#[test]
+fn fs_mkdir_store_update_and_debounce_work() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "helpers.lua",
+        r#"return {
+            keyword = "hlp",
+            keyword_only = true,
+            debounce = 150,
+            search = function(q)
+                luacast.fs.mkdir(luacast.dir .. "/deep/nested/dir")
+                local hits = luacast.store.update("hits", function(n) return (n or 0) + 1 end)
+                return { { title = q .. ":" .. hits .. ":" .. tostring(luacast.fs.stat(luacast.dir .. "/deep/nested/dir") ~= nil) } }
+            end,
+        }"#,
+    );
+    // Rapid typing supersedes earlier debounced searches so only the final query runs `search`.
+    launcher.type_text("hlp a");
+    launcher.type_text("hlp ab");
+    launcher.type_text("hlp abc");
+    launcher.listed("abc:1:true");
+    assert!(!launcher.data().join("helpers.json.tmp").exists());
+}
