@@ -26,6 +26,8 @@ Tests are integration tests against the real app, driven through the harness in 
 
 The landing page is an Astro project in `website/`, styled with Tailwind and built from `.astro` components only, with no UI framework and no client script. Run pnpm from `website/`: `pnpm dev` serves it and `pnpm build` must pass. Its text describes what the app does today, so change it with the feature it describes. `public/og.png`, the image a shared link shows, is a picture of the hero: after a change to the hero, `pnpm og` draws it again. The Vercel project `luacast` (root directory `website/`) deploys main to https://www.1search.app. Preview deployments on pull requests are off, and main builds only when `website/` or `app/Cargo.toml` changed, because the page prints that file's version (`git.deploymentEnabled` and `ignoreCommand` in `website/vercel.json`).
 
+For design work on the page, load `impeccable` to critique, audit or polish it, Emil Kowalski's `emil-design-eng`, `animate`, `review-animations`, `improve-animations`, `animation-performance` and `fix-layout-shift` for motion and layout shift, and `design-taste-frontend` (Taste Skill) for page design. `skills-lock.json` pins them. All are committed except Taste Skill, 37 MB of photos and gitignored: restore it with `pnpm dlx skills install -a claude-code codex`. Bump them with `pnpm dlx skills update -p`.
+
 ## Pull requests
 
 Keep a pull request under about 300 changed lines; split larger work into a stack. A pure file move may exceed that.
