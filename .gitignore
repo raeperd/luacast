@@ -4,3 +4,7 @@ target/
 .astro/
 .vercel
 .env*
+
+# Taste Skill is 37 MB of photos: restored from skills-lock.json, not committed
+/.agents/skills/design-taste-frontend/
+/.claude/skills/design-taste-frontend
