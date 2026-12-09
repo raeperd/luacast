@@ -7,9 +7,20 @@ APP := dist/luacast.app
 # image are signed for notarization; without it they are signed ad hoc, which only this Mac trusts.
 SIGN = codesign --force $(if $(SIGN_KEYCHAIN),--timestamp --keychain "$(SIGN_KEYCHAIN)" --sign "Developer ID Application",--sign -)
 
+TARGET := $(or $(CARGO_TARGET_DIR),target)
+
 .PHONY: build release run dev lint fmt test
 
-build:
+# A fresh git worktree would compile every dependency again, which takes about 45s. It starts
+# instead from a copy-on-write clone of the most recently built worktree's target/, which costs no
+# disk. luacast's own fingerprints are dropped from the clone: cargo judges a local crate fresh by
+# file times, so the other checkout's luacast build would otherwise pass for this one's.
+$(TARGET):
+	src=$$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r w; do \
+	  stat -f '%m %N' "$$w/app/target/debug" 2>/dev/null; done | sort -rn | head -n 1 | cut -d ' ' -f 2-); \
+	[ -z "$$src" ] || { cp -c -R "$${src%/debug}" $(TARGET) && rm -rf $(TARGET)/*/.fingerprint/luacast-*; }
+
+build: | $(TARGET)
 	cargo build --release
 	rm -rf $(APP) dist/icon.iconset
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources dist/icon.iconset
@@ -42,10 +53,10 @@ run: build
 	open $(APP)
 
 # Runs the bare binary, which finds the built-in extensions only through LUACAST_BUILTIN_DIR.
-dev:
+dev: | $(TARGET)
 	LUACAST_BUILTIN_DIR=$(CURDIR)/extensions cargo run
 
-lint:
+lint: | $(TARGET)
 	cargo fmt --check
 	cargo clippy --all-targets -- -D warnings
 
@@ -55,6 +66,6 @@ fmt:
 # NAME picks one file, tests/$(NAME).rs, and FILTER goes to cargo test; without NAME every file
 # runs. Each test starts the real app, which registers the global shortcut and uses the system
 # clipboard, so tests run one at a time under a lock shared by every checkout, taken after compiling.
-test:
+test: | $(TARGET)
 	cargo test --no-run --test '$(or $(NAME),*)'
 	lockf -k /tmp/1search-e2e.lock cargo test --test '$(or $(NAME),*)' -- --test-threads=1 $(FILTER)
