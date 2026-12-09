@@ -28,6 +28,8 @@ The landing page is an Astro project in `website/`, styled with Tailwind and bui
 
 For design work on the page, load `impeccable` to critique, audit or polish it, Emil Kowalski's `emil-design-eng`, `animate`, `review-animations`, `improve-animations`, `animation-performance` and `fix-layout-shift` for motion and layout shift, and `design-taste-frontend` (Taste Skill) for page design. `skills-lock.json` pins them. All are committed except Taste Skill, 37 MB of photos and gitignored: restore it with `pnpm dlx skills install -a claude-code codex`. Bump them with `pnpm dlx skills update -p`.
 
+Impeccable's design hook, wired in `.claude/settings.json` and `.codex/hooks.json`, scans each edited UI file and runs a deeper pass when a turn ends. Its engine binary is not committed: the skill's launcher downloads the version in `scripts/VERSION` to `~/.impeccable/bin/` on first run.
+
 ## Pull requests
 
 Keep a pull request under about 300 changed lines; split larger work into a stack. A pure file move may exceed that.

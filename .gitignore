@@ -8,3 +8,7 @@ target/
 # Taste Skill is 37 MB of photos: restored from skills-lock.json, not committed
 /.agents/skills/design-taste-frontend/
 /.claude/skills/design-taste-frontend
+
+# impeccable design hook: per-developer consent and dedup cache
+/.impeccable/config.local.json
+/.impeccable/hook.cache.json
