@@ -11,10 +11,8 @@ TARGET := $(or $(CARGO_TARGET_DIR),target)
 
 .PHONY: build release run dev lint fmt test
 
-# A fresh git worktree would compile every dependency again, which takes about 45s. It starts
-# instead from a copy-on-write clone of the most recently built worktree's target/, which costs no
-# disk. luacast's own fingerprints are dropped from the clone: cargo judges a local crate fresh by
-# file times, so the other checkout's luacast build would otherwise pass for this one's.
+# A fresh worktree clones the newest worktree's target/ instead of compiling every dependency.
+# luacast's fingerprints go: cargo trusts file times, so the clone's luacast would pass as built.
 $(TARGET):
 	src=$$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r w; do \
 	  stat -f '%m %N' "$$w/app/target/debug" 2>/dev/null; done | sort -rn | head -n 1 | cut -d ' ' -f 2-); \
