@@ -325,3 +325,12 @@ fn a_pick_that_is_not_a_number_is_dropped_and_the_rest_kept() {
     wait_until("the bad pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("null")));
     assert_eq!(scores(&mut launcher, "other"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
 }
+
+#[test]
+fn a_learned_boost_does_not_lift_a_plain_row_above_a_bare_keyword_s_own_rows() {
+    let mut launcher = launcher("{}", Some(beta_pick(now(), 1000.)));
+    let own = r#"return { keyword = "term", search = function() return { { title = "Own", score = 10, run = function() end } } end }"#;
+    launcher.install("own.lua", own);
+    let expected = [("Own".into(), 10.), ("Beta".into(), 70.), ("Alpha".into(), 60.)];
+    assert_eq!(scores(&mut launcher, "term"), expected);
+}
