@@ -7,6 +7,7 @@
 mod support;
 
 use std::io::Write;
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use support::*;
@@ -238,6 +239,9 @@ fn match_throughput() {
 // `luacast.running()` as the apps extension calls it, at most once a second during a search: the
 // first call, an immediate repeat, then repeats after gaps long enough for AppKit's own cache to
 // lapse. Lua has no sub-millisecond wall clock, so each call is timed in process CPU time.
+// `rc <step>` answers with Chess's pid in one call, or `none`, and that call's time; `rc kill <pid>
+// <step>` first kills that pid and calls until Chess leaves the answer, which comes as soon as the
+// process is gone and usually before AppKit drops it from the list.
 const RUNNING_BENCH: &str = r#"
 local function keys(t)
   local out = {}
@@ -247,6 +251,20 @@ local function keys(t)
 end
 return {
   search = function(query)
+    local kill = query:match("^rc kill (%d+)")
+    if kill or query:match("^rc %d+$") then
+      local pid
+      if kill then
+        luacast.exec("/bin/kill", { "-9", kill })
+        for _ = 1, 10000 do
+          pid = luacast.running()["/System/Applications/Chess.app"]
+          if not pid then break end
+        end
+      end
+      local start = os.clock()
+      pid = luacast.running()["/System/Applications/Chess.app"]
+      return { { title = string.format("%s %.2f", pid or "none", (os.clock() - start) * 1e3) } }
+    end
     if query ~= "running apps" then return {} end
     local times, first, count, same, finder = {}, nil, 0, true, true
     for _, gap in ipairs({ 0, 0, 150, 300, 600, 1100 }) do
@@ -282,4 +300,80 @@ fn running_apps() {
     assert!(count > 0, "no running apps: {title:?}");
     // `same` is printed, not asserted: an app starting or quitting between the calls changes the list.
     assert!(title.ends_with("finder true"), "a call did not list Finder: {title:?}");
+
+    let pgrep = || {
+        let out = Command::new("pgrep").args(["-x", "Chess"]).output().unwrap();
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    if pgrep().is_some() {
+        eprintln!("skipped: Chess was already running, and this test kills only a Chess it started");
+        return;
+    }
+    let _kill = KillChess;
+    let mut step = 0;
+    // A cycle misses the stale answer when AppKit drops the dead Chess before the killing call
+    // asks, about one in three, so it runs four times.
+    for _ in 0..4 {
+        // Just after a kill, LaunchServices may still hold the dead Chess and refuse the open with
+        // error -600, so it is asked again until Chess runs.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while pgrep().is_none() {
+            assert!(Instant::now() < deadline, "timed out waiting for Chess to start");
+            Command::new("open").args(["-g", "-j", "/System/Applications/Chess.app"]).status().unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let pid = pgrep().unwrap();
+        // No call until AppKit lists the new Chess, so none sees the list between the dead app
+        // leaving it and the new one joining.
+        std::thread::sleep(Duration::from_secs(2));
+        wait_for_chess(&mut launcher, &mut step, &pid);
+        // Asked straight after the kill, while AppKit still lists the dead app: a call that once
+        // left the next Chess, listed in its place, out of every answer.
+        step += 1;
+        let (after_kill, _) = chess_in_running(&mut launcher, &format!("rc kill {pid} {step}"));
+        wait_until("Chess to end", || pgrep().is_none());
+        if after_kill != "none" {
+            wait_for_chess(&mut launcher, &mut step, "none");
+        }
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let times: Vec<String> = (0..3)
+        .map(|_| {
+            step += 1;
+            chess_in_running(&mut launcher, &format!("rc {step}")).1.to_string()
+        })
+        .collect();
+    _ = std::io::stderr()
+        .write_all(format!("luacast.running after Chess quit: CPU ms per call {}\n", times.join(" ")).as_bytes());
+}
+
+struct KillChess;
+
+impl Drop for KillChess {
+    fn drop(&mut self) {
+        _ = Command::new("pkill").args(["-9", "-x", "Chess"]).status();
+    }
+}
+
+fn wait_for_chess(launcher: &mut Launcher, step: &mut usize, pid: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        *step += 1;
+        let (listed, _) = chess_in_running(launcher, &format!("rc {step}"));
+        if listed == pid {
+            return;
+        }
+        assert!(Instant::now() < deadline, "luacast.running() lists Chess as {listed}, pgrep as {pid}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// What `luacast.running()` lists for Chess, a pid or `none`, and that call's CPU ms.
+fn chess_in_running(launcher: &mut Launcher, query: &str) -> (String, f64) {
+    launcher.type_text(query);
+    let snapshot = launcher.wait_for(&format!("results for {query:?}"), |s| {
+        s.query == query && !s.searching && !s.rows_from("running_bench.lua").is_empty()
+    });
+    let (pid, ms) = snapshot.rows_from("running_bench.lua")[0].title.split_once(' ').unwrap();
+    (pid.to_owned(), ms.parse().unwrap())
 }
