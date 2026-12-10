@@ -77,6 +77,32 @@ fn a_last_syllable_still_being_typed_matches_one_tier_lower() {
 }
 
 #[test]
+fn a_query_typed_in_the_wrong_layout_matches_one_tier_lower() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "layout.lua",
+        r#"return { search = function(q)
+            local scores = {}
+            for _, case in ipairs({
+                { "zkzkdhxhr", "카카오톡" }, { "dhksfy", "완료" }, { "ekfr", "닭" }, { "ekfrrhrl", "닭고기" },
+                { "Tkd", "쌍" }, { "zkzk", "카카오톡" }, { "zkzkdhx", "카카오톡" }, { "ekdr", "당근" },
+                { "zzd", "카카오톡" }, { "wleh", "네이버 지도" }, { "zkzk", "다음", { "카카오톡" } },
+                { "spwl", "네이버 지도" }, { "zkdh", "카카오톡" }, { "ㅡ먀ㅣ", "Mail" }, { "ㅅㄷ그ㅑㅜ미", "Terminal" },
+                { "ㅅㄷ그", "Terminal" }, { "ㅠㅣㅕㄷ", "Bluetooth" }, { "ㅁ", "Arc" }, { "z", "카카오톡" },
+                { "ㅡ먀ㅣé", "Mail" }, { "term", "Terminal" }, { "카카", "카카오톡" },
+            }) do
+                scores[#scores + 1] = tostring(luacast.match(case[1], case[2], case[3]))
+            end
+            scores[#scores + 1] = tostring(luacast.match("zkdh", "카카오톡", nil, true))
+            scores[#scores + 1] = tostring(luacast.match("zkxh", "카카오톡", nil, true))
+            return { { title = table.concat(scores, " ") } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("80 80 80 80 80 60 60 60 60 55 50 40 nil 80 80 60 60 nil nil nil 80 80 20 nil");
+}
+
+#[test]
 fn best_keeps_the_rows_the_list_puts_first() {
     let mut launcher = Launcher::start();
     launcher.install(
