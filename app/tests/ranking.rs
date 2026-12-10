@@ -54,6 +54,29 @@ fn match_returns_the_tier_of_the_best_match() {
 }
 
 #[test]
+fn a_last_syllable_still_being_typed_matches_one_tier_lower() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "half.lua",
+        r#"return { search = function(q)
+            local scores = {}
+            for _, pair in ipairs({
+                { "당ㄱ", "당근" }, { "카카오토", "카카오톡" }, { "그", "근" }, { "달", "닭" },
+                { "톳", "토스" }, { "배달의믽", "배달의민족" }, { "당ㄱ", "당구장" }, { "배달으", "배달의민족" },
+                { "지ㄷ", "네이버 지도" }, { "옽", "카카오톡" }, { "카카오톡", "카카오톡" }, { "카카", "카카오톡" },
+                { "ㅋㅋㅇ", "카카오톡" }, { "당ㄴ", "당근" },
+            }) do
+                scores[#scores + 1] = tostring(luacast.match(pair[1], pair[2]))
+            end
+            scores[#scores + 1] = tostring(luacast.match("옽", "카카오톡", nil, true))
+            return { { title = table.concat(scores, " ") } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("80 80 80 80 80 80 60 60 55 nil 100 80 80 nil 20");
+}
+
+#[test]
 fn best_keeps_the_rows_the_list_puts_first() {
     let mut launcher = Launcher::start();
     launcher.install(
