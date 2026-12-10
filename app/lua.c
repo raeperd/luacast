@@ -965,8 +965,8 @@ static int sys_running_apps(lua_State *L) {
     void *ws = ws_msg0(ws_cls, ws_shared);
     void *arr = ws ? ws_msg0(ws, ws_running) : NULL;
     unsigned long n = arr ? ws_msg_ul(arr, ws_count) : 0;
-    // As many apps listed as last time and every one remembered still running: none started or quit,
-    // so no app object needs a message.
+    // As many apps listed as last time, every live one remembered still running and every dead one
+    // still in its place: none started or quit, so only a dead app's object needs a message.
     int same = ws_seen && n == ws_listed;
     for (size_t i = 0; same && i < ws_nseen; i++) {
         struct proc_bsdinfo info;
