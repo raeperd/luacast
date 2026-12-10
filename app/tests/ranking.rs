@@ -103,6 +103,30 @@ fn a_query_typed_in_the_wrong_layout_matches_one_tier_lower() {
 }
 
 #[test]
+fn query_words_that_start_words_of_the_name_in_order_match_at_45() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "words.lua",
+        r#"return { search = function(q)
+            local scores = {}
+            for _, case in ipairs({
+                { "vol up", "Turn Volume Up" }, { "sys info", "System Information" }, { "act mon", "Activity Monitor" },
+                { "turn up", "Turn Volume Up" }, { "vol  up", "Turn Volume Up" }, { "text edit", "TextEdit" },
+                { "배달 민족", "배달의 민족" }, { "up vol", "Turn Volume Up" }, { "vol dn", "Turn Volume Up" },
+                { "s guide", "Today's Guide" }, { "screen saver", "Show Screen Saver" }, { "vol ", "Turn Volume Up" },
+                { " vol", "Turn Volume Up" }, { "turn ", "Turn Volume Up" }, { "패ㅣ ㅕㅔ", "Turn Volume Up" },
+            }) do
+                scores[#scores + 1] = tostring(luacast.match(case[1], case[2]))
+            end
+            scores[#scores + 1] = tostring(luacast.match("up vol", "Turn Volume Up", nil, true))
+            return { { title = table.concat(scores, " ") } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("45 45 45 45 45 45 45 nil nil 40 60 nil 40 80 40 nil");
+}
+
+#[test]
 fn a_query_one_typo_away_from_a_word_start_matches_at_30_when_loose() {
     let mut launcher = Launcher::start();
     launcher.install(

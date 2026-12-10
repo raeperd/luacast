@@ -624,6 +624,41 @@ static int score_half_typed(const char *needle, size_t nlen, const char *name, s
     return best;
 }
 
+// Whether every space-separated word of `needle`, two or more, starts a word of `name` in order, with
+// other words allowed between: `vol up` in Turn Volume Up. Each query word takes the earliest word start
+// after the previous one.
+static int words_in_order(const char *needle, size_t nlen, const char *name, size_t len) {
+    const unsigned char *s = (const unsigned char *)name;
+    size_t q = 0, pos = 0, from = 0;
+    int words = 0;
+    uint32_t prev = 0x20;
+    while (q < nlen) {
+        while (q < nlen && needle[q] == ' ') q++;
+        if (q == nlen) break;
+        const char *end = memchr(needle + q, ' ', nlen - q);
+        size_t wlen = end ? (size_t)(end - needle) - q : nlen - q;
+        int found = 0;
+        while (pos < len && !found) {
+            size_t start = pos;
+            uint32_t cp = utf8_next(s, len, &pos);
+            int at_word = (!is_alnum_cp(prev) && prev != 0x27 && prev != 0x2019)
+                       || (prev >= 0x61 && prev <= 0x7A && cp >= 0x41 && cp <= 0x5A);
+            prev = cp;
+            if (!at_word || start < from || start + wlen > len) continue;
+            size_t k = 0;
+            while (k < wlen && ascii_lower(s[start + k]) == (unsigned char)needle[q + k]) k++;
+            if (k == wlen) {
+                found = 1;
+                from = start + wlen;
+            }
+        }
+        if (!found) return 0;
+        words++;
+        q += wlen;
+    }
+    return words >= 2;
+}
+
 static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, const char *name, size_t namelen,
                        int name_ascii, int has_phrases, int loose);
 static size_t qwerty_to_hangul(const char *q, size_t qlen, char *out);
@@ -647,7 +682,7 @@ static int sys_match(lua_State *L) {
         size_t olen = q_ascii ? qwerty_to_hangul(q, qlen, other) : hangul_to_qwerty(q, qlen, other);
         if (olen >= 2) {
             int s = score_query(L, other, olen, !q_ascii, name, namelen, name_ascii, has_phrases, loose);
-            s = s == 100 ? 80 : s == 80 ? 60 : s == 60 ? 55 : s == 55 ? 50 : s == 50 ? 40 : s == 40 ? 20 : 0;
+            s = s == 100 ? 80 : s == 80 ? 60 : s == 60 ? 55 : s == 55 ? 50 : s == 50 || s == 45 ? 40 : s == 40 ? 20 : 0;
             if (s > best) best = s;
         }
     }
@@ -673,9 +708,10 @@ static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, co
         for (size_t i = 0; i < nlen; i++) needle[i] = (char)ascii_lower((unsigned char)needle[i]);
     }
 
-    int best = 0;
+    int best = 0, multi_word = memchr(needle, ' ', nlen) != NULL;
     if (q_ascii && name_ascii) {
         best = score_spelling_ascii(needle, nlen, name, namelen, loose);
+        if (multi_word && best < 45 && words_in_order(needle, nlen, name, namelen)) best = 45;
     } else {
         uint32_t stack_wanted[128];
         uint32_t *wanted = NULL;
@@ -743,6 +779,7 @@ static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, co
                 }
             }
         }
+        if (multi_word && best < 45 && words_in_order(needle, nlen, comp, clen)) best = 45;
         if (comp != stack_comp) free(comp);
         if (wanted && wanted != stack_wanted) free(wanted);
     }

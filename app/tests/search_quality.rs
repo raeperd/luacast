@@ -54,6 +54,8 @@ const CASES: &[Case] = &[
     ("default", "screen saver", "Show Screen Saver", "Wallpaper"),
     ("default", "quit luacast", "Quit luacast", ""),
     ("default", "config", "Open Config File", ""),
+    ("default", "act mon", "Activity Monitor", ""),
+    ("default", "vol down", "Turn Volume Down", "Turn Volume Up"),
     ("korean", "카카오톡", "카카오톡", ""),
     ("korean", "카카", "카카오톡", ""),
     ("korean", "지도", "네이버 지도", ""),

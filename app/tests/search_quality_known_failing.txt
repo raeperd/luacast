@@ -1,6 +1,5 @@
 default: calc => Calculator
 default: settings => System Settings
-default: vol up => Turn Volume Up
 korean: 배달의밎 => 배달의민족
 korean: 계산기 => Calculator
 korean: ㄱㅅㄱ => Calculator
