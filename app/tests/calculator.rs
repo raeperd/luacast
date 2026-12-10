@@ -179,10 +179,9 @@ fn copied_answers_are_listed_by_calc_newest_first() {
         copy_selected(&mut launcher, answer);
     }
     launcher.type_text("calc");
-    assert_eq!(calculator_rows(&launcher.results("calc")), [("9", "3 × 3"), ("4", "2 + 2")]);
-    // Typed alone, `calc` also finds the Calculator app, above the answers; a space lists the answers alone.
-    launcher.type_text("calc ");
-    assert_eq!(calculator_rows(&launcher.results("calc ")), [("9", "3 × 3"), ("4", "2 + 2")]);
+    let results = launcher.results("calc");
+    assert_eq!(calculator_rows(&results), [("9", "3 × 3"), ("4", "2 + 2")]);
+    assert_eq!(results.titles()[..3], ["9", "4", "Calculator"]);
     set_clipboard("something else");
     copy_selected(&mut launcher, "9");
 }

@@ -262,6 +262,32 @@ fn a_run_hotkey_performs_the_top_row_without_showing_the_launcher() {
 }
 
 #[test]
+fn a_run_hotkey_on_a_bare_keyword_asks_only_the_extensions_that_declare_it() {
+    let mut launcher = Launcher::builder()
+        .config(r#"{ "hotkeys": { "ctrl+alt+shift+7": { "run": "zw" }, "ctrl+alt+shift+6": { "run": "zn" } } }"#)
+        .start();
+    let (keyword, plain) = (launcher.home.join("keyword"), launcher.home.join("plain"));
+    let touch = |marker: &std::path::Path| {
+        format!(r#"run = function() luacast.exec("/usr/bin/touch", {{ "{}" }}) end"#, marker.display())
+    };
+    for (name, fields, row) in [
+        ("zw", r#"keyword = "zw","#, format!(r#"{{ title = "zw", {} }}"#, touch(&keyword))),
+        ("zn", r#"keyword = "zn","#, String::new()),
+        ("plain", "", format!(r#"{{ title = "plain", score = 100, {} }}"#, touch(&plain))),
+    ] {
+        launcher.install(
+            &format!("{name}.lua"),
+            &format!("return {{ {fields} search = function() return {{ {row} }} end }}"),
+        );
+    }
+    launcher.wait_for("the hotkeys to register", |s| s.hotkeys.len() == 2);
+    launcher.send("hotkey ctrl+alt+shift+6");
+    launcher.send("hotkey ctrl+alt+shift+7");
+    wait_until("the keyword row's run callback to run", || keyword.exists());
+    assert!(!plain.exists());
+}
+
+#[test]
 fn launch_at_login_writes_and_removes_the_launch_agent() {
     let mut launcher = Launcher::start();
     let agent = launcher.home.join("LaunchAgents/dev.luacast.app.plist");

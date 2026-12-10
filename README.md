@@ -58,7 +58,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | --- | --- |
 | `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when a keyword was typed (`context.trigger` names which one), and `query` is then the text after it |
 | `query(query)` | Called before every search. Returns the text to search for in place of `query`, or nil to keep it |
-| `keyword` | A first word that sends the search to this extension alone. Typed alone, with nothing after it, it is also searched as a plain word, unless `keyword_only` |
+| `keyword` | A first word that sends the search to this extension alone. Typed alone, it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only` |
 | `keywords` | A list of keywords (in addition to or in place of `keyword`) that route to this extension |
 | `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword`, and `keyword` typed alone out of the plain search |
 | `empty` | `true` also calls `search` when nothing is typed |

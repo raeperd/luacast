@@ -363,30 +363,34 @@ fn search_is_told_whether_its_keyword_was_typed() {
 }
 
 #[test]
-fn a_keyword_typed_alone_also_runs_the_plain_search_unless_it_is_keyword_only() {
+fn a_keyword_typed_alone_lists_its_extension_rows_above_the_plain_search_unless_it_is_keyword_only() {
     let mut launcher = Launcher::start();
-    for (name, fields) in
-        [("qwk", r#"keyword = "qwk","#), ("qcmd", r#"keyword = "qcmd", keyword_only = true,"#), ("plain", "")]
-    {
+    for (name, fields, rows) in [
+        (
+            "qwk",
+            r#"keyword = "qwk","#,
+            r#"{ title = "qwk [" .. q .. "] " .. tostring(ctx.keyword) }, { title = "qwk second" }"#,
+        ),
+        (
+            "qcmd",
+            r#"keyword = "qcmd", keyword_only = true,"#,
+            r#"{ title = "qcmd [" .. q .. "] " .. tostring(ctx.keyword) }"#,
+        ),
+        ("plain", "", r#"{ title = "plain [" .. q .. "] " .. tostring(ctx.keyword), score = 100 }"#),
+    ] {
         launcher.install(
             &format!("{name}.lua"),
-            &format!(
-                r#"return {{ {fields} search = function(q, ctx)
-                    return {{ {{ title = "{name} [" .. q .. "] " .. tostring(ctx.keyword) }} }}
-                end }}"#
-            ),
+            &format!("return {{ {fields} search = function(q, ctx) return {{ {rows} }} end }}"),
         );
     }
     launcher.type_text("qwk");
-    let mut titles = launcher.results("qwk").titles().into_iter().map(String::from).collect::<Vec<_>>();
-    titles.sort();
-    assert_eq!(titles, ["plain [qwk] false", "qwk [] true"]);
+    assert_eq!(launcher.results("qwk").titles(), ["qwk [] true", "qwk second", "plain [qwk] false"]);
     launcher.type_text("qcmd");
     assert_eq!(launcher.results("qcmd").titles(), ["qcmd [] true"]);
     launcher.type_text("qwk ");
-    assert_eq!(launcher.results("qwk ").titles(), ["qwk [] true"]);
+    assert_eq!(launcher.results("qwk ").titles(), ["qwk [] true", "qwk second"]);
     launcher.type_text("qwk x");
-    assert_eq!(launcher.results("qwk x").titles(), ["qwk [x] true"]);
+    assert_eq!(launcher.results("qwk x").titles(), ["qwk [x] true", "qwk second"]);
 }
 
 #[test]
