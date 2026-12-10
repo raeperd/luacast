@@ -3,6 +3,7 @@
 ---@class LuacastSearchContext
 ---@field keyword boolean `true` when the search matched one of this extension's keywords.
 ---@field trigger? string The matched keyword when `keyword` is `true`.
+---@field picks table<string, number> The boost luacast adds to each row the user picked for this text, by the row's `id` as a string, else its title; empty when nothing was learned.
 
 ---@class LuacastCopy
 ---@field kind "text" | "file" | "image"
@@ -21,6 +22,7 @@
 ---@class LuacastRow
 ---@field title string
 ---@field subtitle? string
+---@field id? string | number Names the row for learned picks in place of `title`.
 ---@field icon? string Path to an image or `.app` bundle, absolute or relative to the extension folder.
 ---@field score? number Ranking score (highest first; defaults to `50`).
 ---@field run? fun()
@@ -28,6 +30,7 @@
 ---@field copy? string Text copied to the clipboard.
 ---@field keep_open? boolean Keep the launcher open after running the primary action.
 ---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
+---@field learn? boolean `false` keeps the row out of learned picks: running it records nothing and it gets no boost.
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
 
 ---@class LuacastExtension
@@ -117,6 +120,7 @@
 ---@field fs LuacastFs
 ---@field plist LuacastPlist
 ---@field running fun(): table<string, integer>
+---@field forget fun(id: string | number) Forgets the learned picks of this extension's row with that `id` (or title).
 ---@field extensions fun(): LuacastExtensionInfo[]
 ---@field config table<string, any>
 ---@field url LuacastUrl
@@ -124,5 +128,5 @@
 ---@field store LuacastStore
 ---@field confirm fun(message: string): boolean
 ---@field open fun(target: string, how?: "reveal" | "edit")
----@field best fun(rows: table[], n: integer): table[]
+---@field best fun(rows: table[], n: integer, picks?: table<string, number>): table[]
 luacast = {}

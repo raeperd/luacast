@@ -44,9 +44,8 @@ fn an_app_picked_for_a_text_ranks_higher_for_the_start_of_that_text_only() {
     assert_eq!(launcher.results("cal").titles(), ["Calendar", "Calculator"]);
     launcher.send("next");
     open_selected(&mut launcher, "Calculator");
-    let picks = launcher.home.join("picks.json");
-    launcher
-        .wait_for("the pick to be saved", |_| std::fs::read_to_string(&picks).is_ok_and(|p| p.contains("Calculator")));
+    let calculator = launcher.home.join("apps/Calculator.app").display().to_string();
+    wait_until("the pick to be saved", || learned(&launcher)["cal"]["apps"][&calculator]["count"] == 1.);
 
     for query in ["c", "ca", "cal"] {
         launcher.type_text(query);
@@ -70,7 +69,120 @@ fn opening_from_an_empty_search_teaches_no_text() {
             std::fs::read(&usage).ok().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
         usage.is_some_and(|usage| usage.as_object().unwrap().values().any(|used| used["count"].as_f64().unwrap() > 1.5))
     });
+    assert_eq!(learned(&launcher), serde_json::Value::Null);
+}
+
+/// `learned.json`, or null when it is missing or unreadable.
+fn learned(launcher: &Launcher) -> serde_json::Value {
+    let read = std::fs::read(launcher.home.join("learned.json")).ok();
+    read.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// A launcher started with these files in its data folder; `{calculator}` and `{calendar}` stand for
+/// the apps' paths.
+fn with_files(files: &[(&str, &str)]) -> Launcher {
+    Launcher::builder()
+        .command(|command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+            for (name, text) in files {
+                let text = text
+                    .replace("{calculator}", &home.join("apps/Calculator.app").display().to_string())
+                    .replace("{calendar}", &home.join("apps/Calendar.app").display().to_string())
+                    .replace("{now}", &now.to_string());
+                std::fs::write(home.join(name), text).unwrap();
+            }
+        })
+        .start()
+}
+
+#[test]
+fn picks_from_before_the_engine_learned_them_move_into_learned_json_once() {
+    let mut launcher = with_files(&[("picks.json", r#"{ "cal": { "{calculator}": { "count": 2, "at": {now} } } }"#)]);
+    launcher.type_text("cal");
+    assert_eq!(launcher.results("cal").titles(), ["Calculator", "Calendar"]);
+    let calculator = launcher.home.join("apps/Calculator.app").display().to_string();
+    assert_eq!(learned(&launcher)["cal"]["apps"][&calculator]["count"], 2.);
     assert!(!launcher.home.join("picks.json").exists());
+}
+
+#[test]
+fn a_migrated_pick_keeps_the_larger_count_of_the_two_files() {
+    let launcher = with_files(&[
+        (
+            "learned.json",
+            r#"{ "cal": { "apps": { "{calculator}": { "count": 5, "at": {now} }, "{calendar}": { "count": 1, "at": {now} } } } }"#,
+        ),
+        (
+            "picks.json",
+            r#"{ "cal": { "{calculator}": { "count": 2, "at": {now} }, "{calendar}": { "count": 3, "at": {now} } } }"#,
+        ),
+    ]);
+    wait_until("picks.json to be migrated", || !launcher.home.join("picks.json").exists());
+    let apps = &learned(&launcher)["cal"]["apps"];
+    let path = |app: &str| launcher.home.join(format!("apps/{app}.app")).display().to_string();
+    assert_eq!((&apps[path("Calculator")]["count"], &apps[path("Calendar")]["count"]), (&5.0.into(), &3.0.into()));
+}
+
+#[test]
+fn an_unreadable_picks_json_is_left_in_place() {
+    let mut launcher = with_files(&[("picks.json", "{ not json")]);
+    launcher.type_text("cal");
+    launcher.results("cal");
+    assert_eq!(std::fs::read_to_string(launcher.home.join("picks.json")).unwrap(), "{ not json");
+    assert_eq!(learned(&launcher), serde_json::Value::Null);
+}
+
+#[test]
+fn with_learn_picks_off_an_open_counts_as_usage_only() {
+    let mut launcher = Launcher::builder().config(r#"{ "learn_picks": false }"#).start();
+    launcher.type_text("cal");
+    assert_eq!(launcher.results("cal").titles(), ["Calendar", "Calculator"]);
+    launcher.send("next");
+    open_selected(&mut launcher, "Calculator");
+    let usage = launcher.home.join("usage.json");
+    wait_until("the open to be counted", || std::fs::read_to_string(&usage).is_ok_and(|u| u.contains("Calculator")));
+    launcher.type_text("");
+    launcher.results("");
+    launcher.type_text("cal");
+    let scores: Vec<f64> = launcher.results("cal").rows.iter().map(|row| row.score).collect();
+    assert!((scores[0] - scores[1] - 6.).abs() < 0.01, "usage alone: {scores:?}");
+    assert_eq!(learned(&launcher), serde_json::Value::Null);
+}
+
+#[test]
+fn an_app_picked_for_a_text_is_kept_past_the_cut_for_the_start_of_that_text() {
+    // Eight apps opened more often than Slack fill the cut for `s` ahead of it.
+    let others = ["Sa", "Sb", "Sc", "Sd", "Se", "Sf", "Sg", "Sh"];
+    let mut launcher = Launcher::builder()
+        .command(|command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64;
+            let mut usage = serde_json::Map::new();
+            for name in others.iter().chain(&["Slack"]) {
+                let bundle = home.join(format!("apps/{name}.app"));
+                write_bundle(&bundle, &format!("com.example.{name}"), name, "1.0");
+                if *name != "Slack" {
+                    usage.insert(bundle.display().to_string(), serde_json::json!({ "count": 2, "at": now }));
+                }
+            }
+            std::fs::write(home.join("usage.json"), serde_json::to_vec(&usage).unwrap()).unwrap();
+        })
+        .start();
+    launcher.type_text("s");
+    let rows = launcher.results("s").rows;
+    assert_eq!(rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), others);
+    let matched = rows[0].score - 12.;
+    launcher.type_text("sla");
+    assert_eq!(launcher.results("sla").titles(), ["Slack"]);
+    open_selected(&mut launcher, "Slack");
+    let slack = launcher.home.join("apps/Slack.app").display().to_string();
+    wait_until("the pick to be saved", || learned(&launcher)["sla"]["apps"][&slack]["count"] == 1.);
+
+    launcher.type_text("s");
+    let rows = launcher.results("s").rows;
+    assert_eq!((rows.len(), rows[0].title.as_str()), (8, "Slack"));
+    assert!((rows[0].score - (matched + 6. + 7.5)).abs() < 0.01, "the match, one open and one boost: {rows:?}");
 }
 
 fn open_selected(launcher: &mut Launcher, app: &str) {
@@ -283,15 +395,24 @@ fn hide_from_search_removes_the_app_from_results() {
 }
 
 #[test]
-fn reset_ranking_forgets_the_app_and_shows_only_after_learning() {
-    let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
+fn reset_ranking_forgets_the_app_and_its_picks_and_shows_only_after_learning() {
+    let mut launcher = Launcher::start();
+    launcher.type_text("calcu");
+    let unlearned = launcher.results("calcu").rows[0].score;
+    open_selected(&mut launcher, "Calculator");
+    wait_until("the pick to be saved", || learned(&launcher)["calcu"]["apps"].is_object());
+    launcher.type_text("");
+    launcher.results("");
     act_on(&mut launcher, "calcu", "Reset Ranking");
     let usage = launcher.home.join("usage.json");
     launcher.wait_for("the usage to be reset", |_| std::fs::read_to_string(&usage).is_ok_and(|u| u == "{}"));
+    wait_until("the pick to be forgotten", || learned(&launcher) == serde_json::json!({}));
     launcher.type_text("");
     assert!(launcher.results("").titles().is_empty());
     launcher.type_text("calcu");
-    assert!(!launcher.results("calcu").rows[0].actions.contains(&"Reset Ranking".to_string()));
+    let calculator = launcher.results("calcu").rows.swap_remove(0);
+    assert!(!calculator.actions.contains(&"Reset Ranking".to_string()));
+    assert_eq!(calculator.score, unlearned);
 }
 
 /// Searches `query` and runs the named action on the first row through `action <n>`.

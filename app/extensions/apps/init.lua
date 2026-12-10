@@ -1,33 +1,31 @@
 -- Applications: the apps whose name, alias or bundle identifier matches the typed text, and with
 -- nothing typed the favorites, the apps added in the last minutes and the ones opened before.
 -- The scopes are read on every search, so an app installed while the launcher runs shows up at once.
+-- The engine ranks the app the user ran for a typed text higher (rows name themselves by path);
+-- this extension counts opens from anywhere, which the engine does not see.
 local MAX_RESULTS = 8
-local USAGE_BONUS_PER_OPEN, USAGE_BONUS_MAX = 10, 30
-local PICK_BONUS_PER_OPEN, PICK_BONUS_MAX = 25, 50
+-- One pick boosts a prefix of its text by 7.5, so PER_OPEN + 7.5 > MAX keeps a pick above any usage.
+local USAGE_BONUS_PER_OPEN, USAGE_BONUS_MAX = 6, 12
 local HALF_LIFE_MS = 10 * 24 * 60 * 60 * 1000
 
--- `usage`: opens per app path; `picks`: opens per lowercased query then path. Each open is { count, at }.
-local learned = {}
-for _, name in ipairs({ "usage", "picks" }) do
-  local file = io.open(luacast.dir .. "/" .. name .. ".json")
+-- Opens per app path, each { count, at }.
+local usage = {}
+do
+  local file = io.open(luacast.dir .. "/usage.json")
   local ok, saved = pcall(luacast.json.decode, file and file:read("a") or "")
   if file then file:close() end
-  learned[name] = ok and type(saved) == "table" and saved ~= luacast.json.null and saved or {}
+  usage = ok and type(saved) == "table" and saved ~= luacast.json.null and saved or {}
 end
 
-local function save(name)
-  local file = assert(io.open(luacast.dir .. "/" .. name .. ".json", "w"))
-  file:write(luacast.json.encode(luacast.json.object(learned[name])))
+local function save()
+  local file = assert(io.open(luacast.dir .. "/usage.json", "w"))
+  file:write(luacast.json.encode(luacast.json.object(usage)))
   file:close()
 end
 
-local function decayed(opens, path)
-  local open = opens[path]
+local function decayed(path)
+  local open = usage[path]
   return open and open.count * 0.5 ^ ((os.time() * 1000 - open.at) / HALF_LIFE_MS) or 0
-end
-
-local function count(opens, path)
-  opens[path] = { count = decayed(opens, path) + 1, at = os.time() * 1000 }
 end
 
 local function scopes()
@@ -134,10 +132,6 @@ local function bundle(path, name, modified)
   return known
 end
 
-local learned_paths = {}
-for path in pairs(learned.usage) do learned_paths[path] = true end
-for _, opens in pairs(learned.picks) do for path in pairs(opens) do learned_paths[path] = true end end
-
 -- Cache discovered apps while scope folders and their subfolders keep the same modification times.
 local scan_cache = nil
 local function scan_apps()
@@ -203,7 +197,7 @@ local function list()
       apps[#apps + 1] = {
         name = name, path = raw.path, real = raw.real, alias = aliases[name],
         bundle = raw.bundle, favorite = favorites[name],
-        learned = learned_paths[raw.path] == true, new = now - raw.added < 5 * 60, at = #apps,
+        learned = usage[raw.path] ~= nil, new = now - raw.added < 5 * 60, at = #apps,
       }
     end
   end
@@ -324,70 +318,51 @@ local function actions(app, pid)
   end)
   if app.learned then
     add("Reset Ranking", function()
-      learned.usage[app.path] = nil
-      for text, opens in pairs(learned.picks) do
-        opens[app.path] = nil
-        if not next(opens) then learned.picks[text] = nil end
-      end
-      learned_paths[app.path] = nil
-      save("picks"); save("usage")
+      usage[app.path] = nil
+      save()
+      luacast.forget(app.path)
     end)
   end
   return items
 end
 
-local function row(app, needle, pid)
+local function row(app, pid)
   local subtitle = { app.path }
   if app.duplicate and app.bundle.version then table.insert(subtitle, 1, app.bundle.version) end
   if app.alias then table.insert(subtitle, 1, app.alias) end
   return {
-    title = app.name, subtitle = table.concat(subtitle, " · "), icon = app.path,
+    id = app.path, title = app.name, subtitle = table.concat(subtitle, " · "), icon = app.path,
     score = app.score, actions = actions(app, pid),
     run = function()
       luacast.open(app.path)
-      -- Picks save before usage, so once usage.json shows the open, picks.json is final.
-      if needle ~= "" then
-        learned.picks[needle] = learned.picks[needle] or {}
-        count(learned.picks[needle], app.path)
-        learned_paths[app.path] = true
-        save("picks")
-      end
-      count(learned.usage, app.path)
-      learned_paths[app.path] = true
-      save("usage")
+      usage[app.path] = { count = decayed(app.path) + 1, at = os.time() * 1000 }
+      save()
     end,
   }
 end
 
 return {
   empty = true,
-  search = function(q)
+  search = function(q, context)
     local needle, apps = q:lower(), {}
     if q == "" then
       for _, app in ipairs(list()) do
-        if app.favorite or learned.usage[app.path] or app.new then
+        if app.favorite or usage[app.path] or app.new then
           app.score = 0
           app.rank = app.favorite and { 1, app.favorite }
-            or learned.usage[app.path] and { 3, -decayed(learned.usage, app.path) } or { 2, 0 }
+            or usage[app.path] and { 3, -decayed(app.path) } or { 2, 0 }
           apps[#apps + 1] = app
         end
       end
     else
-      local picked = {}
-      for text, opens in pairs(learned.picks) do
-        if text:sub(1, #needle) == needle then picked[#picked + 1] = opens end
-      end
       local has_dot = needle:find(".", 1, true) ~= nil
       for _, app in ipairs(list()) do
         local matched, localized = match(q, needle, has_dot, app)
         if matched then
-          local picks = 0
-          for _, opens in ipairs(picked) do picks = picks + decayed(opens, app.path) end
-          app.score = matched
-            + math.min(USAGE_BONUS_PER_OPEN * decayed(learned.usage, app.path), USAGE_BONUS_MAX)
-            + math.min(PICK_BONUS_PER_OPEN * picks, PICK_BONUS_MAX)
+          app.score = matched + math.min(USAGE_BONUS_PER_OPEN * decayed(app.path), USAGE_BONUS_MAX)
           if localized then app.score = math.min(app.score, 49) end
-          app.rank = { -app.score, #app.name, app.name }
+          -- The engine adds the learned boost to the row's score, so only the cut counts it here.
+          app.rank = { -(app.score + (context.picks[app.path] or 0)), #app.name, app.name }
           apps[#apps + 1] = app
         end
       end
@@ -397,7 +372,7 @@ return {
       return a.at < b.at
     end)
     local rows, live = {}, #apps > 0 and running() or {}
-    for at = 1, math.min(MAX_RESULTS, #apps) do rows[at] = row(apps[at], needle, live[apps[at].real]) end
+    for at = 1, math.min(MAX_RESULTS, #apps) do rows[at] = row(apps[at], live[apps[at].real]) end
     return rows
   end,
 }

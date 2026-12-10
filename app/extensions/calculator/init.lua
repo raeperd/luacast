@@ -167,7 +167,7 @@ end
 
 -- An answer row. Enter copies the answer and adds it to the history, newest first, 50 at most.
 local function answer_row(answer, subtitle)
-  return { title = answer, subtitle = subtitle, score = 150, run = function()
+  return { title = answer, subtitle = subtitle, score = 150, learn = false, run = function()
     luacast.clipboard.write(answer)
     local history = luacast.store.get("history") or {}
     -- A currency subtitle's rates age is only true now, so the history leaves it out.
@@ -183,7 +183,7 @@ return {
     if q == "" then
       local rows = {}
       for _, entry in ipairs(luacast.store.get("history") or {}) do
-        rows[#rows + 1] = { title = entry.answer, subtitle = entry.expression, copy = entry.answer }
+        rows[#rows + 1] = { title = entry.answer, subtitle = entry.expression, copy = entry.answer, learn = false }
       end
       return rows
     end
