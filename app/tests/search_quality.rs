@@ -76,6 +76,8 @@ const CASES: &[Case] = &[
     ("korean", "계산기", "Calculator", ""),
     ("korean", "ㄱㅅㄱ", "Calculator", ""),
     ("korean", "블루투스", "Bluetooth", ""),
+    ("korean", "미리보기", "Preview", ""),
+    ("korean", "디스플레이", "Displays", ""),
     ("file", "file budget 2025", "Budget 2025.numbers", ""),
     ("file", "file quarterly", "Quarterly Report.pdf", ""),
     ("file", "file report", "report-template.docx", "Quarterly Report.pdf"),
@@ -165,7 +167,8 @@ fn search_quality() {
     let mut launcher = Launcher::builder()
         .every_bundled()
         // The files extension searches only HOME, so here only the fixtures.
-        .command(|command| _ = command.env("HOME", &files.0))
+        // The benchmark's user types Korean; HOME holds no language preferences to find it from.
+        .command(|command| _ = command.env("HOME", &files.0).env("LUACAST_LANGUAGES", "ko"))
         .start();
     for app in APPS.split('|') {
         let link = launcher.home.join(format!("apps/{}.app", app.rsplit('/').next().unwrap()));

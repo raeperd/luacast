@@ -105,6 +105,28 @@ fn an_app_matches_its_bundle_identifier_plist_names_and_hangul_initials() {
     assert_eq!(launcher.results("messenger").titles(), ["카카오톡"]);
 }
 
+#[test]
+fn an_app_matches_its_name_in_the_languages_the_user_types() {
+    for (languages, found) in [("ko", true), ("", false)] {
+        let mut launcher =
+            Launcher::builder().command(move |command| _ = command.env("LUACAST_LANGUAGES", languages)).start();
+        let hanji = launcher.home.join("apps/Hanji.app");
+        write_bundle(&hanji, "com.example.hanji", "Hanji", "1.0");
+        let strings = hanji.join("Contents/Resources/ko.lproj");
+        std::fs::create_dir_all(&strings).unwrap();
+        std::fs::write(strings.join("InfoPlist.strings"), "\"CFBundleDisplayName\" = \"한지 편집기\";\n").unwrap();
+        for (query, app) in [("계산기", "Calculator"), ("ㄱㅅㄱ", "Calculator"), ("한지", "Hanji")] {
+            launcher.type_text(query);
+            let results = launcher.results(query);
+            if found {
+                assert_eq!(results.titles().first(), Some(&app), "{query}");
+            } else {
+                assert!(!results.titles().contains(&app), "{query}");
+            }
+        }
+    }
+}
+
 fn write_bundle(bundle: &Path, id: &str, display_name: &str, version: &str) {
     std::fs::create_dir_all(bundle.join("Contents")).unwrap();
     let info = format!(
