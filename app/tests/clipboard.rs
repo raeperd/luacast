@@ -22,6 +22,32 @@ fn clip_lists_copies_newest_first() {
 }
 
 #[test]
+fn a_typo_or_words_apart_find_an_entry_listed_below_exact_matches() {
+    let _clipboard = SavedClipboard::save();
+    let mut launcher = with_clipboard();
+    copy(&launcher, "luacast roadmp sketch");
+    copy(&launcher, "Meeting notes: roadmap review on Friday");
+    launcher.type_text("clip roadmp");
+    let results = launcher.results("clip roadmp");
+    assert_eq!(results.titles(), ["luacast roadmp sketch", "Meeting notes: roadmap review on Friday"]);
+    launcher.type_text("clip meeting friday");
+    let results = launcher.results("clip meeting friday");
+    assert_eq!(results.titles(), ["Meeting notes: roadmap review on Friday"]);
+}
+
+#[test]
+fn a_typo_past_the_first_2000_bytes_is_not_found_but_the_exact_word_is() {
+    let _clipboard = SavedClipboard::save();
+    let mut launcher = with_clipboard();
+    let text = format!("{}roadmap", "luacast ".repeat(300));
+    copy(&launcher, &text);
+    launcher.type_text("clip roadmp");
+    assert_eq!(launcher.results("clip roadmp").rows.len(), 0);
+    launcher.type_text("clip roadmap");
+    assert_eq!(launcher.results("clip roadmap").titles(), [text.as_str()]);
+}
+
+#[test]
 fn copying_an_entry_again_moves_it_to_the_top() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();
