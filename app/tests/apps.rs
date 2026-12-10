@@ -107,14 +107,21 @@ fn an_app_matches_its_bundle_identifier_plist_names_and_hangul_initials() {
 
 #[test]
 fn an_app_matches_its_name_in_the_languages_the_user_types() {
-    for (languages, found) in [("ko", true), ("", false)] {
-        let mut launcher =
-            Launcher::builder().command(move |command| _ = command.env("LUACAST_LANGUAGES", languages)).start();
+    // The harness gives the app no languages, so the second launcher reads only the apps' own names.
+    for found in [true, false] {
+        let mut launcher = match found {
+            true => Launcher::builder().command(|command| _ = command.env("LUACAST_LANGUAGES", "ko")).start(),
+            false => Launcher::start(),
+        };
         let hanji = launcher.home.join("apps/Hanji.app");
         write_bundle(&hanji, "com.example.hanji", "Hanji", "1.0");
         let strings = hanji.join("Contents/Resources/ko.lproj");
         std::fs::create_dir_all(&strings).unwrap();
         std::fs::write(strings.join("InfoPlist.strings"), "\"CFBundleDisplayName\" = \"한지 편집기\";\n").unwrap();
+        for (query, app) in [("hanji", "Hanji"), ("calc", "Calculator")] {
+            launcher.type_text(query);
+            assert_eq!(launcher.results(query).titles().first(), Some(&app), "{query}");
+        }
         for (query, app) in [("계산기", "Calculator"), ("ㄱㅅㄱ", "Calculator"), ("한지", "Hanji")] {
             launcher.type_text(query);
             let results = launcher.results(query);
@@ -125,6 +132,25 @@ fn an_app_matches_its_name_in_the_languages_the_user_types() {
             }
         }
     }
+}
+
+#[test]
+fn opening_an_app_keeps_its_localized_name_under_another_apps_own_name() {
+    let mut launcher = Launcher::builder()
+        .opened(&["Contacts.app"])
+        .command(|command| _ = command.env("LUACAST_LANGUAGES", "ko"))
+        .start();
+    for app in ["Contacts", "Utilities/Disk Utility"] {
+        let name = app.rsplit('/').next().unwrap();
+        std::os::unix::fs::symlink(
+            format!("/System/Applications/{app}.app"),
+            launcher.home.join(format!("apps/{name}.app")),
+        )
+        .unwrap();
+    }
+    // `du` in the 2-set Korean layout is 여, the start of 연락처, Contacts' Korean name.
+    launcher.type_text("du");
+    assert_eq!(launcher.results("du").titles()[..2], ["Disk Utility", "Contacts"]);
 }
 
 fn write_bundle(bundle: &Path, id: &str, display_name: &str, version: &str) {
