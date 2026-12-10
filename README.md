@@ -76,6 +76,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `title` | The row's text, and the only field a row needs |
 | `subtitle` | Smaller text under the title |
 | `icon` | The path of an image or an app, absolute or from the file's folder. A folder's `icon.svg` is the icon of its rows that name none |
+| `id` | A string or number that names the row when luacast learns which row you ran for what you typed. Set it when the title changes, repeats or is private. The title when left out |
 | `score` | Where the row ranks among every extension's rows, highest first. 50 when left out |
 | `run` | A function to call |
 | `url` | A path or URL to open, as `luacast.open` does |

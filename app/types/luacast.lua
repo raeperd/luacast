@@ -21,6 +21,7 @@
 ---@class LuacastRow
 ---@field title string
 ---@field subtitle? string
+---@field id? string | number Names the row for learned picks in place of `title`.
 ---@field icon? string Path to an image or `.app` bundle, absolute or relative to the extension folder.
 ---@field score? number Ranking score (highest first; defaults to `50`).
 ---@field run? fun()

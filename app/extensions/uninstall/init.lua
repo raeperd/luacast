@@ -151,6 +151,7 @@ local function row(app, found, score)
   local items = string.format("%d leftover item%s", #found, #found == 1 and "" or "s")
   return {
     title = "Uninstall " .. app.name,
+    id = app.path,
     subtitle = items,
     score = score,
     run = function()

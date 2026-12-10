@@ -107,3 +107,78 @@ fn picks_are_kept_in_the_data_folder_for_the_next_start() {
     let mut launcher = launcher("{}", Some(learned));
     assert_eq!(scores(&mut launcher, "term"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
 }
+
+/// A launcher with only `name` installed from `source`.
+fn with(name: &str, source: &str) -> Launcher {
+    let mut launcher = Launcher::start();
+    launcher.install(name, source);
+    launcher
+}
+
+fn rows(launcher: &mut Launcher, query: &str) -> Vec<(String, String, f64)> {
+    launcher.type_text(query);
+    let rows = launcher.results(query).rows;
+    rows.into_iter().map(|row| (row.title, row.subtitle, (row.score * 100.).round() / 100.)).collect()
+}
+
+fn pick_second(launcher: &mut Launcher, query: &str) {
+    rows(launcher, query);
+    let after = launcher.snapshot().runs_finished;
+    launcher.send("next");
+    launcher.send("enter");
+    launcher.ran(after);
+}
+
+#[test]
+fn a_row_with_an_id_keeps_its_boost_when_its_title_changes() {
+    let source = r#"local n = 0
+return { search = function()
+  n = n + 1
+  return {
+    { title = "Alpha", score = 60, run = function() end },
+    { title = "Tab " .. n, id = "tab-1", score = 50, run = function() end },
+  }
+end }"#;
+    let mut launcher = with("tabs.lua", source);
+    let before = rows(&mut launcher, "te")[1].0.clone();
+    pick_second(&mut launcher, "Term");
+    let after = rows(&mut launcher, "term");
+    assert_ne!(after[0].0, before);
+    assert!(after[0].0.starts_with("Tab "));
+    assert_eq!((after[0].2, after[1].2), (65., 60.));
+}
+
+#[test]
+fn rows_with_one_title_and_different_ids_learn_separately() {
+    let source = r#"return { search = function() return {
+  { title = "Same", subtitle = "a", id = "a", score = 50, run = function() end },
+  { title = "Same", subtitle = "b", id = 2, score = 40, run = function() end },
+} end }"#;
+    let mut launcher = with("same.lua", source);
+    pick_second(&mut launcher, "Term");
+    let expected = [("Same".into(), "b".into(), 55.), ("Same".into(), "a".into(), 50.)];
+    assert_eq!(rows(&mut launcher, "term"), expected);
+    let file = launcher.home.join("learned.json");
+    wait_until("the pick on disk", || std::fs::read_to_string(&file).is_ok_and(|s| s.contains("term")));
+    let learned: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(learned["term"]["same.lua"]["2"]["count"], 1.);
+}
+
+#[test]
+fn the_emoji_extension_learns_a_pick_by_its_character() {
+    let _clipboard = SavedClipboard::save();
+    let mut launcher = Launcher::start();
+    launcher.install_bundled("emoji");
+    let window = TestWindow::open("picks-emoji");
+    if !launcher.snapshot().visible {
+        launcher.send("toggle");
+    }
+    launcher.type_text("emoji rocket");
+    assert_eq!(launcher.results("emoji rocket").titles().first(), Some(&"🚀 rocket"));
+    launcher.send("enter");
+    wait_until("the emoji to be pasted", || window.text() == "🚀");
+    let file = launcher.home.join("learned.json");
+    wait_until("the pick on disk", || std::fs::read_to_string(&file).is_ok_and(|s| s.contains("rocket")));
+    let learned: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(learned["emoji rocket"]["emoji"]["🚀"]["count"], 1.);
+}

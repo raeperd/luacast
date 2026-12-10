@@ -111,7 +111,7 @@ pub fn apply(boosts: &Boosts, mut rows: Vec<Row>) -> Vec<Row> {
 }
 
 fn identity(row: &Row) -> &str {
-    &row.title
+    row.key.as_deref().filter(|k| !k.is_empty()).unwrap_or(&row.title)
 }
 
 fn key(query: &str) -> String {
