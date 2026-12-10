@@ -481,8 +481,9 @@ function api.open(target, how)
   end
 end
 
--- The `n` rows the list would put first, keeping equal scores in their incoming order.
-function api.best(rows, n)
+-- The `n` rows the list would put first, keeping equal scores in their incoming order. With `picks`
+-- (a search's `context.picks`) a row ranks by its score plus its learned boost, as the list will.
+function api.best(rows, n, picks)
   local total = #rows
   if n <= 0 or total == 0 then return {} end
   -- Keep a size-n min-heap of the worst kept item at index 1 so non-qualifying items reject in O(1).
@@ -509,13 +510,16 @@ function api.best(rows, n)
     end
     for at = 1, n do
       local r = rows[at]
-      hs[at], ha[at], hr[at] = r.score or 50, at, r
+      local s = r.score or 50
+      if picks then s = s + (picks[tostring(r.id or r.title)] or 0) end
+      hs[at], ha[at], hr[at] = s, at, r
       sift_up(at)
     end
     local min_s, max_a = hs[1], ha[1]
     for at = n + 1, total do
       local r = rows[at]
       local s = r.score or 50
+      if picks then s = s + (picks[tostring(r.id or r.title)] or 0) end
       if s > min_s or (s == min_s and at < max_a) then
         hs[1], ha[1], hr[1] = s, at, r
         sift_down(1, n)
@@ -531,7 +535,11 @@ function api.best(rows, n)
     return best
   end
   local ranked, best = {}, {}
-  for at, row in ipairs(rows) do ranked[at] = { row = row, at = at, score = row.score or 50 } end
+  for at, row in ipairs(rows) do
+    local s = row.score or 50
+    if picks then s = s + (picks[tostring(row.id or row.title)] or 0) end
+    ranked[at] = { row = row, at = at, score = s }
+  end
   sort(ranked, function(a, b) return a.score > b.score or (a.score == b.score and a.at < b.at) end)
   for at = 1, total do best[at] = ranked[at].row end
   return best
@@ -558,11 +566,11 @@ local function make_action(item, title)
   return item.run or url and function() api.open(url) end or function() api.clipboard.write(text) end
 end
 
-local function search(query, keyword, trigger)
+local function search(query, keyword, trigger, picks)
   if type(module.debounce) == "number" and module.debounce > 0 then
     if not api.sleep(module.debounce) then return {} end
   end
-  local found = module.search(query, { keyword = keyword, trigger = trigger })
+  local found = module.search(query, { keyword = keyword, trigger = trigger, picks = picks or {} })
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
   local bucket, rows = {}, {}
   buckets[#buckets + 1] = bucket
@@ -604,7 +612,7 @@ local function search(query, keyword, trigger)
 end
 
 local ops = {
-  search = function(req) return module.search and search(req.query, req.keyword, req.trigger) or {} end,
+  search = function(req) return module.search and search(req.query, req.keyword, req.trigger, req.picks) or {} end,
   query = function(req) return module.query and module.query(req.query) or nil end,
   run = function(req)
     local cb = callbacks[req.id] and callbacks[req.id][req.extra]

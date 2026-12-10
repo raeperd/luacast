@@ -3,6 +3,7 @@
 ---@class LuacastSearchContext
 ---@field keyword boolean `true` when the search matched one of this extension's keywords.
 ---@field trigger? string The matched keyword when `keyword` is `true`.
+---@field picks table<string, number> The boost luacast adds to each row the user picked for this text, by the row's `id` as a string, else its title; empty when nothing was learned.
 
 ---@class LuacastCopy
 ---@field kind "text" | "file" | "image"
@@ -126,5 +127,5 @@
 ---@field store LuacastStore
 ---@field confirm fun(message: string): boolean
 ---@field open fun(target: string, how?: "reveal" | "edit")
----@field best fun(rows: table[], n: integer): table[]
+---@field best fun(rows: table[], n: integer, picks?: table<string, number>): table[]
 luacast = {}

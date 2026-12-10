@@ -38,8 +38,8 @@ pub struct Picks {
     writing: Arc<Mutex<()>>,
 }
 
-/// The boost for each (extension, identity) the typed query has learned.
-pub type Boosts = HashMap<(String, String), f64>;
+/// The boost for each extension's row identities the typed query has learned.
+pub type Boosts = HashMap<String, HashMap<String, f64>>;
 
 impl Picks {
     pub fn load() -> Self {
@@ -111,13 +111,17 @@ impl Picks {
                 None => continue,
             };
             for (source, rows) in sources {
+                let ids = boosts.entry(source.clone()).or_default();
                 for (id, pick) in rows {
-                    *boosts.entry((source.clone(), id.clone())).or_default() += weight * pick.decayed(now);
+                    *ids.entry(id.clone()).or_default() += weight * pick.decayed(now);
                 }
             }
         }
         // A hand-edited file can hold a negative count.
-        boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).clamp(0., BOOST_MAX));
+        boosts
+            .values_mut()
+            .flat_map(|ids| ids.values_mut())
+            .for_each(|b| *b = (BOOST_PER_PICK * *b).clamp(0., BOOST_MAX));
         boosts
     }
 }
@@ -153,7 +157,7 @@ fn migrate(store: &mut Store, old: BTreeMap<String, BTreeMap<String, Pick>>) {
 pub fn apply(boosts: &Boosts, mut rows: Vec<Row>) -> Vec<Row> {
     if !boosts.is_empty() {
         for row in &mut rows {
-            row.boost = boosts.get(&(row.source.clone(), identity(row).to_string())).copied().unwrap_or(0.);
+            row.boost = boosts.get(&row.source).and_then(|ids| ids.get(identity(row))).copied().unwrap_or(0.);
             row.score += row.boost;
         }
     }

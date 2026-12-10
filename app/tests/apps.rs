@@ -150,6 +150,41 @@ fn with_learn_picks_off_an_open_counts_as_usage_only() {
     assert_eq!(learned(&launcher), serde_json::Value::Null);
 }
 
+#[test]
+fn an_app_picked_for_a_text_is_kept_past_the_cut_for_the_start_of_that_text() {
+    // Eight apps opened more often than Slack fill the cut for `s` ahead of it.
+    let others = ["Sa", "Sb", "Sc", "Sd", "Se", "Sf", "Sg", "Sh"];
+    let mut launcher = Launcher::builder()
+        .command(|command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64;
+            let mut usage = serde_json::Map::new();
+            for name in others.iter().chain(&["Slack"]) {
+                let bundle = home.join(format!("apps/{name}.app"));
+                write_bundle(&bundle, &format!("com.example.{name}"), name, "1.0");
+                if *name != "Slack" {
+                    usage.insert(bundle.display().to_string(), serde_json::json!({ "count": 2, "at": now }));
+                }
+            }
+            std::fs::write(home.join("usage.json"), serde_json::to_vec(&usage).unwrap()).unwrap();
+        })
+        .start();
+    launcher.type_text("s");
+    let rows = launcher.results("s").rows;
+    assert_eq!(rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), others);
+    let matched = rows[0].score - 12.;
+    launcher.type_text("sla");
+    assert_eq!(launcher.results("sla").titles(), ["Slack"]);
+    open_selected(&mut launcher, "Slack");
+    let slack = launcher.home.join("apps/Slack.app").display().to_string();
+    wait_until("the pick to be saved", || learned(&launcher)["sla"]["apps"][&slack]["count"] == 1.);
+
+    launcher.type_text("s");
+    let rows = launcher.results("s").rows;
+    assert_eq!((rows.len(), rows[0].title.as_str()), (8, "Slack"));
+    assert!((rows[0].score - (matched + 6. + 7.5)).abs() < 0.01, "the match, one open and one boost: {rows:?}");
+}
+
 fn open_selected(launcher: &mut Launcher, app: &str) {
     launcher.send("enter");
     assert_eq!(launcher.opened(), [launcher.home.join(format!("apps/{app}.app")).display().to_string()]);
