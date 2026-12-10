@@ -25,13 +25,17 @@ struct Pick {
 }
 
 impl Pick {
+    /// A clock behind `at` counts as no age, and a hand-edited pick that would decay to a negative
+    /// number, infinity or NaN gives 0.
     fn decayed(&self, now: f64) -> f64 {
-        self.count * 0.5f64.powf((now - self.at) / HALF_LIFE_MS)
+        let decayed = self.count * 0.5f64.powf((now - self.at).max(0.) / HALF_LIFE_MS);
+        if decayed.is_finite() && decayed > 0. { decayed } else { 0. }
     }
 }
 
 /// Query, then extension, then the row's identity.
-type Store = BTreeMap<String, BTreeMap<String, BTreeMap<String, Pick>>>;
+type Tree<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
+type Store = Tree<Pick>;
 
 pub struct Picks {
     path: PathBuf,
@@ -45,7 +49,22 @@ pub type Boosts = HashMap<(String, String), f64>;
 impl Picks {
     pub fn load() -> Self {
         let path = config::data_dir().join("learned.json");
-        let mut store = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let file: Tree<serde_json::Value> =
+            std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // A pick that does not parse, such as the `null` count an earlier build wrote, decays to 0, so
+        // `prune` drops it alone and keeps the rest of the file.
+        let mut store = file
+            .into_iter()
+            .map(|(query, sources)| {
+                let sources = sources.into_iter().map(|(source, rows)| {
+                    let rows = rows
+                        .into_iter()
+                        .map(|(id, pick)| (id, serde_json::from_value(pick).unwrap_or(Pick { count: 0., at: 0. })));
+                    (source, rows.collect())
+                });
+                (query, sources.collect())
+            })
+            .collect();
         let dropped = prune(&mut store, now());
         let picks = Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() };
         // The dropped queries leave the disk now, not at the next pick, which may never come.
@@ -105,8 +124,7 @@ impl Picks {
                 }
             }
         }
-        // A hand-edited file can hold a negative count.
-        boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).clamp(0., BOOST_MAX));
+        boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).min(BOOST_MAX));
         boosts
     }
 }

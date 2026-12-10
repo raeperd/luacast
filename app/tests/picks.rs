@@ -162,3 +162,39 @@ fn a_pick_unused_for_40_days_is_deleted_at_start() {
     wait_until("the old pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("term")));
     assert_eq!(scores(&mut launcher, "other"), [("Alpha".into(), 60.), ("Beta".into(), 51.)]);
 }
+
+#[test]
+fn a_pick_from_the_future_is_saved_as_numbers_and_kept_across_a_restart() {
+    let seeded = serde_json::json!({ "term": {
+        "alpha.lua": { "Alpha": { "count": 1, "at": now() } },
+        "beta.lua": { "Beta": { "count": 1, "at": 1e300 } },
+    } });
+    let saved = {
+        let mut launcher = launcher("{}", Some(seeded));
+        pick_beta(&mut launcher, "term");
+        wait_until("the pick on disk", || learned(&launcher)["term"]["beta.lua"]["Beta"]["count"] == 2.);
+        let text = std::fs::read_to_string(launcher.home.join("learned.json")).unwrap();
+        assert!(!text.contains("null"), "{text}");
+        learned(&launcher)
+    };
+    let mut launcher = launcher("{}", Some(saved));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 75.), ("Beta".into(), 70.)]);
+}
+
+#[test]
+fn a_zero_count_from_the_future_adds_nothing() {
+    let mut launcher = launcher("{}", Some(beta_pick(1e300, 0.)));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 60.), ("Beta".into(), 50.)]);
+}
+
+#[test]
+fn a_pick_that_is_not_a_number_is_dropped_and_the_rest_kept() {
+    let learned = serde_json::json!({
+        "term": { "beta.lua": { "Beta": { "count": null, "at": now() } } },
+        "other": { "beta.lua": { "Beta": { "count": 1, "at": now() } } },
+    });
+    let mut launcher = launcher("{}", Some(learned));
+    let file = launcher.home.join("learned.json");
+    wait_until("the bad pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("null")));
+    assert_eq!(scores(&mut launcher, "other"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+}
