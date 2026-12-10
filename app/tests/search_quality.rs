@@ -73,6 +73,9 @@ const CASES: &[Case] = &[
     ("korean", "ㅅㄷ그ㅑㅜ미", "Terminal", ""),
     ("korean", "ㅡ먀ㅣ", "Mail", ""),
     ("korean", "ㅠㅣㅕㄷ", "Bluetooth", ""),
+    // `er` is ㄷㄱ, the 초성 of 당근, and `sp` is 네 in 2-set Korean: a guess that ranks under a match as typed.
+    ("korean", "er", "Reminders", "당근"),
+    ("korean", "sp", "Displays", "네이버 지도"),
     ("korean", "계산기", "Calculator", ""),
     ("korean", "ㄱㅅㄱ", "Calculator", ""),
     ("korean", "블루투스", "Bluetooth", ""),
