@@ -147,6 +147,21 @@ fn a_query_one_typo_away_from_a_word_start_matches_at_30_when_loose() {
 }
 
 #[test]
+fn a_wrong_layout_substring_scores_above_a_typo_when_loose() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "loose.lua",
+        r#"return { search = function(q)
+            local layout = luacast.match("zkdh", "카카오톡", nil, true)
+            local typo = luacast.match("termnal", "Terminal", nil, true)
+            return { { title = layout .. " " .. typo .. " " .. tostring(layout > typo) } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("34 30 true");
+}
+
+#[test]
 fn best_keeps_the_rows_the_list_puts_first() {
     let mut launcher = Launcher::start();
     launcher.install(

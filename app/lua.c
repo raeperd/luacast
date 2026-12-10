@@ -646,8 +646,8 @@ static int sys_match(lua_State *L) {
     int name_ascii = is_ascii_str(name, namelen);
 
     int best = score_query(L, q, qlen, q_ascii, name, namelen, name_ascii, has_phrases, loose);
-    // A query typed in the wrong layout, 2-set Korean for QWERTY or back, scores 39 down to 34: under a
-    // substring in the layout typed, since every 2- or 3-key query is also a syllable or 초성 in the other.
+    // A query typed in the wrong layout, 2-set Korean for QWERTY or back, scores 39 down to 34, under a
+    // substring as typed and above a typo: every 2- or 3-key query is also a syllable or 초성 in the other.
     // 40 bytes: qwerty_to_hangul writes at most 3 bytes a key, and hangul_to_qwerty, through its 40-byte
     // nfc buffer, at most 5 keys a 3-byte syllable, so the converted query fits layout_cache.other and
     // score_query's 128-byte stack buffers.
