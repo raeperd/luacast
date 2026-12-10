@@ -136,21 +136,36 @@ fn an_app_matches_its_name_in_the_languages_the_user_types() {
 
 #[test]
 fn opening_an_app_keeps_its_localized_name_under_another_apps_own_name() {
+    // Maps, whose Korean name is 지도, was opened twice.
     let mut launcher = Launcher::builder()
-        .opened(&["Contacts.app"])
-        .command(|command| _ = command.env("LUACAST_LANGUAGES", "ko"))
+        .command(|command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            let maps = home.join("apps/Maps.app");
+            std::os::unix::fs::symlink("/System/Applications/Maps.app", &maps).unwrap();
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64;
+            let seeded = serde_json::json!({ maps.display().to_string(): { "count": 2, "at": now } });
+            std::fs::write(home.join("usage.json"), serde_json::to_vec(&seeded).unwrap()).unwrap();
+            command.env("LUACAST_LANGUAGES", "ko");
+        })
         .start();
-    for app in ["Contacts", "Utilities/Disk Utility"] {
-        let name = app.rsplit('/').next().unwrap();
-        std::os::unix::fs::symlink(
-            format!("/System/Applications/{app}.app"),
-            launcher.home.join(format!("apps/{name}.app")),
-        )
-        .unwrap();
-    }
-    // `du` in the 2-set Korean layout is 여, the start of 연락처, Contacts' Korean name.
-    launcher.type_text("du");
-    assert_eq!(launcher.results("du").titles()[..2], ["Disk Utility", "Contacts"]);
+    write_bundle(&launcher.home.join("apps/네이버 지도.app"), "com.example.navermap", "네이버 지도", "1.0");
+    launcher.type_text("지도");
+    assert_eq!(launcher.results("지도").titles(), ["네이버 지도", "Maps"]);
+}
+
+#[test]
+fn a_localized_name_never_ranks_an_app_below_where_its_own_name_puts_it() {
+    let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_LANGUAGES", "ko")).start();
+    let paper = launcher.home.join("apps/Paper Hanji.app");
+    write_bundle(&paper, "com.example.paperhanji", "Paper Hanji", "1.0");
+    let strings = paper.join("Contents/Resources/ko.lproj");
+    std::fs::create_dir_all(&strings).unwrap();
+    std::fs::write(strings.join("InfoPlist.strings"), "\"CFBundleDisplayName\" = \"Hanji 편집기\";\n").unwrap();
+    write_bundle(&launcher.home.join("apps/Old Hanjibox.app"), "com.example.oldhanjibox", "Old Hanjibox", "1.0");
+    // Both own names have `hanji` at a word start; the shorter one ranks first, unless Paper Hanji's Korean name,
+    // where `hanji` is a prefix, counts as the better match and takes the localized cap with it.
+    launcher.type_text("hanji");
+    assert_eq!(launcher.results("hanji").titles(), ["Paper Hanji", "Old Hanjibox"]);
 }
 
 fn write_bundle(bundle: &Path, id: &str, display_name: &str, version: &str) {
