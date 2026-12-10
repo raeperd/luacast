@@ -47,7 +47,7 @@ pub struct Row {
     pub id: usize,
     pub title: String,
     /// The extension's `id` for the row, which learned picks key on in place of the title.
-    #[serde(default, skip_serializing)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     pub subtitle: String,
     pub icon: Option<String>,

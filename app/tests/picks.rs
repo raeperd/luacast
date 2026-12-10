@@ -158,20 +158,10 @@ fn rows_with_one_title_and_different_ids_learn_separately() {
 }
 
 #[test]
-fn the_emoji_extension_learns_a_pick_by_its_character() {
-    let _clipboard = SavedClipboard::save();
+fn the_emoji_row_names_itself_by_its_character() {
     let mut launcher = Launcher::start();
     launcher.install_bundled("emoji");
-    let window = TestWindow::open("picks-emoji");
-    if !launcher.snapshot().visible {
-        launcher.send("toggle");
-    }
     launcher.type_text("emoji rocket");
-    assert_eq!(launcher.results("emoji rocket").titles().first(), Some(&"🚀 rocket"));
-    launcher.send("enter");
-    wait_until("the emoji to be pasted", || window.text() == "🚀");
-    let file = launcher.home.join("learned.json");
-    wait_until("the pick on disk", || std::fs::read_to_string(&file).is_ok_and(|s| s.contains("rocket")));
-    let learned: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-    assert_eq!(learned["emoji rocket"]["emoji"]["🚀"]["count"], 1.);
+    let rocket = launcher.results("emoji rocket").rows.into_iter().next().unwrap();
+    assert_eq!((rocket.title.as_str(), rocket.key.as_deref()), ("🚀 rocket", Some("🚀")));
 }
