@@ -609,15 +609,17 @@ static int sys_match(lua_State *L) {
     int name_ascii = is_ascii_str(name, namelen);
 
     int best = score_query(L, q, qlen, q_ascii, name, namelen, name_ascii, has_phrases, loose);
-    // A query typed in the wrong layout, 2-set Korean for QWERTY or back, scores one tier lower.
-    // 40 bytes: a key converts to at most a 3-byte lone jamo and a 3-byte syllable to at most 5 keys,
-    // so the converted query fits `other` and score_query's 128-byte stack buffers.
-    if (best < 80 && qlen >= 2 && qlen <= 40 && !(q_ascii && name_ascii)) {
+    // A query typed in the wrong layout, 2-set Korean for QWERTY or back, scores 39 down to 34: under a
+    // substring in the layout typed, since every 2- or 3-key query is also a syllable or 초성 in the other.
+    // 40 bytes: qwerty_to_hangul writes at most 3 bytes a key, and hangul_to_qwerty, through its 40-byte
+    // nfc buffer, at most 5 keys a 3-byte syllable, so the converted query fits `other` and
+    // score_query's 128-byte stack buffers.
+    if (best < 40 && qlen >= 2 && qlen <= 40 && !(q_ascii && name_ascii)) {
         char other[120];
         size_t olen = q_ascii ? qwerty_to_hangul(q, qlen, other) : hangul_to_qwerty(q, qlen, other);
         if (olen >= 2) {
             int s = score_query(L, other, olen, !q_ascii, name, namelen, name_ascii, has_phrases, loose);
-            s = s == 100 ? 80 : s == 80 ? 60 : s == 60 ? 55 : s == 55 ? 50 : s == 50 ? 40 : s == 40 ? 20 : 0;
+            s = s == 100 ? 39 : s == 80 ? 38 : s == 60 ? 37 : s == 55 ? 36 : s == 50 ? 35 : s == 40 && loose ? 34 : 0;
             if (s > best) best = s;
         }
     }
