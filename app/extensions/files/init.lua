@@ -5,7 +5,7 @@ local library = home_pattern .. "/Library/"
 -- Folders of generated or hidden files: a name in one ranks below the same match elsewhere.
 local junk = { "/node_modules/", "/target/", "/build/", "/dist/", "/%." }
 
-local function find(text, limit, loose_too)
+local function find(text, limit, loose_too, picks)
   local found = {}
   local function spotlight(loose, ...)
     local out, status, _, truncated =
@@ -61,7 +61,9 @@ local function find(text, limit, loose_too)
   -- Most files have no last-used date, which is set only when an app opens one through LaunchServices,
   -- so a file edited today must not lose to one opened once years ago.
   table.sort(found, function(a, b)
-    if a.score ~= b.score then return a.score > b.score end
+    -- The engine adds the learned boost to the row's score, so only the cut counts it here.
+    local sa, sb = a.score + (picks[a.path] or 0), b.score + (picks[b.path] or 0)
+    if sa ~= sb then return sa > sb end
     if a.junk ~= b.junk then return b.junk end
     if a.top ~= b.top then return a.top end
     if a.recent ~= b.recent then return a.recent > b.recent end
@@ -70,7 +72,10 @@ local function find(text, limit, loose_too)
   local results = {}
   for i = 1, math.min(limit, #found) do
     local f = found[i]
-    results[i] = { title = f.name, subtitle = (f.folder:gsub(home_pattern, "~", 1)), run = function() luacast.open(f.path) end }
+    results[i] = {
+      id = f.path, title = f.name, subtitle = (f.folder:gsub(home_pattern, "~", 1)),
+      run = function() luacast.open(f.path) end,
+    }
   end
   return results
 end
@@ -78,9 +83,9 @@ end
 return {
   keyword = "file",
   search = function(q, ctx)
-    if ctx.keyword then return q == "" and {} or find(q, 20, true) end
+    if ctx.keyword then return q == "" and {} or find(q, 20, true, ctx.picks) end
     if utf8.len(q) < 3 or luacast.config.files_in_launcher ~= true then return {} end
-    local rows = find(q, 5)
+    local rows = find(q, 5, false, ctx.picks)
     for _, row in ipairs(rows) do row.score = 30 end
     return rows
   end,
