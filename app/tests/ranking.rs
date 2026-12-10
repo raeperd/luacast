@@ -77,7 +77,7 @@ fn a_last_syllable_still_being_typed_matches_one_tier_lower() {
 }
 
 #[test]
-fn a_query_typed_in_the_wrong_layout_matches_one_tier_lower() {
+fn a_query_typed_in_the_wrong_layout_scores_39_down_to_34() {
     let mut launcher = Launcher::start();
     launcher.install(
         "layout.lua",
@@ -99,7 +99,24 @@ fn a_query_typed_in_the_wrong_layout_matches_one_tier_lower() {
         end }"#,
     );
     launcher.type_text("x");
-    launcher.listed("80 80 80 80 80 60 60 60 60 55 50 40 nil 80 80 60 60 nil nil nil 80 80 20 nil");
+    launcher.listed("39 39 39 39 39 38 38 38 38 37 36 35 nil 39 39 38 38 nil nil nil 80 80 34 nil");
+}
+
+#[test]
+fn a_match_in_the_layout_typed_is_listed_above_a_wrong_layout_match() {
+    // `gc` is ㅎㅊ, `er` is ㄷㄱ and 네 is `sp` in the other layout.
+    for (query, typed, converted) in
+        [("gc", "Google Chrome", "회차별 정리"), ("er", "Docker", "당근"), ("네", "카카오네비", "Spotify")]
+    {
+        let mut launcher = Launcher::start();
+        launcher.install("typed.lua", &named(typed, 0));
+        launcher.install("converted.lua", &named(converted, 0));
+        launcher.type_text(query);
+        let snapshot = launcher.results(query);
+        let ours: Vec<&str> =
+            snapshot.titles().into_iter().filter(|title| [typed, converted].contains(title)).collect();
+        assert_eq!(ours, vec![typed, converted]);
+    }
 }
 
 #[test]
@@ -151,6 +168,21 @@ fn a_query_one_typo_away_from_a_word_start_matches_at_30_when_loose() {
     );
     launcher.type_text("x");
     launcher.listed("30 30 30 30 30 30 30 30 30 30 30 80 40 20 nil nil nil nil nil nil nil nil nil");
+}
+
+#[test]
+fn a_wrong_layout_substring_scores_above_a_typo_when_loose() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "loose.lua",
+        r#"return { search = function(q)
+            local layout = luacast.match("zkdh", "카카오톡", nil, true)
+            local typo = luacast.match("termnal", "Terminal", nil, true)
+            return { { title = layout .. " " .. typo .. " " .. tostring(layout > typo) } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("34 30 true");
 }
 
 #[test]
