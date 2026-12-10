@@ -930,11 +930,14 @@ static void resolve_workspace(void) {
 // `processIdentifier`) and then `bundleURL` with a LaunchServices round trip apiece: 10-27 ms for 95
 // apps on a refresh. A process's bundle never changes, so it is asked once and remembered by pid and
 // start time, as a later process may reuse the pid. `path` is NULL for an app without a bundle, and
-// `start` 0 when it could not be read (another user's process), which never matches.
+// `start` 0 when it could not be read (another user's process), which never matches. LaunchServices
+// can list a dead app for days; it is remembered too, by its place in the list (`dead_at`, one past
+// its index; 0 for a live app), as a new app may take that place without the count changing.
 struct ws_app {
     pid_t pid;
     uint64_t start;
     char *path;
+    unsigned long dead_at;
 };
 static pthread_mutex_t ws_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct ws_app *ws_seen = NULL;
@@ -968,27 +971,31 @@ static int sys_running_apps(lua_State *L) {
     for (size_t i = 0; same && i < ws_nseen; i++) {
         struct proc_bsdinfo info;
         pid_t pid = ws_seen[i].pid;
-        same = ws_seen[i].start
+        void *dead = ws_seen[i].dead_at ? ws_msg_idx(arr, ws_at, ws_seen[i].dead_at - 1) : NULL;
+        same = ws_seen[i].dead_at ? dead && ws_msg_int(dead, ws_pid) == pid
+            : ws_seen[i].start
             ? proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info
                 && info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec == ws_seen[i].start
             : kill(pid, 0) == 0 || errno == EPERM;
     }
     struct ws_app *apps = !same && n ? calloc(n, sizeof *apps) : NULL;
+    if (!same && n && !apps) {
+        ws_pool_pop(pool);
+        pthread_mutex_unlock(&ws_lock);
+        lua_pushnil(L);
+        return 1;
+    }
     size_t found = 0;
-    // An app listed before it has a pid gets one later without the count changing.
-    int launching = 0;
     for (unsigned long i = 0; apps && i < n; i++) {
         void *app = ws_msg_idx(arr, ws_at, i);
         int pid = app ? ws_msg_int(app, ws_pid) : 0;
-        if (pid <= 0) {
-            launching = 1;
-            continue;
-        }
+        if (pid <= 0) continue;
         struct proc_bsdinfo info;
         uint64_t start = 0;
         if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info) {
             start = info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec;
         } else if (errno == ESRCH) {
+            apps[found++] = (struct ws_app){ pid, 0, NULL, i + 1 };
             continue;
         }
         size_t at = 0;
@@ -998,11 +1005,16 @@ static int sys_running_apps(lua_State *L) {
             ws_seen[at].path = NULL;
             continue;
         }
-        if (ws_msg_bool(app, ws_term) || (kill((pid_t)pid, 0) != 0 && errno != EPERM)) continue;
+        if (ws_msg_bool(app, ws_term) || (kill((pid_t)pid, 0) != 0 && errno != EPERM)) {
+            apps[found++] = (struct ws_app){ pid, 0, NULL, i + 1 };
+            continue;
+        }
         void *url = ws_msg0(app, ws_url);
         void *pobj = url ? ws_msg0(url, ws_path) : NULL;
         const char *path = pobj ? ws_msg_cstr(pobj, ws_utf8) : NULL;
-        apps[found++] = (struct ws_app){ pid, start, path && *path ? strdup(path) : NULL };
+        char *copy = path && *path ? strdup(path) : NULL;
+        if (path && *path && !copy) continue;
+        apps[found++] = (struct ws_app){ pid, start, copy, 0 };
     }
     ws_pool_pop(pool);
     if (!same) {
@@ -1010,7 +1022,9 @@ static int sys_running_apps(lua_State *L) {
         free(ws_seen);
         ws_seen = apps;
         ws_nseen = found;
-        ws_listed = launching ? ULONG_MAX : n;
+        // An app listed before it has a pid, or whose path could not be copied, is not remembered, so
+        // the next call asks again.
+        ws_listed = found == n ? n : ULONG_MAX;
     }
     // Built in a protected call so that running out of memory cannot unwind past the held lock.
     lua_pushcfunction(L, push_running_apps);
