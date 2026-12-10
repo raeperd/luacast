@@ -372,6 +372,8 @@ static inline int is_ascii_str(const char *s, size_t len) {
     return 1;
 }
 
+static int one_typo_prefix(const char *q, size_t n, const char *t, size_t tlen);
+
 // Fast pure-ASCII path for score_spelling.
 static int score_spelling_ascii(const char *needle, size_t nlen, const char *spelling, size_t slen, int loose) {
     char stack_low[256], stack_init[256];
@@ -391,6 +393,7 @@ static int score_spelling_ascii(const char *needle, size_t nlen, const char *spe
     char *init = slen <= sizeof(stack_init) ? stack_init : malloc(slen);
     if (!init) goto done;
     size_t init_len = 0;
+    int typo = 0;
     unsigned char prev = ' ';
     for (size_t i = 0; i < slen; i++) {
         unsigned char c = (unsigned char)spelling[i];
@@ -403,6 +406,7 @@ static int score_spelling_ascii(const char *needle, size_t nlen, const char *spe
                 if (init != stack_init) free(init);
                 goto done;
             }
+            if (loose && !typo) typo = one_typo_prefix(needle, nlen, low + i, slen - i);
             if ((c >= '0' && c <= '9') || curr_upper || (c >= 'a' && c <= 'z')) {
                 init[init_len++] = low[i];
             }
@@ -417,6 +421,10 @@ static int score_spelling_ascii(const char *needle, size_t nlen, const char *spe
     if (init != stack_init) free(init);
     if (nlen <= slen && memmem(low, slen, needle, nlen) != NULL) {
         score = 40;
+        goto done;
+    }
+    if (typo) {
+        score = 30;
         goto done;
     }
     if (loose && nlen <= slen) {
@@ -454,6 +462,7 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
     char *init = slen <= sizeof(stack_init) ? stack_init : malloc(slen);
     if (!init) goto done;
     size_t init_len = 0, pos = 0;
+    int typo_ok = loose && is_ascii_str(needle, nlen), typo = 0;
     uint32_t prev = 0x20;
     const unsigned char *sp = (const unsigned char *)spelling;
     while (pos < slen) {
@@ -467,6 +476,7 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
                 if (init != stack_init) free(init);
                 goto done;
             }
+            if (typo_ok && !typo) typo = one_typo_prefix(needle, nlen, low + start, slen - start);
             if (is_alnum_cp(cp)) {
                 size_t clen = pos - start;
                 memcpy(init + init_len, low + start, clen);
@@ -485,6 +495,10 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
         score = 40;
         goto done;
     }
+    if (typo) {
+        score = 30;
+        goto done;
+    }
     if (loose && wlen > 0) {
         size_t k = 0, lpos = 0;
         const unsigned char *lp = (const unsigned char *)low;
@@ -501,6 +515,22 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
 done:
     if (low != stack_low) free(low);
     return score;
+}
+
+// Whether `q` is one typo away from the start of `t`: a dropped, an extra or a wrong letter, or two
+// neighbours swapped. Only for a query of 5 letters or more whose first letter is right: at 4, `term`
+// would match Teams and `calc` Calendar.
+static int one_typo_prefix(const char *q, size_t n, const char *t, size_t tlen) {
+    if (n < 5 || q[0] != t[0]) return 0;
+    size_t p = 1;
+    while (p < n && p < tlen && q[p] == t[p]) p++;
+    if (p == n) return 0;
+    if (p == tlen) return p + 1 == n;
+    return (n <= tlen && memcmp(q + p + 1, t + p + 1, n - p - 1) == 0)
+        || (n <= tlen + 1 && memcmp(q + p + 1, t + p, n - p - 1) == 0)
+        || (n < tlen && memcmp(q + p, t + p + 1, n - p) == 0)
+        || (p + 1 < n && n <= tlen && q[p] == t[p + 1] && q[p + 1] == t[p]
+            && memcmp(q + p + 2, t + p + 2, n - p - 2) == 0);
 }
 
 static inline int is_c_space(unsigned char c) {

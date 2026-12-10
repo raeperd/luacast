@@ -70,7 +70,9 @@ return {
     end
     local matches, results = {}, {}
     for _, entry in ipairs(entries) do
-      local score = match(q, entry.name, entry.phrases) or find(entry.keywords, q, 1, true) and 30
+      local score = match(q, entry.name, entry.phrases, true)
+      if score == 20 then score = nil end
+      score = score or find(entry.keywords, q, 1, true) and 30
       if score then matches[#matches + 1] = { entry = entry, score = score } end
     end
     for i, m in ipairs(luacast.best(matches, 30)) do

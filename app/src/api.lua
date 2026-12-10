@@ -397,7 +397,7 @@ local api = {
 luacast = api
 
 -- The tier of the best match of `query` in `name`, or at the start of a word of one of `phrases`.
--- The letters in order (20) count only when `loose` is true.
+-- One typo from a word start (30) and the letters in order (20) count only when `loose` is true.
 api.match = sys.match
 
 -- A file that cannot be read or parsed is an error, so `set` never writes over it.
