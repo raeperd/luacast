@@ -14,10 +14,10 @@ Apply the boost in the engine merge.
 |---|---|---|
 | Sees which row won across extensions | Yes | No, only its own rows |
 | Tie rule against other extensions' rows | Yes, in `rank` | No |
-| One file, one bound, one writer | `learned.json`, 1000 picks | One store per extension, each bounded alone |
+| One file, one bound, one writer | `learned.json`, 1000 picks, a lone pick dropped after 40 days unused | One store per extension, each bounded alone |
 | Off switch | One check of `learn_picks` | Every worker reads it |
 | Extension authors | Nothing to do | Nothing to do |
-| An extension tuning its own learning | No | Yes |
+| An extension tuning its own learning | Only a row's opt-out, `learn = false` | Yes |
 | Cost here | 147 lines of Rust | About the same in Lua, plus a `run` hook per worker |
 
 - The pick is a choice between rows of different extensions, and only the merge sees them all, so the first two rows decided it.

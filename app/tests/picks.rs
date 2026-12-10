@@ -107,3 +107,58 @@ fn picks_are_kept_in_the_data_folder_for_the_next_start() {
     let mut launcher = launcher("{}", Some(learned));
     assert_eq!(scores(&mut launcher, "term"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
 }
+
+fn learned(launcher: &Launcher) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(launcher.home.join("learned.json")).unwrap()).unwrap()
+}
+
+/// Picks Beta for "other" and waits for that pick to reach the disk, so any write before it has too.
+fn pick_beta_and_save(launcher: &mut Launcher) -> serde_json::Value {
+    pick_beta(launcher, "other");
+    let file = launcher.home.join("learned.json");
+    wait_until("the pick on disk", || std::fs::read_to_string(&file).is_ok_and(|s| s.contains("other")));
+    learned(launcher)
+}
+
+#[test]
+fn a_row_with_learn_false_is_neither_recorded_nor_boosted() {
+    let seeded = serde_json::json!({ "count": 1000., "at": now() });
+    let mut launcher = launcher("{}", Some(serde_json::json!({ "term": { "gamma.lua": { "Gamma": seeded } } })));
+    launcher.install(
+        "gamma.lua",
+        r#"return { search = function() return { { title = "Gamma", score = 40, learn = false, run = function() end } } end }"#,
+    );
+    assert_eq!(scores(&mut launcher, "term")[2], ("Gamma".into(), 40.));
+    let after = launcher.snapshot().runs_finished;
+    launcher.send("next");
+    launcher.send("next");
+    launcher.send("enter");
+    launcher.ran(after);
+    assert_eq!(pick_beta_and_save(&mut launcher)["term"]["gamma.lua"]["Gamma"], seeded);
+}
+
+#[test]
+fn running_a_typed_address_learns_nothing() {
+    let mut launcher = launcher("{}", None);
+    let after = launcher.snapshot().status_events;
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/extensions/browser"),
+        launcher.extensions().join("browser"),
+    )
+    .unwrap();
+    launcher.status("Loaded browser", after);
+    let url = "https://example.com/reset?token=abc123";
+    assert_eq!(scores(&mut launcher, url)[0].0, "Open in Browser");
+    launcher.send("enter");
+    assert_eq!(launcher.opened(), [url]);
+    assert!(!pick_beta_and_save(&mut launcher).to_string().contains("token"));
+}
+
+#[test]
+fn a_pick_unused_for_40_days_is_deleted_at_start() {
+    let pick = |days: f64| serde_json::json!({ "beta.lua": { "Beta": { "count": 1, "at": now() - days * DAY_MS } } });
+    let mut launcher = launcher("{}", Some(serde_json::json!({ "term": pick(41.), "other": pick(39.) })));
+    let file = launcher.home.join("learned.json");
+    wait_until("the old pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("term")));
+    assert_eq!(scores(&mut launcher, "other"), [("Alpha".into(), 60.), ("Beta".into(), 51.)]);
+}

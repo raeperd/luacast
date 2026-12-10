@@ -28,6 +28,7 @@
 ---@field copy? string Text copied to the clipboard.
 ---@field keep_open? boolean Keep the launcher open after running the primary action.
 ---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
+---@field learn? boolean `false` keeps the row out of learned picks: running it records nothing and it gets no boost.
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
 
 ---@class LuacastExtension
