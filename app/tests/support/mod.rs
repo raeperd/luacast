@@ -130,6 +130,8 @@ impl<'a> Launch<'a> {
             .env("LUACAST_BUILTIN_DIR", home.join("bundled"))
             .env("LUACAST_DATA_DIR", &home)
             .env("LUACAST_APP_DIRS", home.join("apps"))
+            // No languages, or the apps extension would read the real user's from their preferences.
+            .env("LUACAST_LANGUAGES", "")
             // Run in place of /usr/bin/open: it opens nothing and writes down what it was asked.
             .env("LUACAST_OPEN", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/open"))
             .stdin(Stdio::piped())

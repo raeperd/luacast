@@ -78,6 +78,10 @@ const CASES: &[Case] = &[
     ("korean", "블루투스", "Bluetooth", ""),
     ("korean", "미리보기", "Preview", ""),
     ("korean", "디스플레이", "Displays", ""),
+    ("korean", "디스크", "Disk Utility", ""),
+    ("korean", "스크린", "Screenshot", ""),
+    ("korean", "시스템", "System Settings", ""),
+    ("korean", "암호", "Passwords", ""),
     ("file", "file budget 2025", "Budget 2025.numbers", ""),
     ("file", "file quarterly", "Quarterly Report.pdf", ""),
     ("file", "file report", "report-template.docx", "Quarterly Report.pdf"),
@@ -116,7 +120,7 @@ const TYPO_NAMES: &[&str] =
 // Apps macOS has shipped for years, so the catalogue is the same on any Mac; the harness adds
 // Calculator, Calendar and Activity Monitor.
 const APPS: &str = "Mail|Maps|Notes|Reminders|Music|Photos|Preview|TextEdit|Font Book|System Settings|App Store|Books|\
-    Contacts|FaceTime|Messages|Podcasts|Stocks|Photo Booth|Image Capture|QuickTime Player|Chess|Dictionary|Automator|\
+    Contacts|FaceTime|Messages|Passwords|Podcasts|Stocks|Photo Booth|Image Capture|QuickTime Player|Chess|Dictionary|Automator|\
     Stickies|Utilities/Terminal|Utilities/Disk Utility|Utilities/Console|Utilities/System Information|\
     Utilities/Script Editor|Utilities/Digital Color Meter|Utilities/Audio MIDI Setup|Utilities/Screenshot";
 const FILES: &str = "Budget 2025.numbers|budget-notes.txt|Quarterly Report.pdf|report-template.docx|README.md|\

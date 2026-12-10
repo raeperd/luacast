@@ -211,15 +211,19 @@ local function list()
   return apps
 end
 
+-- Returns the score and whether it came from a localized name.
 local function match(query, needle, has_dot, app)
-  local best = luacast.match(query, app.name, nil, true)
-  local function consider(s) if s and (not best or s > best) then best = s end end
-  for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true)) end
-  -- A localized name ranks under the names an app is filed under, from their initials up: Maps' 지도 stays
-  -- under 네이버 지도, and `du` typed in the wrong layout (여, as in 연락처) under Disk Utility.
+  local best, localized = luacast.match(query, app.name, nil, true), false
+  local function consider(s, from_localized)
+    if s and (not best or s > best) then best, localized = s, from_localized end
+  end
+  for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true), false) end
+  -- A localized name ranks under the names an app is filed under, from their initials up, however often the
+  -- app was opened (`search` caps it again after the usage bonus): Maps' 지도 stays under 네이버 지도, and
+  -- `du` typed in the wrong layout (여, as in 연락처) under Disk Utility.
   for _, name in ipairs(app.bundle.localized) do
     local s = luacast.match(query, name, nil, true)
-    consider(s and math.min(s, 49))
+    consider(s and math.min(s, 49), true)
   end
   local id = app.bundle.id_lower
   if id then
@@ -233,7 +237,7 @@ local function match(query, needle, has_dot, app)
     local alias = app.alias:lower()
     consider(alias == needle and 1000 or alias:sub(1, #needle) == needle and 85 or nil)
   end
-  return best
+  return best, localized
 end
 
 -- Running app pids keyed by bundle real path, refreshed at most once per second.
@@ -375,13 +379,14 @@ return {
       end
       local has_dot = needle:find(".", 1, true) ~= nil
       for _, app in ipairs(list()) do
-        local matched = match(q, needle, has_dot, app)
+        local matched, localized = match(q, needle, has_dot, app)
         if matched then
           local picks = 0
           for _, opens in ipairs(picked) do picks = picks + decayed(opens, app.path) end
           app.score = matched
             + math.min(USAGE_BONUS_PER_OPEN * decayed(learned.usage, app.path), USAGE_BONUS_MAX)
             + math.min(PICK_BONUS_PER_OPEN * picks, PICK_BONUS_MAX)
+          if localized then app.score = math.min(app.score, 49) end
           app.rank = { -app.score, #app.name, app.name }
           apps[#apps + 1] = app
         end
