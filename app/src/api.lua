@@ -486,6 +486,8 @@ end
 function api.best(rows, n, picks)
   local total = #rows
   if n <= 0 or total == 0 then return {} end
+  -- `context.picks` is empty on most searches, and then no row pays for a lookup.
+  if picks and next(picks) == nil then picks = nil end
   -- Keep a size-n min-heap of the worst kept item at index 1 so non-qualifying items reject in O(1).
   if n < total then
     local hs, ha, hr = {}, {}, {}
