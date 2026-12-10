@@ -131,21 +131,14 @@ fn pick_second(launcher: &mut Launcher, query: &str) {
 
 #[test]
 fn a_row_with_an_id_keeps_its_boost_when_its_title_changes() {
-    let source = r#"local n = 0
-return { search = function()
-  n = n + 1
-  return {
-    { title = "Alpha", score = 60, run = function() end },
-    { title = "Tab " .. n, id = "tab-1", score = 50, run = function() end },
-  }
-end }"#;
+    let source = r#"return { search = function(q) return {
+  { title = "Alpha", score = 60, run = function() end },
+  { title = "Tab " .. q, id = "tab-1", score = 50, run = function() end },
+} end }"#;
     let mut launcher = with("tabs.lua", source);
-    let before = rows(&mut launcher, "te")[1].0.clone();
     pick_second(&mut launcher, "Term");
-    let after = rows(&mut launcher, "term");
-    assert_ne!(after[0].0, before);
-    assert!(after[0].0.starts_with("Tab "));
-    assert_eq!((after[0].2, after[1].2), (65., 60.));
+    let expected = [("Tab term".into(), "".into(), 65.), ("Alpha".into(), "".into(), 60.)];
+    assert_eq!(rows(&mut launcher, "term"), expected);
 }
 
 #[test]
