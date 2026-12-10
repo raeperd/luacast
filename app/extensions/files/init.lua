@@ -8,14 +8,15 @@ local junk = { "/node_modules/", "/target/", "/build/", "/dist/", "/%." }
 local function find(text, limit, loose_too)
   local found = {}
   local function spotlight(loose, ...)
-    local out, status =
+    local out, status, _, truncated =
       luacast.exec("mdfind", { "-onlyin", home, "-attr", "kMDItemLastUsedDate", "-attr", "kMDItemFSContentChangeDate", ... })
-    if status ~= 0 then return end
+    -- A broad query can print more than exec's 16 MiB cap; what came before the cut is still ranked.
+    if status ~= 0 and not truncated then return end
     -- Every line is scored, as Spotlight's order says nothing of the match, but only the best of a
     -- broad query's thousands of lines get the full work below. A line that does not parse is one
-    -- half of a name with a newline in it.
+    -- half of a name with a newline in it, and one without its newline was cut off at the cap.
     local classes, scores = {}, {}
-    for line in out:gmatch("[^\n]+") do
+    for line in out:gmatch("([^\n]+)\n") do
       local path, name = line:match("^(/.*/([^/]-))   kMDItemLastUsedDate = ")
       if path and not (path .. "/"):find(library) and not path:find("%.app/") then
         -- A name Spotlight matched but luacast.match does not, such as a decomposed one, still counts.
@@ -29,14 +30,17 @@ local function find(text, limit, loose_too)
     table.sort(scores, function(a, b) return a > b end)
     for _, score in ipairs(scores) do
       for i = 1, math.min(#classes[score], 2000 - #found) do
-        -- Dates print as "(null)" or "2025-01-31 09:00:00 +0000", so they compare as strings.
         local path, folder, name, used, changed = classes[score][i]:match(
           "^((/.*)/([^/]-))   kMDItemLastUsedDate = (.-)   kMDItemFSContentChangeDate = (.*)$"
         )
-        local in_junk, dirs = false, folder .. "/"
-        for _, dir in ipairs(junk) do in_junk = in_junk or dirs:find(dir) ~= nil end
-        found[#found + 1] =
-          { path = path, folder = folder, name = name, score = score, junk = in_junk, used = used, changed = changed }
+        if path then
+          local in_junk, dirs = false, folder .. "/"
+          for _, dir in ipairs(junk) do in_junk = in_junk or dirs:find(dir) ~= nil end
+          -- Dates print as "(null)" or "2025-01-31 09:00:00 +0000": as strings, the later of the two
+          -- is the later date, and "(null)" only when both are missing.
+          local recent = used > changed and used or changed
+          found[#found + 1] = { path = path, folder = folder, name = name, score = score, junk = in_junk, recent = recent }
+        end
       end
     end
   end
@@ -48,12 +52,12 @@ local function find(text, limit, loose_too)
     local letters = text:gsub(utf8.charpattern, function(c) return "*" .. c:gsub("[\\\"'*?]", "\\%0") end)
     spotlight(true, 'kMDItemFSName == "' .. letters .. '*"cd')
   end
-  -- Last used is when someone opened the file; a change date is as often a checkout or a build.
+  -- Most files have no last-used date, which is set only when an app opens one through LaunchServices,
+  -- so a file edited today must not lose to one opened once years ago.
   table.sort(found, function(a, b)
     if a.score ~= b.score then return a.score > b.score end
     if a.junk ~= b.junk then return b.junk end
-    if a.used ~= b.used then return a.used > b.used end
-    if a.changed ~= b.changed then return a.changed > b.changed end
+    if a.recent ~= b.recent then return a.recent > b.recent end
     return #a.path < #b.path or (#a.path == #b.path and a.path < b.path)
   end)
   local results = {}

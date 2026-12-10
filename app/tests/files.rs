@@ -12,7 +12,7 @@ use support::*;
 fn the_keyword_lists_matching_files_in_the_home_folder() {
     let rows = files("{}", "file Downloads");
     assert!(rows.len() <= 20, "{rows:?}");
-    assert_eq!(rows.first(), Some(&("Downloads".to_string(), "~".to_string())), "{rows:?}");
+    assert!(rows.contains(&("Downloads".to_string(), "~".to_string())), "{rows:?}");
 }
 
 #[test]
@@ -29,12 +29,12 @@ fn with_files_in_launcher_an_ordinary_search_lists_a_few_files_under_the_apps() 
 
 #[test]
 fn enter_opens_the_file() {
-    let mut launcher = Launcher::start();
-    launcher.install_bundled("files");
-    launcher.type_text("file Downloads");
-    assert_eq!(launcher.results("file Downloads").titles().first(), Some(&"Downloads"));
+    let home = Home::with("open", &["Quarterly Report.pdf"]);
+    let mut launcher = home.launcher("{}");
+    launcher.type_text("file quarterly");
+    assert_eq!(launcher.results("file quarterly").titles(), ["Quarterly Report.pdf"]);
     launcher.send("enter");
-    assert_eq!(launcher.opened(), [format!("{}/Downloads", std::env::var("HOME").unwrap())]);
+    assert_eq!(launcher.opened(), [home.0.join("Quarterly Report.pdf").display().to_string()]);
 }
 
 #[test]
@@ -48,6 +48,28 @@ fn a_recent_file_ranks_above_an_old_one_and_a_copy_under_node_modules_below_both
     });
     let rows = home.files("file note");
     let expected = [("notes 2026.md", "~"), ("notes.md", "~"), ("notes.md", "~/node_modules")];
+    assert_eq!(rows, expected.map(|(title, folder)| (title.to_string(), folder.to_string())));
+}
+
+#[test]
+fn a_file_changed_today_ranks_above_one_last_opened_years_ago() {
+    let home = Home::with("last-used", &["plan.md", "drafts/plan.md"]);
+    // Spotlight reads the last-used date from this attribute: a timespec, seconds then nanoseconds,
+    // little-endian. 0x5c2ae000 is 2019-01-01.
+    let status = Command::new("xattr")
+        .args(["-wx", "com.apple.lastuseddate#PS", "00e02a5c000000000000000000000000"])
+        .arg(home.0.join("plan.md"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let old = std::fs::File::options().write(true).open(home.0.join("plan.md")).unwrap();
+    old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
+    wait_until("Spotlight to see the old dates of plan.md", || {
+        let old = "kMDItemLastUsedDate < $time.iso(2020-01-01) && kMDItemFSContentChangeDate < $time.iso(2020-01-01)";
+        !Command::new("mdfind").arg("-onlyin").arg(&home.0).arg(old).output().unwrap().stdout.is_empty()
+    });
+    let rows = home.files("file plan");
+    let expected = [("plan.md", "~/drafts"), ("plan.md", "~")];
     assert_eq!(rows, expected.map(|(title, folder)| (title.to_string(), folder.to_string())));
 }
 
@@ -68,7 +90,7 @@ fn with_files_in_launcher_an_ordinary_search_does_not_look_for_letters_in_order(
 
 #[test]
 fn a_name_with_a_newline_leaves_the_others_listed() {
-    let home = Home::with("newline", &["odd\nline.txt", "odd.txt"]);
+    let home = Home::with("newline", &["odd\nline.txt", "odd   kMDItemLastUsedDate = x\ny.txt", "odd.txt"]);
     let mut launcher = home.launcher("{}");
     launcher.type_text("file odd");
     let results = launcher.results("file odd");
