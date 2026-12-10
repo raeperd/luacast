@@ -146,7 +146,7 @@ fn with_learn_picks_off_an_open_counts_as_usage_only() {
     launcher.results("");
     launcher.type_text("cal");
     let scores: Vec<f64> = launcher.results("cal").rows.iter().map(|row| row.score).collect();
-    assert!((scores[0] - scores[1] - 5.).abs() < 0.01, "usage alone: {scores:?}");
+    assert!((scores[0] - scores[1] - 6.).abs() < 0.01, "usage alone: {scores:?}");
     assert_eq!(learned(&launcher), serde_json::Value::Null);
 }
 
@@ -204,10 +204,7 @@ fn an_alias_finds_its_app_first_and_shows_in_the_subtitle() {
     assert_eq!(rows[0].title, "Calculator", "the whole alias beats Calendar's prefix and usage");
     assert_eq!(rows[0].subtitle, format!("ca · {}", launcher.home.join("apps/Calculator.app").display()));
     launcher.type_text("cal");
-    // The alias's prefix (85) ties Calendar's prefix plus one open (80 + 5).
-    let mut titles = launcher.results("cal").titles().into_iter().map(String::from).collect::<Vec<_>>();
-    titles[..2].sort();
-    assert_eq!(titles, ["Activity Monitor", "Calendar", "Calculator"]);
+    assert_eq!(launcher.results("cal").titles(), ["Calendar", "Activity Monitor", "Calculator"]);
     launcher.type_text("clm");
     assert!(!launcher.results("clm").titles().contains(&"Activity Monitor"));
 }

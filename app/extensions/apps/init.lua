@@ -5,7 +5,7 @@
 -- this extension counts opens from anywhere, which the engine does not see.
 local MAX_RESULTS = 8
 -- One pick boosts a prefix of its text by 7.5, so PER_OPEN + 7.5 > MAX keeps a pick above any usage.
-local USAGE_BONUS_PER_OPEN, USAGE_BONUS_MAX = 5, 10
+local USAGE_BONUS_PER_OPEN, USAGE_BONUS_MAX = 6, 12
 local HALF_LIFE_MS = 10 * 24 * 60 * 60 * 1000
 
 -- Opens per app path, each { count, at }.
