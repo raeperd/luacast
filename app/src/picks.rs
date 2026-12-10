@@ -26,7 +26,7 @@ struct Pick {
 }
 
 // A pick that is not two numbers, such as the `null` count an earlier build wrote, reads as count 0,
-// so `prune` drops it alone and the rest of the file loads.
+// so the rest of the file loads and the next pick's `prune` drops it alone.
 impl From<serde_json::Value> for Pick {
     fn from(pick: serde_json::Value) -> Self {
         Self { count: pick["count"].as_f64().unwrap_or(0.), at: pick["at"].as_f64().unwrap_or(0.) }
@@ -57,14 +57,15 @@ pub type Boosts = HashMap<(String, String), f64>;
 impl Picks {
     pub fn load() -> Self {
         let path = config::data_dir().join("learned.json");
-        let mut store = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let dropped = prune(&mut store, now());
-        let picks = Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() };
-        // The dropped queries leave the disk now, not at the next pick, which may never come.
-        if dropped {
-            picks.save();
-        }
-        picks
+        let store = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                // The next pick would overwrite a file that does not parse, so it is kept beside it.
+                _ = std::fs::rename(&path, path.with_extension("json.bad"));
+                Store::default()
+            }),
+            Err(_) => Store::default(),
+        };
+        Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() }
     }
 
     pub fn record(&self, query: &str, row: &Row) {
@@ -145,9 +146,8 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64
 }
 
-/// Drops the picks under `FLOOR`, then the weakest until at most `MAX_ENTRIES` are left, and says
-/// whether it dropped any.
-fn prune(store: &mut Store, now: f64) -> bool {
+/// Drops the picks under `FLOOR`, then the weakest until at most `MAX_ENTRIES` are left.
+fn prune(store: &mut Store, now: f64) {
     let mut all: Vec<(f64, String, String, String)> = Vec::new();
     for (query, sources) in store.iter() {
         for (source, rows) in sources {
@@ -169,5 +169,4 @@ fn prune(store: &mut Store, now: f64) -> bool {
             store.remove(&query);
         }
     }
-    weak > 0
 }
