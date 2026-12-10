@@ -61,9 +61,11 @@ local function find(text, limit, loose_too, picks)
   -- Most files have no last-used date, which is set only when an app opens one through LaunchServices,
   -- so a file edited today must not lose to one opened once years ago.
   table.sort(found, function(a, b)
-    -- The engine adds the learned boost to the row's score, so only the cut counts it here.
-    local sa, sb = a.score + (picks[a.path] or 0), b.score + (picks[b.path] or 0)
-    if sa ~= sb then return sa > sb end
+    -- Rows are listed at one flat score, so the engine's learned boost ranks a picked file first among the
+    -- files: the cut must keep it whatever its match score.
+    local pa, pb = picks[a.path] or 0, picks[b.path] or 0
+    if pa ~= pb then return pa > pb end
+    if a.score ~= b.score then return a.score > b.score end
     if a.junk ~= b.junk then return b.junk end
     if a.top ~= b.top then return a.top end
     if a.recent ~= b.recent then return a.recent > b.recent end
