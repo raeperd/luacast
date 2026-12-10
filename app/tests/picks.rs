@@ -20,12 +20,18 @@ fn now() -> f64 {
 /// A launcher listing Alpha (60, from `alpha.lua`) and Beta (50, from `beta.lua`), with `learned` as
 /// `learned.json` when given.
 fn launcher(config: &str, learned: Option<serde_json::Value>) -> Launcher {
+    let files: Vec<_> = learned.iter().map(|learned| ("learned.json", learned.to_string())).collect();
+    launcher_with(config, &files)
+}
+
+/// `launcher`, with each (name, text) written to the data folder before the start.
+fn launcher_with(config: &str, files: &[(&str, String)]) -> Launcher {
     let mut launcher = Launcher::builder()
         .config(config)
         .command(|command| {
             let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
-            if let Some(learned) = learned {
-                std::fs::write(home.join("learned.json"), learned.to_string()).unwrap();
+            for (name, text) in files {
+                std::fs::write(home.join(name), text).unwrap();
             }
         })
         .start();
@@ -282,12 +288,15 @@ fn running_a_typed_address_learns_nothing() {
 }
 
 #[test]
-fn a_pick_unused_for_40_days_is_deleted_at_start() {
+fn a_start_keeps_picks_unused_for_40_days_and_the_next_pick_deletes_them() {
     let pick = |days: f64| serde_json::json!({ "beta.lua": { "Beta": { "count": 1, "at": now() - days * DAY_MS } } });
-    let mut launcher = launcher("{}", Some(serde_json::json!({ "term": pick(41.), "other": pick(39.) })));
+    let seeded = serde_json::json!({ "term": pick(41.), "stale": pick(100.) });
+    let mut launcher = launcher("{}", Some(seeded.clone()));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 60.), ("Beta".into(), 50.87)]);
     let file = launcher.home.join("learned.json");
-    wait_until("the old pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("term")));
-    assert_eq!(scores(&mut launcher, "other"), [("Alpha".into(), 60.), ("Beta".into(), 51.)]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), seeded.to_string());
+    let learned = pick_beta_and_save(&mut launcher);
+    assert_eq!(learned.as_object().unwrap().keys().collect::<Vec<_>>(), ["other"]);
 }
 
 #[test]
@@ -315,15 +324,37 @@ fn a_zero_count_from_the_future_adds_nothing() {
 }
 
 #[test]
-fn a_pick_that_is_not_a_number_is_dropped_and_the_rest_kept() {
-    let learned = serde_json::json!({
+fn a_pick_that_is_not_a_number_is_dropped_at_the_next_pick_and_the_rest_kept() {
+    let seeded = serde_json::json!({
         "term": { "beta.lua": { "Beta": { "count": null, "at": now() } } },
-        "other": { "beta.lua": { "Beta": { "count": 1, "at": now() } } },
+        "other": { "beta.lua": { "Beta": { "count": 1., "at": now() } } },
     });
-    let mut launcher = launcher("{}", Some(learned));
+    let mut launcher = launcher("{}", Some(seeded.clone()));
+    assert_eq!(scores(&mut launcher, "other"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+    assert_eq!(learned(&launcher), seeded);
+    pick_beta(&mut launcher, "new");
     let file = launcher.home.join("learned.json");
     wait_until("the bad pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("null")));
-    assert_eq!(scores(&mut launcher, "other"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+    let learned = learned(&launcher);
+    assert_eq!(learned.as_object().unwrap().keys().collect::<Vec<_>>(), ["new", "other"]);
+    assert_eq!(learned["other"], seeded["other"]);
+}
+
+#[test]
+fn a_learned_file_that_does_not_parse_is_moved_aside_and_not_overwritten() {
+    let out_of_range = r#"{"term":{"beta.lua":{"Beta":{"count":1e400,"at":0}}}}"#;
+    let null_query = format!(r#"{{"term":{{"beta.lua":{{"Beta":{{"count":1000,"at":{}}}}}}},"x":null}}"#, now());
+    for (bad, older) in [(out_of_range, Some(r#"{"older":1}"#)), (null_query.as_str(), None)] {
+        let mut files = vec![("learned.json", bad.to_string())];
+        files.extend(older.map(|older| ("learned.json.bad", older.to_string())));
+        let mut launcher = launcher_with("{}", &files);
+        let moved = launcher.home.join("learned.json.bad");
+        assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 60.), ("Beta".into(), 50.)]);
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), bad);
+        let learned = pick_beta_and_save(&mut launcher);
+        assert_eq!(learned.as_object().unwrap().keys().collect::<Vec<_>>(), ["other"]);
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), bad);
+    }
 }
 
 #[test]

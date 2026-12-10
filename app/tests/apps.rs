@@ -125,6 +125,17 @@ fn a_migrated_pick_keeps_the_larger_count_of_the_two_files() {
 }
 
 #[test]
+fn a_migrated_pick_unused_for_40_days_moves_over_unchanged() {
+    let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() - 41 * 24 * 60 * 60 * 1000;
+    let old = r#"{ "cal": { "{calculator}": { "count": 1, "at": AT } } }"#.replace("AT", &at.to_string());
+    let launcher = with_files(&[("picks.json", &old)]);
+    wait_until("picks.json to be migrated", || !launcher.home.join("picks.json").exists());
+    let calculator = launcher.home.join("apps/Calculator.app").display().to_string();
+    let pick = &learned(&launcher)["cal"]["apps"][&calculator];
+    assert_eq!((&pick["count"], &pick["at"]), (&1.0.into(), &(at as f64).into()));
+}
+
+#[test]
 fn an_unreadable_picks_json_is_left_in_place() {
     let mut launcher = with_files(&[("picks.json", "{ not json")]);
     launcher.type_text("cal");
