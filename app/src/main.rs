@@ -72,6 +72,10 @@ struct Launcher {
     /// The query the engine was last asked for, which trails what the input shows.
     searched: String,
     searching: bool,
+    /// When `search` last started, and how long its first rows and its settled list took, for `snapshot`.
+    searched_at: Instant,
+    first_row_ms: Option<f64>,
+    settled_ms: Option<f64>,
     rows: Vec<Row>,
     empty_rows: bool,
     selected: usize,
@@ -119,6 +123,9 @@ fn main() {
             runs_finished: 0,
             searched: String::new(),
             searching: false,
+            searched_at: Instant::now(),
+            first_row_ms: None,
+            settled_ms: None,
             rows: Vec::new(),
             empty_rows: false,
             selected: 0,
@@ -227,6 +234,13 @@ impl Launcher {
                     Search::Partial(rows) => (rows, true),
                     Search::Finished(rows) => (rows, false),
                 };
+                let ms = Some(self.searched_at.elapsed().as_secs_f64() * 1000.);
+                if !rows.is_empty() && self.first_row_ms.is_none() {
+                    self.first_row_ms = ms;
+                }
+                if !searching {
+                    self.settled_ms = ms;
+                }
                 let pinned = (self.selected > 0 || self.menu.is_some())
                     .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
@@ -292,6 +306,7 @@ impl Launcher {
         let had_rows = !self.rows.is_empty();
         (self.rows, self.selected, self.menu, self.confirming, self.searched, self.searching) =
             (Vec::new(), 0, None, None, query, true);
+        (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
         if had_rows {
             self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
         }
@@ -521,6 +536,9 @@ impl Launcher {
             hotkey: self.hotkey.clone(),
             hotkeys: self.hotkeys.clone(),
             config: (*config::raw()).clone(),
+            // Until `poll` starts the search for newly typed text, the times are the last query's.
+            first_row_ms: self.first_row_ms.filter(|_| self.searched == self.typed()),
+            settled_ms: self.settled_ms.filter(|_| self.searched == self.typed()),
         }
     }
 }
