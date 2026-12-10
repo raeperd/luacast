@@ -37,7 +37,7 @@ scripts/verify-hotkey-focus.sh  # the real shortcut and Korean IME, on an unlock
 ## Extensions
 
 - A file `~/.luacast/extensions/<name>.lua`, or a folder with `init.lua`, returning a table with `search`
-- `keyword_only = true` beside `keyword` keeps the extension out of every search that does not start with its keyword
+- `keyword_only = true` beside `keyword` keeps the extension out of every search that does not start with its keyword, and its keyword typed alone out of the plain search
 - The `luacast` table gives HTTP, JSON, `exec`, files, a store and the clipboard
 - Example: copy `examples/extensions/stock` to `~/.luacast/extensions/` and type `stock 삼성`
 
@@ -58,9 +58,9 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | --- | --- |
 | `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when a keyword was typed (`context.trigger` names which one), and `query` is then the text after it |
 | `query(query)` | Called before every search. Returns the text to search for in place of `query`, or nil to keep it |
-| `keyword` | A first word that sends the search to this extension alone |
+| `keyword` | A first word that sends the search to this extension alone. Typed alone, with nothing after it, it is also searched as a plain word, unless `keyword_only` |
 | `keywords` | A list of keywords (in addition to or in place of `keyword`) that route to this extension |
-| `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword` |
+| `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword`, and `keyword` typed alone out of the plain search |
 | `empty` | `true` also calls `search` when nothing is typed |
 | `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |

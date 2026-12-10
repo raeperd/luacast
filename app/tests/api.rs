@@ -363,6 +363,33 @@ fn search_is_told_whether_its_keyword_was_typed() {
 }
 
 #[test]
+fn a_keyword_typed_alone_also_runs_the_plain_search_unless_it_is_keyword_only() {
+    let mut launcher = Launcher::start();
+    for (name, fields) in
+        [("qwk", r#"keyword = "qwk","#), ("qcmd", r#"keyword = "qcmd", keyword_only = true,"#), ("plain", "")]
+    {
+        launcher.install(
+            &format!("{name}.lua"),
+            &format!(
+                r#"return {{ {fields} search = function(q, ctx)
+                    return {{ {{ title = "{name} [" .. q .. "] " .. tostring(ctx.keyword) }} }}
+                end }}"#
+            ),
+        );
+    }
+    launcher.type_text("qwk");
+    let mut titles = launcher.results("qwk").titles().into_iter().map(String::from).collect::<Vec<_>>();
+    titles.sort();
+    assert_eq!(titles, ["plain [qwk] false", "qwk [] true"]);
+    launcher.type_text("qcmd");
+    assert_eq!(launcher.results("qcmd").titles(), ["qcmd [] true"]);
+    launcher.type_text("qwk ");
+    assert_eq!(launcher.results("qwk ").titles(), ["qwk [] true"]);
+    launcher.type_text("qwk x");
+    assert_eq!(launcher.results("qwk x").titles(), ["qwk [x] true"]);
+}
+
+#[test]
 fn config_is_the_config_file_as_it_is_now() {
     let mut launcher = Launcher::builder().config(r#"{ "greeting": "hello" }"#).start();
     launcher.install(

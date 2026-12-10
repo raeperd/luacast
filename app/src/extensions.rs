@@ -358,16 +358,20 @@ impl Engine {
             query = rx.recv().ok().flatten().unwrap_or(query);
         }
         let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
-        let kw = exts.iter().any(|e| e.declared.keywords.iter().any(|k| k == first)).then_some(first);
-        let text = if kw.is_some() { rest.trim() } else { query.trim() };
+        let declares = |e: &Extension| e.declared.keywords.iter().any(|k| k == first);
+        // A keyword typed alone is still a plain word, unless an extension takes it only as a command.
+        let plain = !exts.iter().any(declares)
+            || (!query.contains(' ') && !exts.iter().any(|e| declares(e) && e.declared.keyword_only));
         let (tx, rx) = mpsc::channel();
-        let matching = exts.iter().filter(|e| {
-            kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
-                e.declared.keywords.iter().any(|ek| ek == k)
-            })
-        });
-        for ext in matching {
-            let (q, has_kw, trigger, tx) = (text.to_string(), kw.is_some(), kw.map(str::to_string), tx.clone());
+        for ext in &exts {
+            let (text, has_kw) = if declares(ext) {
+                (rest.trim(), true)
+            } else if plain && !ext.declared.keyword_only && (!query.trim().is_empty() || ext.declared.empty) {
+                (query.trim(), false)
+            } else {
+                continue;
+            };
+            let (q, trigger, tx) = (text.to_string(), has_kw.then(|| first.to_string()), tx.clone());
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
                     return;
