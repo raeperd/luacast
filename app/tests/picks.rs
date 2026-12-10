@@ -142,6 +142,24 @@ fn a_row_with_an_id_keeps_its_boost_when_its_title_changes() {
 }
 
 #[test]
+fn a_clipboard_row_has_no_id_and_takes_no_boost() {
+    let query = "clip luacast clip seeded";
+    let pick = serde_json::json!({ "count": 1000, "at": now() });
+    let learned = serde_json::json!({ query: { "clipboard": { "luacast clip seeded": pick, "1700000000": pick } } });
+    let mut launcher = Launcher::builder()
+        .command(move |command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            std::fs::write(home.join("learned.json"), learned.to_string()).unwrap();
+            std::fs::write(home.join("clipboard.json"), r#"[{"text":"luacast clip seeded","at":1700000000}]"#).unwrap();
+        })
+        .start();
+    launcher.install_bundled("clipboard");
+    launcher.type_text(query);
+    let row = launcher.results(query).rows.into_iter().find(|row| row.source == "clipboard").unwrap();
+    assert_eq!((row.title.as_str(), row.score, row.key), ("luacast clip seeded", 50., None));
+}
+
+#[test]
 fn rows_with_one_title_and_different_ids_learn_separately() {
     let source = r#"return { search = function() return {
   { title = "Same", subtitle = "a", id = "a", score = 50, run = function() end },
