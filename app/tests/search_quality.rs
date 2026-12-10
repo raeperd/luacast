@@ -96,6 +96,9 @@ const CASES: &[Case] = &[
     ("file", "file ㅎㅇㄹ", "\u{1112}\u{116C}\u{110B}\u{1174}\u{1105}\u{1169}\u{11A8} 2025.txt", ""),
     ("file", "file quartrly", "Quarterly Report.pdf", ""),
     ("file", "file qr", "Quarterly Report.pdf", ""),
+    ("file", "file inv", "invoices 2026.pdf", "invoice.pdf"),
+    ("file", "file changel", "changelog notes.md", "changelog.md"),
+    ("file", "file projects", "Projects", "projects"),
     ("emoji", "emoji rocket", "🚀 rocket", ""),
     ("emoji", "emoji fire", "🔥 fire", ""),
     ("emoji", "emoji thumbs", "👍 thumbs up", ""),
@@ -129,7 +132,8 @@ const APPS: &str = "Mail|Maps|Notes|Reminders|Music|Photos|Preview|TextEdit|Font
     Stickies|Utilities/Terminal|Utilities/Disk Utility|Utilities/Console|Utilities/System Information|\
     Utilities/Script Editor|Utilities/Digital Color Meter|Utilities/Audio MIDI Setup|Utilities/Screenshot";
 const FILES: &str = "Budget 2025.numbers|budget-notes.txt|Quarterly Report.pdf|report-template.docx|README.md|\
-    readme-old.md|Résumé.pdf|회의록 2025.txt|Projects/launcher-design.md";
+    readme-old.md|Résumé.pdf|회의록 2025.txt|Projects/launcher-design.md|invoice.pdf|invoices 2026.pdf|\
+    node_modules/changelog.md|Projects/Writing/changelog notes.md|Archive/projects/outline.txt";
 // Newest first, as the extension keeps them.
 const CLIPS: &str = "git push origin main|https://example.com/invoices/2025-03|\
     Meeting notes: roadmap review on Friday|SELECT * FROM orders WHERE id = 42|#ff8800|ssh deploy@build-server";
@@ -167,11 +171,22 @@ fn search_quality() {
         std::fs::create_dir_all(files.0.join(file).parent().unwrap()).unwrap();
         std::fs::write(files.0.join(file), "").unwrap();
     }
+    // Last changed in 2019, so the newer `invoices 2026.pdf` ranks above it.
+    let old = std::fs::File::options().write(true).open(files.0.join("invoice.pdf")).unwrap();
+    old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
+    // Older than `Archive/projects` too, which it must still rank above.
+    let old = std::fs::File::open(files.0.join("Projects")).unwrap();
+    old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
     wait_until("Spotlight to index the fixture files", || {
         FILES.split('|').all(|file| {
             let name = file.rsplit('/').next().unwrap();
             !Command::new("mdfind").args(["-name", name, "-onlyin"]).arg(&files.0).output().unwrap().stdout.is_empty()
         })
+    });
+    wait_until("Spotlight to see the old dates of invoice.pdf and Projects", || {
+        let old = "kMDItemFSContentChangeDate < $time.iso(2020-01-01)";
+        let out = Command::new("mdfind").arg("-onlyin").arg(&files.0).arg(old).output().unwrap().stdout;
+        out.split(|&b| b == b'\n').filter(|line| !line.is_empty()).count() == 2
     });
     let mut launcher = Launcher::builder()
         .every_bundled()
