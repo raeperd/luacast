@@ -939,6 +939,7 @@ struct ws_app {
 static pthread_mutex_t ws_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct ws_app *ws_seen = NULL;
 static size_t ws_nseen = 0;
+static unsigned long ws_listed = 0;
 
 static int push_running_apps(lua_State *L) {
     lua_createtable(L, 0, ws_nseen < INT_MAX ? (int)ws_nseen : INT_MAX);
@@ -961,12 +962,28 @@ static int sys_running_apps(lua_State *L) {
     void *ws = ws_msg0(ws_cls, ws_shared);
     void *arr = ws ? ws_msg0(ws, ws_running) : NULL;
     unsigned long n = arr ? ws_msg_ul(arr, ws_count) : 0;
-    struct ws_app *apps = n ? calloc(n, sizeof *apps) : NULL;
+    // As many apps listed as last time and every one remembered still running: none started or quit,
+    // so no app object needs a message.
+    int same = ws_seen && n == ws_listed;
+    for (size_t i = 0; same && i < ws_nseen; i++) {
+        struct proc_bsdinfo info;
+        pid_t pid = ws_seen[i].pid;
+        same = ws_seen[i].start
+            ? proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info
+                && info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec == ws_seen[i].start
+            : kill(pid, 0) == 0 || errno == EPERM;
+    }
+    struct ws_app *apps = !same && n ? calloc(n, sizeof *apps) : NULL;
     size_t found = 0;
+    // An app listed before it has a pid gets one later without the count changing.
+    int launching = 0;
     for (unsigned long i = 0; apps && i < n; i++) {
         void *app = ws_msg_idx(arr, ws_at, i);
         int pid = app ? ws_msg_int(app, ws_pid) : 0;
-        if (pid <= 0) continue;
+        if (pid <= 0) {
+            launching = 1;
+            continue;
+        }
         struct proc_bsdinfo info;
         uint64_t start = 0;
         if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info) {
@@ -988,10 +1005,13 @@ static int sys_running_apps(lua_State *L) {
         apps[found++] = (struct ws_app){ pid, start, path && *path ? strdup(path) : NULL };
     }
     ws_pool_pop(pool);
-    for (size_t i = 0; i < ws_nseen; i++) free(ws_seen[i].path);
-    free(ws_seen);
-    ws_seen = apps;
-    ws_nseen = found;
+    if (!same) {
+        for (size_t i = 0; i < ws_nseen; i++) free(ws_seen[i].path);
+        free(ws_seen);
+        ws_seen = apps;
+        ws_nseen = found;
+        ws_listed = launching ? ULONG_MAX : n;
+    }
     // Built in a protected call so that running out of memory cannot unwind past the held lock.
     lua_pushcfunction(L, push_running_apps);
     int failed = lua_pcall(L, 0, 1, 0) != LUA_OK;

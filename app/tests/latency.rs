@@ -246,7 +246,7 @@ end
 return {
   search = function(query)
     if query ~= "running apps" then return {} end
-    local times, first, count, same, finder = {}, nil, 0, true, false
+    local times, first, count, same, finder = {}, nil, 0, true, true
     for _, gap in ipairs({ 0, 0, 150, 300, 600, 1100 }) do
       if not luacast.sleep(gap) then return {} end
       local start = os.clock()
@@ -258,7 +258,7 @@ return {
       elseif keys(running) ~= first then
         same = false
       end
-      finder = (running["/System/Library/CoreServices/Finder.app"] or 0) > 0
+      finder = finder and (running["/System/Library/CoreServices/Finder.app"] or 0) > 0
     end
     return { { title = string.format("%d apps, CPU ms per call %s, same %s, finder %s",
       count, table.concat(times, " "), same, finder) } }
@@ -278,5 +278,6 @@ fn running_apps() {
     _ = std::io::stderr().write_all(format!("luacast.running: {title}\n").as_bytes());
     let count: usize = title.split(' ').next().unwrap().parse().unwrap();
     assert!(count > 0, "no running apps: {title:?}");
-    assert!(title.ends_with("same true, finder true"), "the calls disagree or miss Finder: {title:?}");
+    // `same` is printed, not asserted: an app starting or quitting between the calls changes the list.
+    assert!(title.ends_with("finder true"), "a call did not list Finder: {title:?}");
 }
