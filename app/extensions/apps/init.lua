@@ -218,9 +218,9 @@ local function match(query, needle, has_dot, app)
     if s and (not best or s > best) then best, localized = s, from_localized end
   end
   for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true), false) end
-  -- A localized name ranks under the names an app is filed under, from their initials up, however often the
-  -- app was opened (`search` caps it again after the usage bonus): Maps' 지도 stays under 네이버 지도, and
-  -- `du` typed in the wrong layout (여, as in 연락처) under Disk Utility.
+  -- A localized name ranks under the names an app is filed under, from their initials up: capped here, so it
+  -- cannot outscore the app's own name and drag the app down to the cap below, and in `search` after the usage
+  -- bonus, so Maps' 지도 stays under 네이버 지도 however often Maps was opened.
   for _, name in ipairs(app.bundle.localized) do
     local s = luacast.match(query, name, nil, true)
     consider(s and math.min(s, 49), true)
