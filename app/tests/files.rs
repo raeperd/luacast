@@ -58,11 +58,30 @@ fn a_typo_finds_the_name_by_its_letters_in_order() {
 }
 
 #[test]
+fn with_files_in_launcher_an_ordinary_search_does_not_look_for_letters_in_order() {
+    let home = Home::with("launcher-typo", &["Quarterly Report.pdf"]);
+    let mut launcher = home.launcher(r#"{ "files_in_launcher": true }"#);
+    launcher.type_text("quartrly");
+    let results = launcher.results("quartrly");
+    assert!(results.rows_from("files").is_empty(), "{:?}", results.rows);
+}
+
+#[test]
+fn a_name_with_a_newline_leaves_the_others_listed() {
+    let home = Home::with("newline", &["odd\nline.txt", "odd.txt"]);
+    let mut launcher = home.launcher("{}");
+    launcher.type_text("file odd");
+    let results = launcher.results("file odd");
+    assert!(!results.status.starts_with("Error"), "{}", results.status);
+    assert!(results.titles().contains(&"odd.txt"), "{:?}", results.rows);
+}
+
+#[test]
 fn awkward_characters_are_searched_for_as_themselves() {
     let name = r#"it's a"b 100% *?\.txt"#;
     // -name finds no "-name", "p*t" or "p?t", so those go on to the second Spotlight query too.
     let home = Home::with("awkward", &[name, "pilot.txt"]);
-    let mut launcher = home.launcher();
+    let mut launcher = home.launcher("{}");
     for (text, found) in [
         ("it's", true),
         ("a\"b", true),
@@ -109,14 +128,15 @@ impl Home {
         home
     }
 
-    fn launcher(&self) -> Launcher {
-        let mut launcher = Launcher::builder().command(|command| _ = command.env("HOME", &self.0)).start();
+    fn launcher(&self, config: &str) -> Launcher {
+        let mut launcher =
+            Launcher::builder().config(config).command(|command| _ = command.env("HOME", &self.0)).start();
         launcher.install_bundled("files");
         launcher
     }
 
     fn files(&self, query: &str) -> Vec<(String, String)> {
-        let mut launcher = self.launcher();
+        let mut launcher = self.launcher("{}");
         launcher.type_text(query);
         launcher.results(query).rows.iter().map(|row| (row.title.clone(), row.subtitle.clone())).collect()
     }

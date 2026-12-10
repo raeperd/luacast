@@ -5,33 +5,44 @@ local library = home_pattern .. "/Library/"
 -- Folders of generated or hidden files: a name in one ranks below the same match elsewhere.
 local junk = { "/node_modules/", "/target/", "/build/", "/dist/", "/%." }
 
-local function find(text, limit)
+local function find(text, limit, loose_too)
   local found = {}
   local function spotlight(loose, ...)
     local out, status =
       luacast.exec("mdfind", { "-onlyin", home, "-attr", "kMDItemLastUsedDate", "-attr", "kMDItemFSContentChangeDate", ... })
     if status ~= 0 then return end
+    -- Every line is scored, as Spotlight's order says nothing of the match, but only the best of a
+    -- broad query's thousands of lines get the full work below. A line that does not parse is one
+    -- half of a name with a newline in it.
+    local classes, scores = {}, {}
     for line in out:gmatch("[^\n]+") do
-      -- Dates print as "(null)" or "2025-01-31 09:00:00 +0000", so they compare as strings.
-      local path, used, changed = line:match("^(.-)   kMDItemLastUsedDate = (.-)   kMDItemFSContentChangeDate = (.*)$")
-      if not (path .. "/"):find(library) and not path:find("%.app/") then
-        local folder, name = path:match("^(.*)/([^/]+)$")
+      local path, name = line:match("^(/.*/([^/]-))   kMDItemLastUsedDate = ")
+      if path and not (path .. "/"):find(library) and not path:find("%.app/") then
         -- A name Spotlight matched but luacast.match does not, such as a decomposed one, still counts.
         local score = luacast.match(text, name, nil, loose) or not loose and 0
         if score then
-          local in_junk, dirs = false, folder .. "/"
-          for _, dir in ipairs(junk) do in_junk = in_junk or dirs:find(dir) ~= nil end
-          found[#found + 1] =
-            { path = path, folder = folder, name = name, score = score, junk = in_junk, used = used, changed = changed }
+          if not classes[score] then classes[score], scores[#scores + 1] = {}, score end
+          table.insert(classes[score], line)
         end
       end
-      -- A broad query such as "a" lists some 30,000 files, and scoring them all took longer than Spotlight.
-      if #found >= 2000 then break end
+    end
+    table.sort(scores, function(a, b) return a > b end)
+    for _, score in ipairs(scores) do
+      for i = 1, math.min(#classes[score], 2000 - #found) do
+        -- Dates print as "(null)" or "2025-01-31 09:00:00 +0000", so they compare as strings.
+        local path, folder, name, used, changed = classes[score][i]:match(
+          "^((/.*)/([^/]-))   kMDItemLastUsedDate = (.-)   kMDItemFSContentChangeDate = (.*)$"
+        )
+        local in_junk, dirs = false, folder .. "/"
+        for _, dir in ipairs(junk) do in_junk = in_junk or dirs:find(dir) ~= nil end
+        found[#found + 1] =
+          { path = path, folder = folder, name = name, score = score, junk = in_junk, used = used, changed = changed }
+      end
     end
   end
 
   spotlight(false, "-name", text)
-  if #found == 0 then
+  if #found == 0 and loose_too then
     -- -name finds the text only in one piece. Its letters in order also find a typo or initials, but only
     -- within one word: Spotlight's * does not cross a word boundary. \ " ' * ? are special in the quoted string.
     local letters = text:gsub(utf8.charpattern, function(c) return "*" .. c:gsub("[\\\"'*?]", "\\%0") end)
@@ -56,7 +67,7 @@ end
 return {
   keyword = "file",
   search = function(q, ctx)
-    if ctx.keyword then return q == "" and {} or find(q, 20) end
+    if ctx.keyword then return q == "" and {} or find(q, 20, true) end
     if utf8.len(q) < 3 or luacast.config.files_in_launcher ~= true then return {} end
     local rows = find(q, 5)
     for _, row in ipairs(rows) do row.score = 30 end
