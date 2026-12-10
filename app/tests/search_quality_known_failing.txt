@@ -1,3 +1,3 @@
-Default: settings => System Settings
+default: settings => System Settings
 korean: 배달의밎 => 배달의민족
 emoji: emoji check => ✔️ check mark > ✅ check mark button
