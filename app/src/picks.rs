@@ -19,9 +19,18 @@ const MAX_IDENTITY_CHARS: usize = 200;
 const FLOOR: f64 = 1. / 16.;
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(from = "serde_json::Value")]
 struct Pick {
     count: f64,
     at: f64,
+}
+
+// A pick that is not two numbers, such as the `null` count an earlier build wrote, reads as count 0,
+// so `prune` drops it alone and the rest of the file loads.
+impl From<serde_json::Value> for Pick {
+    fn from(pick: serde_json::Value) -> Self {
+        Self { count: pick["count"].as_f64().unwrap_or(0.), at: pick["at"].as_f64().unwrap_or(0.) }
+    }
 }
 
 impl Pick {
@@ -34,8 +43,7 @@ impl Pick {
 }
 
 /// Query, then extension, then the row's identity.
-type Tree<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
-type Store = Tree<Pick>;
+type Store = BTreeMap<String, BTreeMap<String, BTreeMap<String, Pick>>>;
 
 pub struct Picks {
     path: PathBuf,
@@ -49,22 +57,7 @@ pub type Boosts = HashMap<(String, String), f64>;
 impl Picks {
     pub fn load() -> Self {
         let path = config::data_dir().join("learned.json");
-        let file: Tree<serde_json::Value> =
-            std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        // A pick that does not parse, such as the `null` count an earlier build wrote, decays to 0, so
-        // `prune` drops it alone and keeps the rest of the file.
-        let mut store = file
-            .into_iter()
-            .map(|(query, sources)| {
-                let sources = sources.into_iter().map(|(source, rows)| {
-                    let rows = rows
-                        .into_iter()
-                        .map(|(id, pick)| (id, serde_json::from_value(pick).unwrap_or(Pick { count: 0., at: 0. })));
-                    (source, rows.collect())
-                });
-                (query, sources.collect())
-            })
-            .collect();
+        let mut store = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let dropped = prune(&mut store, now());
         let picks = Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() };
         // The dropped queries leave the disk now, not at the next pick, which may never come.
