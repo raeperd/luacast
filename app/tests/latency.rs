@@ -173,6 +173,7 @@ fn latency() {
 
     assert!(median <= MEDIAN_BUDGET_MS, "median settled {median:.2} ms is over the {MEDIAN_BUDGET_MS} ms budget");
     assert!(p95 <= P95_BUDGET_MS, "p95 settled {p95:.2} ms is over the {P95_BUDGET_MS} ms budget");
+    assert!(paced_p95 <= P95_BUDGET_MS, "paced p95 settled {paced_p95:.2} ms is over the {P95_BUDGET_MS} ms budget");
 }
 
 // Throughput of the scorer behind `luacast.match`, the call every extension makes per candidate per
@@ -230,4 +231,52 @@ fn match_throughput() {
     let numbers: Vec<f64> = title.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
     assert!(numbers.len() == 3 && numbers.iter().all(|&n| n > 0.), "unparsable benchmark row: {title:?}");
     _ = std::io::stderr().write_all(format!("luacast.match: {title}\n").as_bytes());
+}
+
+// `luacast.running()` as the apps extension calls it, at most once a second during a search: the
+// first call, an immediate repeat, then repeats after gaps long enough for AppKit's own cache to
+// lapse. Lua has no sub-millisecond wall clock, so each call is timed in process CPU time.
+const RUNNING_BENCH: &str = r#"
+local function keys(t)
+  local out = {}
+  for path, pid in pairs(t) do out[#out + 1] = path .. "=" .. pid end
+  table.sort(out)
+  return table.concat(out, "\n")
+end
+return {
+  search = function(query)
+    if query ~= "running apps" then return {} end
+    local times, first, count, same, finder = {}, nil, 0, true, false
+    for _, gap in ipairs({ 0, 0, 150, 300, 600, 1100 }) do
+      if not luacast.sleep(gap) then return {} end
+      local start = os.clock()
+      local running = luacast.running()
+      times[#times + 1] = string.format("%.2f", (os.clock() - start) * 1e3)
+      if not first then
+        first = keys(running)
+        for _ in pairs(running) do count = count + 1 end
+      elseif keys(running) ~= first then
+        same = false
+      end
+      finder = (running["/System/Library/CoreServices/Finder.app"] or 0) > 0
+    end
+    return { { title = string.format("%d apps, CPU ms per call %s, same %s, finder %s",
+      count, table.concat(times, " "), same, finder) } }
+  end,
+}
+"#;
+
+#[test]
+fn running_apps() {
+    let mut launcher = Launcher::start();
+    launcher.install("running_bench.lua", RUNNING_BENCH);
+    launcher.type_text("running apps");
+    let snapshot = launcher.wait_within(Duration::from_secs(10), "the benchmark's row", |s| {
+        s.query == "running apps" && !s.searching && !s.rows.is_empty()
+    });
+    let title = &snapshot.rows[0].title;
+    _ = std::io::stderr().write_all(format!("luacast.running: {title}\n").as_bytes());
+    let count: usize = title.split(' ').next().unwrap().parse().unwrap();
+    assert!(count > 0, "no running apps: {title:?}");
+    assert!(title.ends_with("same true, finder true"), "the calls disagree or miss Finder: {title:?}");
 }
