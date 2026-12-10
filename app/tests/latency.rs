@@ -39,6 +39,17 @@ const QUERIES: &[(&str, &str)] = &[
     ("keyword", "clip roadmap"),
 ];
 const ROUNDS: usize = 3;
+/// Typed once more after the rounds, a keystroke every `PACE` as a person types: what an extension
+/// does once a second then falls on one keystroke in ten, in the rounds on one in hundreds.
+const PACED: &[(&str, &str)] = &[
+    ("default", "term"),
+    ("default", "activity monitor"),
+    ("default", "settings"),
+    ("default", "shutdown"),
+    ("default", "calculator"),
+    ("default", "disk utility"),
+];
+const PACE: Duration = Duration::from_millis(100);
 const MEDIAN_BUDGET_MS: f64 = 30.;
 const P95_BUDGET_MS: f64 = 300.;
 
@@ -76,13 +87,16 @@ fn latency() {
     std::fs::write(launcher.home.join("clipboard.json"), serde_json::to_vec(&clips).unwrap()).unwrap();
 
     let mut timings: Vec<Timing> = Vec::new();
-    for round in 1..=ROUNDS {
-        for &(group, keys) in QUERIES {
+    for round in 1..=ROUNDS + 1 {
+        for &(group, keys) in if round > ROUNDS { PACED } else { QUERIES } {
             let prefixes: Vec<String> = match keys.contains('|') {
                 true => keys.split('|').map(String::from).collect(),
                 false => keys.char_indices().map(|(at, c)| keys[..at + c.len_utf8()].to_string()).collect(),
             };
             for prefix in prefixes {
+                if round > ROUNDS {
+                    std::thread::sleep(PACE);
+                }
                 launcher.type_text(&prefix);
                 let sent = Instant::now();
                 let snapshot = loop {
@@ -116,16 +130,22 @@ fn latency() {
         let at = |q: f64| ms[((ms.len() - 1) as f64 * q).round() as usize];
         (at(0.5), at(0.95), at(1.))
     };
-    let warm: Vec<&Timing> = timings.iter().filter(|t| t.0 > 1).collect();
+    let warm: Vec<&Timing> = timings.iter().filter(|t| t.0 > 1 && t.0 <= ROUNDS).collect();
     let cold: Vec<&Timing> = timings.iter().filter(|t| t.0 == 1).collect();
     let (median, p95, max) = stats(warm.iter().map(|t| t.4).collect());
     let (first_median, first_p95, first_max) = stats(warm.iter().filter_map(|t| t.3).collect());
     let (cold_median, cold_p95, cold_max) = stats(cold.iter().map(|t| t.4).collect());
+    let paced: Vec<f64> = timings.iter().filter(|t| t.0 > ROUNDS).map(|t| t.4).collect();
+    let (paced_n, (paced_median, paced_p95, paced_max)) = (paced.len(), stats(paced));
     let mut report = format!("{} keystrokes a round, {ROUNDS} rounds; rounds 2 to {ROUNDS} are warm\n", cold.len());
     report += &format!("first row (warm): median {first_median:.2} ms, p95 {first_p95:.2} ms, max {first_max:.2} ms\n");
     report += &format!("settled (warm):   median {median:.2} ms, p95 {p95:.2} ms, max {max:.2} ms\n");
     report +=
         &format!("settled (cold, round 1): median {cold_median:.2} ms, p95 {cold_p95:.2} ms, max {cold_max:.2} ms\n");
+    report += &format!(
+        "settled ({paced_n} keystrokes {} ms apart): median {paced_median:.2} ms, p95 {paced_p95:.2} ms, max {paced_max:.2} ms\n",
+        PACE.as_millis()
+    );
     report += "first keystroke after launch into each extension, then the same keystroke warm (median):\n";
     for prefix in ["t", "emoji ", "emoji r", "clip ", "clip r"] {
         let cold_ms = cold.iter().find(|t| t.2 == prefix).unwrap().4;
