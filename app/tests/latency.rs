@@ -1,6 +1,8 @@
 // Search latency as a user feels it: queries typed one keystroke at a time through the real app,
 // every bundled extension loaded, timed inside the app from the search's start to its first rows
-// and to its settled list. The budgets are loose, to catch a slowdown by an order of magnitude.
+// and to its settled list. The budgets sit about ten times over the slowest quiet run measured
+// (0.78 ms median, 8.7 ms p95) and three to five times over a run on a busy machine, so a slowdown
+// of that size fails and a smaller one shows only in the printed report.
 
 mod support;
 
@@ -50,8 +52,8 @@ const PACED: &[(&str, &str)] = &[
     ("default", "disk utility"),
 ];
 const PACE: Duration = Duration::from_millis(100);
-const MEDIAN_BUDGET_MS: f64 = 30.;
-const P95_BUDGET_MS: f64 = 300.;
+const MEDIAN_BUDGET_MS: f64 = 8.;
+const P95_BUDGET_MS: f64 = 90.;
 
 // The catalogue of `search_quality.rs`; the harness adds Calculator, Calendar and Activity Monitor.
 const APPS: &str = "Mail|Maps|Notes|Reminders|Music|Photos|Preview|TextEdit|Font Book|System Settings|App Store|Books|\
