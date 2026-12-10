@@ -15,16 +15,30 @@ const PREFIX_WEIGHT: f64 = 0.5;
 const MAX_ENTRIES: usize = 1000;
 const MAX_QUERY_CHARS: usize = 100;
 const MAX_IDENTITY_CHARS: usize = 200;
+// A single pick falls below this after four half-lives (40 days unused), when it adds under one point.
+const FLOOR: f64 = 1. / 16.;
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(from = "serde_json::Value")]
 struct Pick {
     count: f64,
     at: f64,
 }
 
+// A pick that is not two numbers, such as the `null` count an earlier build wrote, reads as count 0,
+// so `prune` drops it alone and the rest of the file loads.
+impl From<serde_json::Value> for Pick {
+    fn from(pick: serde_json::Value) -> Self {
+        Self { count: pick["count"].as_f64().unwrap_or(0.), at: pick["at"].as_f64().unwrap_or(0.) }
+    }
+}
+
 impl Pick {
+    /// A clock behind `at` counts as no age, and a hand-edited pick that would decay to a negative
+    /// number, infinity or NaN gives 0.
     fn decayed(&self, now: f64) -> f64 {
-        self.count * 0.5f64.powf((now - self.at) / HALF_LIFE_MS)
+        let decayed = self.count * 0.5f64.powf((now - self.at).max(0.) / HALF_LIFE_MS);
+        if decayed.is_finite() && decayed > 0. { decayed } else { 0. }
     }
 }
 
@@ -46,20 +60,28 @@ impl Picks {
         let path = config::data_dir().join("learned.json");
         let mut store = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let old = config::data_dir().join("picks.json");
-        if let Some(old_picks) = std::fs::read(&old).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
-            migrate(&mut store, old_picks);
-            // Removing picks.json is what makes this run once; a failed write keeps it for the next start.
-            if write(&path, &store).is_ok() {
-                _ = std::fs::remove_file(old);
-            }
+        let migrated = std::fs::read(&old)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .map(|old_picks| migrate(&mut store, old_picks))
+            .is_some();
+        let dropped = prune(&mut store, now());
+        // Removing picks.json is what makes the migration run once; a failed write keeps it for the next start.
+        if migrated && write(&path, &store).is_ok() {
+            _ = std::fs::remove_file(old);
         }
-        Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() }
+        let picks = Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() };
+        // The dropped queries leave the disk now, not at the next pick, which may never come.
+        if dropped && !migrated {
+            picks.save();
+        }
+        picks
     }
 
     pub fn record(&self, query: &str, row: &Row) {
         let (query, id) = (key(query), identity(row));
         let too_long = query.chars().count() > MAX_QUERY_CHARS || id.chars().count() > MAX_IDENTITY_CHARS;
-        if !config::get().learn_picks || query.is_empty() || too_long {
+        if !config::get().learn_picks || row.no_learn || query.is_empty() || too_long {
             return;
         }
         let now = now();
@@ -116,8 +138,7 @@ impl Picks {
                 }
             }
         }
-        // A hand-edited file can hold a negative count.
-        boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).clamp(0., BOOST_MAX));
+        boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).min(BOOST_MAX));
         boosts
     }
 }
@@ -146,13 +167,12 @@ fn migrate(store: &mut Store, old: BTreeMap<String, BTreeMap<String, Pick>>) {
             }
         }
     }
-    prune(store, now());
 }
 
 /// Adds each row's learned boost to its score.
 pub fn apply(boosts: &Boosts, mut rows: Vec<Row>) -> Vec<Row> {
     if !boosts.is_empty() {
-        for row in &mut rows {
+        for row in rows.iter_mut().filter(|row| !row.no_learn) {
             row.boost = boosts.get(&(row.source.clone(), identity(row).to_string())).copied().unwrap_or(0.);
             row.score += row.boost;
         }
@@ -172,8 +192,9 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64
 }
 
-/// Drops the weakest picks until at most `MAX_ENTRIES` are left.
-fn prune(store: &mut Store, now: f64) {
+/// Drops the picks under `FLOOR`, then the weakest until at most `MAX_ENTRIES` are left, and says
+/// whether it dropped any.
+fn prune(store: &mut Store, now: f64) -> bool {
     let mut all: Vec<(f64, String, String, String)> = Vec::new();
     for (query, sources) in store.iter() {
         for (source, rows) in sources {
@@ -182,11 +203,9 @@ fn prune(store: &mut Store, now: f64) {
             }
         }
     }
-    if all.len() <= MAX_ENTRIES {
-        return;
-    }
     all.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, query, source, id) in all.drain(..all.len() - MAX_ENTRIES) {
+    let weak = all.partition_point(|a| a.0 < FLOOR).max(all.len().saturating_sub(MAX_ENTRIES));
+    for (_, query, source, id) in all.drain(..weak) {
         let sources = store.get_mut(&query).unwrap();
         let rows = sources.get_mut(&source).unwrap();
         rows.remove(&id);
@@ -197,4 +216,5 @@ fn prune(store: &mut Store, now: f64) {
             store.remove(&query);
         }
     }
+    weak > 0
 }

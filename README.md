@@ -83,6 +83,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `copy` | Text to copy |
 | `keep_open` | `true` keeps the launcher open when the row or action runs |
 | `confirm` | Prompt shown in the launcher's status bar before the row or action runs (`↵` confirms, `Esc` cancels) |
+| `learn` | `false` keeps the row out of learned picks: running it records nothing, and it gets no boost. Set it when the typed text is content, not a search, such as a URL or a sum |
 | `actions` | More actions for the ⌘K menu: a list of tables with a `title`, one of `run`, `url` and `copy`, and optionally `keep_open`, `confirm` and `key` (such as `"cmd+backspace"`) |
 
 ### The `luacast` table

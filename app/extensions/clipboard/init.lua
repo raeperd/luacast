@@ -146,9 +146,9 @@ return {
         local text, entry_kind, pinned = item.text, item.kind, item.pinned
         rows[#rows + 1] = {
           title = item.title,
-          id = item.at,
           subtitle = (pinned and "Pinned · " or "") .. age(now, item.at) .. item.subtitle_tail,
           icon = item.icon,
+          learn = false,
           run = function() luacast.paste(text, entry_kind) end,
           actions = {
             { title = "Copy to Clipboard", run = function() luacast.clipboard.write(text, entry_kind) end },

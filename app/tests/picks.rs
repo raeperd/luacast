@@ -142,6 +142,24 @@ fn a_row_with_an_id_keeps_its_boost_when_its_title_changes() {
 }
 
 #[test]
+fn a_clipboard_row_has_no_id_and_takes_no_boost() {
+    let query = "clip luacast clip seeded";
+    let pick = serde_json::json!({ "count": 1000, "at": now() });
+    let learned = serde_json::json!({ query: { "clipboard": { "luacast clip seeded": pick, "1700000000": pick } } });
+    let mut launcher = Launcher::builder()
+        .command(move |command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            std::fs::write(home.join("learned.json"), learned.to_string()).unwrap();
+            std::fs::write(home.join("clipboard.json"), r#"[{"text":"luacast clip seeded","at":1700000000}]"#).unwrap();
+        })
+        .start();
+    launcher.install_bundled("clipboard");
+    launcher.type_text(query);
+    let row = launcher.results(query).rows.into_iter().find(|row| row.source == "clipboard").unwrap();
+    assert_eq!((row.title.as_str(), row.score, row.key), ("luacast clip seeded", 50., None));
+}
+
+#[test]
 fn rows_with_one_title_and_different_ids_learn_separately() {
     let source = r#"return { search = function() return {
   { title = "Same", subtitle = "a", id = "a", score = 50, run = function() end },
@@ -164,4 +182,95 @@ fn the_emoji_row_names_itself_by_its_character() {
     launcher.type_text("emoji rocket");
     let rocket = launcher.results("emoji rocket").rows.into_iter().next().unwrap();
     assert_eq!((rocket.title.as_str(), rocket.key.as_deref()), ("🚀 rocket", Some("🚀")));
+}
+
+fn learned(launcher: &Launcher) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(launcher.home.join("learned.json")).unwrap()).unwrap()
+}
+
+/// Picks Beta for "other" and waits for that pick to reach the disk, so any write before it has too.
+fn pick_beta_and_save(launcher: &mut Launcher) -> serde_json::Value {
+    pick_beta(launcher, "other");
+    let file = launcher.home.join("learned.json");
+    wait_until("the pick on disk", || std::fs::read_to_string(&file).is_ok_and(|s| s.contains("other")));
+    learned(launcher)
+}
+
+#[test]
+fn a_row_with_learn_false_is_neither_recorded_nor_boosted() {
+    let seeded = serde_json::json!({ "count": 1000., "at": now() });
+    let mut launcher = launcher("{}", Some(serde_json::json!({ "term": { "gamma.lua": { "Gamma": seeded } } })));
+    launcher.install(
+        "gamma.lua",
+        r#"return { search = function() return { { title = "Gamma", score = 40, learn = false, run = function() end } } end }"#,
+    );
+    assert_eq!(scores(&mut launcher, "term")[2], ("Gamma".into(), 40.));
+    let after = launcher.snapshot().runs_finished;
+    launcher.send("next");
+    launcher.send("next");
+    launcher.send("enter");
+    launcher.ran(after);
+    assert_eq!(pick_beta_and_save(&mut launcher)["term"]["gamma.lua"]["Gamma"], seeded);
+}
+
+#[test]
+fn running_a_typed_address_learns_nothing() {
+    let mut launcher = launcher("{}", None);
+    let after = launcher.snapshot().status_events;
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/extensions/browser"),
+        launcher.extensions().join("browser"),
+    )
+    .unwrap();
+    launcher.status("Loaded browser", after);
+    let url = "https://example.com/reset?token=abc123";
+    assert_eq!(scores(&mut launcher, url)[0].0, "Open in Browser");
+    launcher.send("enter");
+    assert_eq!(launcher.opened(), [url]);
+    assert!(!pick_beta_and_save(&mut launcher).to_string().contains("token"));
+}
+
+#[test]
+fn a_pick_unused_for_40_days_is_deleted_at_start() {
+    let pick = |days: f64| serde_json::json!({ "beta.lua": { "Beta": { "count": 1, "at": now() - days * DAY_MS } } });
+    let mut launcher = launcher("{}", Some(serde_json::json!({ "term": pick(41.), "other": pick(39.) })));
+    let file = launcher.home.join("learned.json");
+    wait_until("the old pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("term")));
+    assert_eq!(scores(&mut launcher, "other"), [("Alpha".into(), 60.), ("Beta".into(), 51.)]);
+}
+
+#[test]
+fn a_pick_from_the_future_is_saved_as_numbers_and_kept_across_a_restart() {
+    let seeded = serde_json::json!({ "term": {
+        "alpha.lua": { "Alpha": { "count": 1, "at": now() } },
+        "beta.lua": { "Beta": { "count": 1, "at": 1e300 } },
+    } });
+    let saved = {
+        let mut launcher = launcher("{}", Some(seeded));
+        pick_beta(&mut launcher, "term");
+        wait_until("the pick on disk", || learned(&launcher)["term"]["beta.lua"]["Beta"]["count"] == 2.);
+        let text = std::fs::read_to_string(launcher.home.join("learned.json")).unwrap();
+        assert!(!text.contains("null"), "{text}");
+        learned(&launcher)
+    };
+    let mut launcher = launcher("{}", Some(saved));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 75.), ("Beta".into(), 70.)]);
+}
+
+#[test]
+fn a_zero_count_from_the_future_adds_nothing() {
+    let mut launcher = launcher("{}", Some(beta_pick(1e300, 0.)));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 60.), ("Beta".into(), 50.)]);
+}
+
+#[test]
+fn a_pick_that_is_not_a_number_is_dropped_and_the_rest_kept() {
+    let learned = serde_json::json!({
+        "term": { "beta.lua": { "Beta": { "count": null, "at": now() } } },
+        "other": { "beta.lua": { "Beta": { "count": 1, "at": now() } } },
+    });
+    let mut launcher = launcher("{}", Some(learned));
+    let file = launcher.home.join("learned.json");
+    wait_until("the bad pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("null")));
+    assert_eq!(scores(&mut launcher, "other"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
 }
