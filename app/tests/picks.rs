@@ -20,12 +20,18 @@ fn now() -> f64 {
 /// A launcher listing Alpha (60, from `alpha.lua`) and Beta (50, from `beta.lua`), with `learned` as
 /// `learned.json` when given.
 fn launcher(config: &str, learned: Option<serde_json::Value>) -> Launcher {
+    let files: Vec<_> = learned.iter().map(|learned| ("learned.json", learned.to_string())).collect();
+    launcher_with(config, &files)
+}
+
+/// `launcher`, with each (name, text) written to the data folder before the start.
+fn launcher_with(config: &str, files: &[(&str, String)]) -> Launcher {
     let mut launcher = Launcher::builder()
         .config(config)
         .command(|command| {
             let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
-            if let Some(learned) = learned {
-                std::fs::write(home.join("learned.json"), learned.to_string()).unwrap();
+            for (name, text) in files {
+                std::fs::write(home.join(name), text).unwrap();
             }
         })
         .start();
@@ -205,4 +211,21 @@ fn a_pick_that_is_not_a_number_is_dropped_at_the_next_pick_and_the_rest_kept() {
     let learned = learned(&launcher);
     assert_eq!(learned.as_object().unwrap().keys().collect::<Vec<_>>(), ["new", "other"]);
     assert_eq!(learned["other"], seeded["other"]);
+}
+
+#[test]
+fn a_learned_file_that_does_not_parse_is_moved_aside_and_not_overwritten() {
+    let out_of_range = r#"{"term":{"beta.lua":{"Beta":{"count":1e400,"at":0}}}}"#;
+    let null_query = format!(r#"{{"term":{{"beta.lua":{{"Beta":{{"count":1000,"at":{}}}}}}},"x":null}}"#, now());
+    for (bad, older) in [(out_of_range, Some(r#"{"older":1}"#)), (null_query.as_str(), None)] {
+        let mut files = vec![("learned.json", bad.to_string())];
+        files.extend(older.map(|older| ("learned.json.bad", older.to_string())));
+        let mut launcher = launcher_with("{}", &files);
+        let moved = launcher.home.join("learned.json.bad");
+        assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 60.), ("Beta".into(), 50.)]);
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), bad);
+        let learned = pick_beta_and_save(&mut launcher);
+        assert_eq!(learned.as_object().unwrap().keys().collect::<Vec<_>>(), ["other"]);
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), bad);
+    }
 }

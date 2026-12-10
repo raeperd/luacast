@@ -57,7 +57,14 @@ pub type Boosts = HashMap<(String, String), f64>;
 impl Picks {
     pub fn load() -> Self {
         let path = config::data_dir().join("learned.json");
-        let store = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let store = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                // The next pick would overwrite a file that does not parse, so it is kept beside it.
+                _ = std::fs::rename(&path, path.with_extension("json.bad"));
+                Store::default()
+            }),
+            Err(_) => Store::default(),
+        };
         Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() }
     }
 
