@@ -36,6 +36,31 @@ fn a_typo_or_words_apart_find_an_entry_listed_below_exact_matches() {
 }
 
 #[test]
+fn initials_letters_or_one_letter_words_find_no_entry() {
+    let _clipboard = SavedClipboard::save();
+    let mut launcher = with_clipboard();
+    let seeded = [
+        "회의 자동 저장 설정을 확인해 주세요",
+        "here is the link",
+        "I sent the invoice to accounting yesterday",
+        "Meeting notes: roadmap review on Friday",
+    ];
+    let entries: Vec<_> = seeded.iter().map(|text| serde_json::json!({ "text": text, "at": 0 })).collect();
+    std::fs::write(launcher.home.join("clipboard.json"), serde_json::to_vec(&entries).unwrap()).unwrap();
+    for query in ["clip we", "clip hi", "clip i a", "clip rk"] {
+        launcher.type_text(query);
+        let results = launcher.results(query);
+        let titles = results.titles();
+        assert!(seeded.iter().all(|text| !titles.contains(text)), "{query}: {titles:?}");
+    }
+    for query in ["clip roadmp", "clip meeting friday"] {
+        launcher.type_text(query);
+        let results = launcher.results(query);
+        assert!(results.titles().contains(&seeded[3]), "{query}: {results:?}");
+    }
+}
+
+#[test]
 fn a_typo_past_the_first_2000_bytes_is_not_found_but_the_exact_word_is() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();
