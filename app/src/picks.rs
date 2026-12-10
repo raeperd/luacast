@@ -14,6 +14,7 @@ const BOOST_MAX: f64 = 20.;
 const PREFIX_WEIGHT: f64 = 0.5;
 const MAX_ENTRIES: usize = 1000;
 const MAX_QUERY_CHARS: usize = 100;
+const MAX_IDENTITY_CHARS: usize = 200;
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Pick {
@@ -47,15 +48,16 @@ impl Picks {
     }
 
     pub fn record(&self, query: &str, row: &Row) {
-        let query = key(query);
-        if !config::get().learn_picks || query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+        let (query, id) = (key(query), identity(row));
+        let too_long = query.chars().count() > MAX_QUERY_CHARS || id.chars().count() > MAX_IDENTITY_CHARS;
+        if !config::get().learn_picks || query.is_empty() || too_long {
             return;
         }
         let now = now();
         {
             let mut store = self.store.lock().unwrap();
             let rows = store.entry(query).or_default().entry(row.source.clone()).or_default();
-            let pick = rows.entry(identity(row).to_string()).or_insert(Pick { count: 0., at: now });
+            let pick = rows.entry(id.to_string()).or_insert(Pick { count: 0., at: now });
             *pick = Pick { count: pick.decayed(now) + 1., at: now };
             prune(&mut store, now);
         }
@@ -91,7 +93,8 @@ impl Picks {
                 }
             }
         }
-        boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).min(BOOST_MAX));
+        // A hand-edited file can hold a negative count.
+        boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).clamp(0., BOOST_MAX));
         boosts
     }
 }

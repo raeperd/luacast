@@ -73,6 +73,15 @@ fn a_pick_counts_half_after_ten_days_and_never_adds_more_than_20() {
 }
 
 #[test]
+fn a_learned_row_ranks_above_another_extension_s_row_with_the_same_score() {
+    let mut launcher = launcher("{}", Some(beta_pick(now(), 1000.)));
+    // Equal scores without a boost list in the order of the extensions' names.
+    launcher.install("aaa.lua", &fixed("Tie", 70));
+    let expected = [("Beta".into(), 70.), ("Tie".into(), 70.), ("Alpha".into(), 60.)];
+    assert_eq!(scores(&mut launcher, "term"), expected);
+}
+
+#[test]
 fn with_learn_picks_off_picks_are_neither_used_nor_recorded() {
     let seeded = beta_pick(now(), 1.);
     let mut launcher = launcher(r#"{ "learn_picks": false }"#, Some(seeded.clone()));
