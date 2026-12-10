@@ -53,13 +53,14 @@ return {
     if #q < 2 then return {} end
     local results = {}
     for _, pane in ipairs(panes) do
+      -- `loose` is for the typo (30); a wrong-layout substring (34) and the letters in order (20) list too much.
       local score = luacast.match(q, pane[1], pane[3], true)
       -- Capped at 49, as the apps extension caps an app's localized name: at an equal score apps list first, so
       -- 암호 lists the Passwords app above Touch ID & Password.
       local korean = pane[4] and luacast.match(q, pane[4], nil, true)
       korean = korean and math.min(korean, 49)
       if korean and (not score or korean > score) then score = korean end
-      if score and score ~= 20 then
+      if score and score ~= 34 and score ~= 20 then
         results[#results + 1] = {
           title = pane[1], subtitle = "System Settings", url = "x-apple.systempreferences:" .. pane[2], score = score,
         }
