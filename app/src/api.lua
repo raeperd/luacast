@@ -374,6 +374,10 @@ local api = {
       return sys.fs_list(expand(dir), order == "newest")
     end,
   },
+  forget = function(id)
+    if type(id) ~= "string" and type(id) ~= "number" then error("forget expects a string or number", 0) end
+    effects[#effects + 1] = { kind = "forget", id = tostring(id) }
+  end,
   running = sys.running_apps,
   extensions = function() return clone_val(current_extensions) end,
   plist = { read = function(path) return sys.plist_read(expand(path)) end },

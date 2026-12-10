@@ -114,6 +114,7 @@ enum Effect {
     Notify { message: String },
     SetQuery { text: String },
     Refresh,
+    Forget { id: String },
 }
 
 #[derive(serde::Deserialize)]
@@ -139,6 +140,7 @@ struct Vm {
     config_version: Cell<u64>,
     registry: Arc<Registry>,
     registry_version: Cell<u64>,
+    picks: picks::Picks,
 }
 
 impl Drop for Vm {
@@ -196,7 +198,7 @@ impl Vm {
                     self.registry_version.set(rver);
                 }
                 let reply: Reply = serde_json::from_slice(text()).map_err(|e| Failed(e.to_string()))?;
-                apply_effects(reply.effects);
+                apply_effects(&self.name, &self.picks, reply.effects);
                 if reply.ok {
                     Ok(reply.value)
                 } else {
@@ -520,9 +522,14 @@ impl Engine {
             retire(prev);
             let started = Instant::now();
             let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
-            let (current, registry, thread_name, path_str) =
-                (self.current.clone(), self.registry.clone(), name.to_string(), entry.display().to_string());
-            thread::spawn(move || run_vm(thread_name, entry, current, registry, loaded, queue));
+            let (current, registry, picks, thread_name, path_str) = (
+                self.current.clone(),
+                self.registry.clone(),
+                self.picks.clone(),
+                name.to_string(),
+                entry.display().to_string(),
+            );
+            thread::spawn(move || run_vm(thread_name, entry, current, registry, picks, loaded, queue));
             loading.push((name.to_string(), source, path_str, started, jobs, load_result));
         }
         for (name, source, path, started, jobs, load_result) in loading {
@@ -578,6 +585,7 @@ fn run_vm(
     entry: PathBuf,
     current: Arc<AtomicU64>,
     registry: Arc<Registry>,
+    picks: picks::Picks,
     loaded: mpsc::Sender<Result<Declared, String>>,
     queue: mpsc::Receiver<Job>,
 ) {
@@ -588,6 +596,7 @@ fn run_vm(
         config_version: Cell::new(0),
         registry,
         registry_version: Cell::new(0),
+        picks,
     };
     let (dir, schema) = (config::data_dir(), config::schema());
     let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "schema": schema });
@@ -606,7 +615,7 @@ fn run_vm(
     }
 }
 
-fn apply_effects(effects: Vec<Effect>) {
+fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
     for effect in effects {
         match effect {
             Effect::Clipboard { text, media, paste } => {
@@ -620,6 +629,7 @@ fn apply_effects(effects: Vec<Effect>) {
             Effect::Notify { message } => crate::emit(Event::Status(None, message)),
             Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
             Effect::Refresh => crate::emit(Event::Refresh),
+            Effect::Forget { id } => picks.forget(source, &id),
         }
     }
 }
