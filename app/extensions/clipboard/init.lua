@@ -143,9 +143,12 @@ return {
     local kind = (word == "text" or word == "file" or word == "image") and word or nil
     if kind then q = rest end
 
-    -- Entries holding the query come first in history order, then those luacast.match finds a typo
-    -- (30) or the words apart (45) in. Its other tiers, initials and letters in order above all,
-    -- match some word of almost any long text, and so does a word of one letter.
+    -- Entries holding the query come first in history order, then those luacast.match finds with its last
+    -- syllable still being typed (80, 60, 55), retyped in the other layout at the start of the text (39, 38),
+    -- with the words apart (45) or a typo (30). Initials, letters in order and a word of one letter match
+    -- some word of almost any long text, and so does the other layout at a word start (37): `we` is ㅈㄷ,
+    -- the initials of 자동.
+    local kept = { [80] = true, [60] = true, [55] = true, [45] = true, [39] = true, [38] = true, [30] = true }
     local fuzzy_ok = true
     for w in q:gmatch("%S+") do fuzzy_ok = fuzzy_ok and utf8.len(w) >= 2 end
     local found, fuzzy, now = {}, {}, os.time()
@@ -155,7 +158,7 @@ return {
           found[#found + 1] = item
         elseif fuzzy_ok then
           local score = luacast.match(q, item.head, nil, true)
-          if score == 30 or score == 45 then fuzzy[#fuzzy + 1] = { item = item, score = score, at = at } end
+          if kept[score] then fuzzy[#fuzzy + 1] = { item = item, score = score, at = at } end
         end
       end
     end
