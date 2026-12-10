@@ -12,7 +12,7 @@ use support::*;
 fn the_keyword_lists_matching_files_in_the_home_folder() {
     let rows = files("{}", "file Downloads");
     assert!(rows.len() <= 20, "{rows:?}");
-    assert!(rows.contains(&("Downloads".to_string(), "~".to_string())), "{rows:?}");
+    assert_eq!(rows.first(), Some(&("Downloads".to_string(), "~".to_string())), "{rows:?}");
 }
 
 #[test]
@@ -29,12 +29,26 @@ fn with_files_in_launcher_an_ordinary_search_lists_a_few_files_under_the_apps() 
 
 #[test]
 fn enter_opens_the_file() {
-    let home = Home::with("open", &["Quarterly Report.pdf"]);
-    let mut launcher = home.launcher("{}");
-    launcher.type_text("file quarterly");
-    assert_eq!(launcher.results("file quarterly").titles(), ["Quarterly Report.pdf"]);
+    let mut launcher = Launcher::start();
+    launcher.install_bundled("files");
+    launcher.type_text("file Downloads");
+    assert_eq!(launcher.results("file Downloads").titles().first(), Some(&"Downloads"));
     launcher.send("enter");
-    assert_eq!(launcher.opened(), [home.0.join("Quarterly Report.pdf").display().to_string()]);
+    assert_eq!(launcher.opened(), [format!("{}/Downloads", std::env::var("HOME").unwrap())]);
+}
+
+#[test]
+fn a_folder_in_the_home_folder_ranks_above_a_newer_one_of_the_same_name_deeper() {
+    let home = Home::with("top-folder", &["Reports/a.txt", "work/reports/b.txt"]);
+    let old = std::fs::File::open(home.0.join("Reports")).unwrap();
+    old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
+    wait_until("Spotlight to see the old date of Reports", || {
+        let old = "kMDItemFSContentChangeDate < $time.iso(2020-01-01)";
+        !Command::new("mdfind").arg("-onlyin").arg(&home.0).arg(old).output().unwrap().stdout.is_empty()
+    });
+    let rows = home.files("file reports");
+    let expected = [("Reports", "~"), ("reports", "~/work")];
+    assert_eq!(rows, expected.map(|(title, folder)| (title.to_string(), folder.to_string())));
 }
 
 #[test]

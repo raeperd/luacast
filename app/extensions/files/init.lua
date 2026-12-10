@@ -39,7 +39,13 @@ local function find(text, limit, loose_too)
           -- Dates print as "(null)" or "2025-01-31 09:00:00 +0000": as strings, the later of the two
           -- is the later date, and "(null)" only when both are missing.
           local recent = used > changed and used or changed
-          found[#found + 1] = { path = path, folder = folder, name = name, score = score, junk = in_junk, recent = recent }
+          -- Opening "path/" succeeds only for a folder. A folder's dates change when an entry is added or
+          -- removed, not when it is used, so ~/Downloads would lose on date to any project's downloads
+          -- folder; a file's change date does say when it was edited, so a file in home keeps competing.
+          local top = folder == home and io.open(path .. "/")
+          if top then top:close() end
+          found[#found + 1] =
+            { path = path, folder = folder, name = name, score = score, junk = in_junk, top = not not top, recent = recent }
         end
       end
     end
@@ -57,6 +63,7 @@ local function find(text, limit, loose_too)
   table.sort(found, function(a, b)
     if a.score ~= b.score then return a.score > b.score end
     if a.junk ~= b.junk then return b.junk end
+    if a.top ~= b.top then return a.top end
     if a.recent ~= b.recent then return a.recent > b.recent end
     return #a.path < #b.path or (#a.path == #b.path and a.path < b.path)
   end)
