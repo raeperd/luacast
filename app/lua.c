@@ -599,6 +599,13 @@ static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, co
 static size_t qwerty_to_hangul(const char *q, size_t qlen, char *out);
 static size_t hangul_to_qwerty(const char *q, size_t qlen, char *out);
 
+// The last query converted to the other layout. Per thread, because each extension runs its own Lua state
+// on its own thread; a qlen of 0 never hits, since only queries of 2 to 40 bytes are converted.
+static _Thread_local struct {
+    size_t qlen, olen;
+    char q[40], other[120];
+} layout_cache;
+
 static int sys_match(lua_State *L) {
     size_t qlen, namelen;
     const char *q = luaL_checklstring(L, 1, &qlen);
@@ -612,15 +619,31 @@ static int sys_match(lua_State *L) {
     // A query typed in the wrong layout, 2-set Korean for QWERTY or back, scores 39 down to 34: under a
     // substring in the layout typed, since every 2- or 3-key query is also a syllable or 초성 in the other.
     // 40 bytes: qwerty_to_hangul writes at most 3 bytes a key, and hangul_to_qwerty, through its 40-byte
-    // nfc buffer, at most 5 keys a 3-byte syllable, so the converted query fits `other` and
+    // nfc buffer, at most 5 keys a 3-byte syllable, so the converted query fits layout_cache.other and
     // score_query's 128-byte stack buffers.
     if (best < 40 && qlen >= 2 && qlen <= 40 && !(q_ascii && name_ascii)) {
-        char other[120];
-        size_t olen = q_ascii ? qwerty_to_hangul(q, qlen, other) : hangul_to_qwerty(q, qlen, other);
-        if (olen >= 2) {
-            int s = score_query(L, other, olen, !q_ascii, name, namelen, name_ascii, has_phrases, loose);
-            s = s == 100 ? 39 : s == 80 ? 38 : s == 60 ? 37 : s == 55 ? 36 : s == 50 ? 35 : s == 40 && loose ? 34 : 0;
-            if (s > best) best = s;
+        // A Hangul query converts to keys, holding an ASCII letter, and an ASCII one to jamo, led by byte E1, E3
+        // or EA to ED. score_query compares bytes, so without phrases a name holding neither cannot match.
+        int reachable = has_phrases;
+        for (size_t i = 0; i < namelen && !reachable; i++) {
+            unsigned char b = (unsigned char)name[i];
+            reachable = q_ascii ? b == 0xE1 || b == 0xE3 || (b >= 0xEA && b <= 0xED)
+                                : ascii_lower(b) >= 'a' && ascii_lower(b) <= 'z';
+        }
+        if (reachable) {
+            if (layout_cache.qlen != qlen || memcmp(layout_cache.q, q, qlen) != 0) {
+                layout_cache.olen = q_ascii ? qwerty_to_hangul(q, qlen, layout_cache.other)
+                                            : hangul_to_qwerty(q, qlen, layout_cache.other);
+                memcpy(layout_cache.q, q, qlen);
+                layout_cache.qlen = qlen;
+            }
+            if (layout_cache.olen >= 2) {
+                int s = score_query(L, layout_cache.other, layout_cache.olen, !q_ascii, name, namelen, name_ascii,
+                                    has_phrases, loose);
+                s = s == 100 ? 39 : s == 80 ? 38 : s == 60 ? 37 : s == 55 ? 36 : s == 50 ? 35
+                  : s == 40 && loose ? 34 : 0;
+                if (s > best) best = s;
+            }
         }
     }
     if (best > 20 || (best == 20 && loose)) {
