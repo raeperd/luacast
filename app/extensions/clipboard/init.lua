@@ -144,15 +144,18 @@ return {
     if kind then q = rest end
 
     -- Entries holding the query come first in history order, then those luacast.match finds a typo
-    -- or the words apart in, by score. 20, letters in order, would match almost any long text.
+    -- (30) or the words apart (45) in. Its other tiers, initials and letters in order above all,
+    -- match some word of almost any long text, and so does a word of one letter.
+    local fuzzy_ok = true
+    for w in q:gmatch("%S+") do fuzzy_ok = fuzzy_ok and utf8.len(w) >= 2 end
     local found, fuzzy, now = {}, {}, os.time()
     for at, item in ipairs(load_cache().ordered) do
       if not kind or item.kind == kind then
         if q == "" or item.searched_lower:find(q, 1, true) then
           found[#found + 1] = item
-        else
+        elseif fuzzy_ok then
           local score = luacast.match(q, item.head, nil, true)
-          if score and score >= 30 then fuzzy[#fuzzy + 1] = { item = item, score = score, at = at } end
+          if score == 30 or score == 45 then fuzzy[#fuzzy + 1] = { item = item, score = score, at = at } end
         end
       end
     end
