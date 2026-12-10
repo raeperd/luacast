@@ -481,6 +481,12 @@ function api.open(target, how)
   end
 end
 
+-- A row's `id` when it can name the row for learned picks: a non-empty string, or a number.
+local function row_id(row)
+  local id = row.id
+  if type(id) == "number" or type(id) == "string" and id ~= "" then return tostring(id) end
+end
+
 -- The `n` rows the list would put first, keeping equal scores in their incoming order. With `picks`
 -- (a search's `context.picks`) a row ranks by its score plus its learned boost, as the list will.
 function api.best(rows, n, picks)
@@ -513,7 +519,7 @@ function api.best(rows, n, picks)
     for at = 1, n do
       local r = rows[at]
       local s = r.score or 50
-      if picks then s = s + (picks[tostring(r.id or r.title)] or 0) end
+      if picks and r.learn ~= false then s = s + (picks[row_id(r) or tostring(r.title)] or 0) end
       hs[at], ha[at], hr[at] = s, at, r
       sift_up(at)
     end
@@ -521,7 +527,7 @@ function api.best(rows, n, picks)
     for at = n + 1, total do
       local r = rows[at]
       local s = r.score or 50
-      if picks then s = s + (picks[tostring(r.id or r.title)] or 0) end
+      if picks and r.learn ~= false then s = s + (picks[row_id(r) or tostring(r.title)] or 0) end
       if s > min_s or (s == min_s and at < max_a) then
         hs[1], ha[1], hr[1] = s, at, r
         sift_down(1, n)
@@ -539,7 +545,7 @@ function api.best(rows, n, picks)
   local ranked, best = {}, {}
   for at, row in ipairs(rows) do
     local s = row.score or 50
-    if picks then s = s + (picks[tostring(row.id or row.title)] or 0) end
+    if picks and row.learn ~= false then s = s + (picks[row_id(row) or tostring(row.title)] or 0) end
     ranked[at] = { row = row, at = at, score = s }
   end
   sort(ranked, function(a, b) return a.score > b.score or (a.score == b.score and a.at < b.at) end)
@@ -600,7 +606,7 @@ local function search(query, keyword, trigger, picks)
       source = name,
       id = next_id,
       title = title,
-      key = (type(item.id) == "string" or type(item.id) == "number") and tostring(item.id) or nil,
+      key = row_id(item),
       subtitle = subtitle,
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,
