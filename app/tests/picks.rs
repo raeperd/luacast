@@ -155,12 +155,15 @@ fn running_a_typed_address_learns_nothing() {
 }
 
 #[test]
-fn a_pick_unused_for_40_days_is_deleted_at_start() {
+fn a_start_keeps_picks_unused_for_40_days_and_the_next_pick_deletes_them() {
     let pick = |days: f64| serde_json::json!({ "beta.lua": { "Beta": { "count": 1, "at": now() - days * DAY_MS } } });
-    let mut launcher = launcher("{}", Some(serde_json::json!({ "term": pick(41.), "other": pick(39.) })));
+    let seeded = serde_json::json!({ "term": pick(41.), "stale": pick(100.) });
+    let mut launcher = launcher("{}", Some(seeded.clone()));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 60.), ("Beta".into(), 50.87)]);
     let file = launcher.home.join("learned.json");
-    wait_until("the old pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("term")));
-    assert_eq!(scores(&mut launcher, "other"), [("Alpha".into(), 60.), ("Beta".into(), 51.)]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), seeded.to_string());
+    let learned = pick_beta_and_save(&mut launcher);
+    assert_eq!(learned.as_object().unwrap().keys().collect::<Vec<_>>(), ["other"]);
 }
 
 #[test]
@@ -188,13 +191,18 @@ fn a_zero_count_from_the_future_adds_nothing() {
 }
 
 #[test]
-fn a_pick_that_is_not_a_number_is_dropped_and_the_rest_kept() {
-    let learned = serde_json::json!({
+fn a_pick_that_is_not_a_number_is_dropped_at_the_next_pick_and_the_rest_kept() {
+    let seeded = serde_json::json!({
         "term": { "beta.lua": { "Beta": { "count": null, "at": now() } } },
-        "other": { "beta.lua": { "Beta": { "count": 1, "at": now() } } },
+        "other": { "beta.lua": { "Beta": { "count": 1., "at": now() } } },
     });
-    let mut launcher = launcher("{}", Some(learned));
+    let mut launcher = launcher("{}", Some(seeded.clone()));
+    assert_eq!(scores(&mut launcher, "other"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+    assert_eq!(learned(&launcher), seeded);
+    pick_beta(&mut launcher, "new");
     let file = launcher.home.join("learned.json");
     wait_until("the bad pick gone", || std::fs::read_to_string(&file).is_ok_and(|s| !s.contains("null")));
-    assert_eq!(scores(&mut launcher, "other"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+    let learned = learned(&launcher);
+    assert_eq!(learned.as_object().unwrap().keys().collect::<Vec<_>>(), ["new", "other"]);
+    assert_eq!(learned["other"], seeded["other"]);
 }
