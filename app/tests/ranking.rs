@@ -140,7 +140,7 @@ fn query_words_that_start_words_of_the_name_in_order_match_at_45() {
         end }"#,
     );
     launcher.type_text("x");
-    launcher.listed("45 45 45 45 45 45 45 nil nil 40 60 nil 40 80 40 nil");
+    launcher.listed("45 45 45 45 45 45 45 nil nil 40 60 nil 40 80 35 nil");
 }
 
 #[test]

@@ -705,7 +705,7 @@ static int sys_match(lua_State *L) {
             if (layout_cache.olen >= 2) {
                 int s = score_query(L, layout_cache.other, layout_cache.olen, !q_ascii, name, namelen, name_ascii,
                                     has_phrases, loose);
-                s = s == 100 ? 39 : s == 80 ? 38 : s == 60 ? 37 : s == 55 ? 36 : s == 50 ? 35
+                s = s == 100 ? 39 : s == 80 ? 38 : s == 60 ? 37 : s == 55 ? 36 : s == 50 || s == 45 ? 35
                   : s == 40 && loose ? 34 : 0;
                 if (s > best) best = s;
             }
