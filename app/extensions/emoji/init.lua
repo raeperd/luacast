@@ -70,8 +70,9 @@ return {
     end
     local matches, results = {}, {}
     for _, entry in ipairs(entries) do
+      -- `loose` is for the typo (30); a wrong-layout substring (34) and the letters in order (20) list too much.
       local score = match(q, entry.name, entry.phrases, true)
-      if score == 20 then score = nil end
+      if score == 34 or score == 20 then score = nil end
       score = score or find(entry.keywords, q, 1, true) and 30
       if score then matches[#matches + 1] = { entry = entry, score = score } end
     end
