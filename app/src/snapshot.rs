@@ -56,4 +56,7 @@ pub struct Row {
     #[serde(default, skip_serializing)]
     pub action_meta: Vec<ActionMeta>,
     pub score: f64,
+    /// What `score` gained from the user's picks.
+    #[serde(default, skip_serializing)]
+    pub boost: f64,
 }

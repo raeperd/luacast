@@ -1,0 +1,100 @@
+mod support;
+use support::*;
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const DAY_MS: f64 = 24. * 60. * 60. * 1000.;
+
+/// An extension with one row, `title`, scored `score` for any query, whose action does nothing.
+fn fixed(title: &str, score: u32) -> String {
+    format!(
+        r#"return {{ search = function() return {{ {{ title = "{title}", score = {score}, run = function() end }} }} end }}"#
+    )
+}
+
+fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64
+}
+
+/// A launcher listing Alpha (60, from `alpha.lua`) and Beta (50, from `beta.lua`), with `learned` as
+/// `learned.json` when given.
+fn launcher(config: &str, learned: Option<serde_json::Value>) -> Launcher {
+    let mut launcher = Launcher::builder()
+        .config(config)
+        .command(|command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            if let Some(learned) = learned {
+                std::fs::write(home.join("learned.json"), learned.to_string()).unwrap();
+            }
+        })
+        .start();
+    launcher.install("alpha.lua", &fixed("Alpha", 60));
+    launcher.install("beta.lua", &fixed("Beta", 50));
+    launcher
+}
+
+fn scores(launcher: &mut Launcher, query: &str) -> Vec<(String, f64)> {
+    launcher.type_text(query);
+    let rows = launcher.results(query).rows;
+    rows.into_iter().map(|row| (row.title, (row.score * 100.).round() / 100.)).collect()
+}
+
+fn pick_beta(launcher: &mut Launcher, query: &str) {
+    assert_eq!(scores(launcher, query)[1].0, "Beta");
+    let after = launcher.snapshot().runs_finished;
+    launcher.send("next");
+    launcher.send("enter");
+    launcher.ran(after);
+}
+
+fn beta_pick(at: f64, count: f64) -> serde_json::Value {
+    serde_json::json!({ "term": { "beta.lua": { "Beta": { "count": count, "at": at } } } })
+}
+
+#[test]
+fn a_picked_row_ranks_higher_for_its_query_and_less_for_a_prefix_of_it() {
+    let mut launcher = launcher("{}", None);
+    assert_eq!(scores(&mut launcher, "Term"), [("Alpha".into(), 60.), ("Beta".into(), 50.)]);
+    pick_beta(&mut launcher, " Term ");
+    assert_eq!(scores(&mut launcher, "term"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+    assert_eq!(scores(&mut launcher, "te"), [("Alpha".into(), 60.), ("Beta".into(), 57.5)]);
+    assert_eq!(scores(&mut launcher, "terms"), [("Alpha".into(), 60.), ("Beta".into(), 50.)]);
+}
+
+#[test]
+fn a_pick_counts_half_after_ten_days_and_never_adds_more_than_20() {
+    let learned = serde_json::json!({ "term": {
+        "alpha.lua": { "Alpha": { "count": 1000, "at": now() } },
+        "beta.lua": { "Beta": { "count": 1, "at": now() - 10. * DAY_MS } },
+    } });
+    let mut launcher = launcher("{}", Some(learned));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 80.), ("Beta".into(), 57.5)]);
+}
+
+#[test]
+fn with_learn_picks_off_picks_are_neither_used_nor_recorded() {
+    let seeded = beta_pick(now(), 1.);
+    let mut launcher = launcher(r#"{ "learn_picks": false }"#, Some(seeded.clone()));
+    assert_eq!(scores(&mut launcher, "term"), [("Alpha".into(), 60.), ("Beta".into(), 50.)]);
+    pick_beta(&mut launcher, "term");
+    let learned = std::fs::read(launcher.home.join("learned.json")).unwrap();
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&learned).unwrap(), seeded);
+    launcher.write_config(r#"{ "learn_picks": true }"#);
+    assert_eq!(scores(&mut launcher, "Term"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+}
+
+#[test]
+fn picks_are_kept_in_the_data_folder_for_the_next_start() {
+    let learned = {
+        let mut launcher = launcher("{}", None);
+        pick_beta(&mut launcher, "term");
+        pick_beta(&mut launcher, "other");
+        let file = launcher.home.join("learned.json");
+        wait_until("both picks on disk", || std::fs::read_to_string(&file).is_ok_and(|s| s.contains("other")));
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).unwrap()).unwrap()
+    };
+    assert_eq!(learned["term"]["beta.lua"]["Beta"]["count"], 1.);
+    let mut launcher = launcher("{}", Some(learned));
+    assert_eq!(scores(&mut launcher, "term"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
+}

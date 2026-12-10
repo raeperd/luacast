@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 
-use crate::{Event, Search, config, snapshot};
+use crate::{Event, Search, config, picks, snapshot};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -249,6 +249,7 @@ pub struct Engine {
     extensions: Mutex<BTreeMap<String, Extension>>,
     registry: Arc<Registry>,
     current: Arc<AtomicU64>,
+    picks: picks::Picks,
 }
 
 impl Engine {
@@ -270,6 +271,7 @@ impl Engine {
             extensions: Mutex::default(),
             registry: Arc::new(Registry::new()),
             current: Arc::new(AtomicU64::new(0)),
+            picks: picks::Picks::load(),
         });
         let watcher = engine.clone();
         thread::spawn(move || watcher.boot_and_watch());
@@ -288,6 +290,7 @@ impl Engine {
             if !engine.is_current(seq) {
                 return;
             }
+            let boosts = engine.picks.boosts(&query);
             let rx = engine.ask(query, Some(seq));
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
@@ -295,14 +298,14 @@ impl Engine {
                     return;
                 }
                 let mut added = !first.is_empty();
-                rows.extend(first);
+                rows.extend(picks::apply(&boosts, first));
                 let mut done = false;
                 loop {
                     match rx.try_recv() {
                         Ok(more) => {
                             if !more.is_empty() {
                                 added = true;
-                                rows.extend(more);
+                                rows.extend(picks::apply(&boosts, more));
                             }
                         }
                         Err(mpsc::TryRecvError::Empty) => break,
@@ -336,7 +339,9 @@ impl Engine {
     pub fn run_top(self: &Arc<Self>, query: String) {
         let engine = self.clone();
         thread::spawn(move || {
-            if let Some(top) = engine.ask(query, None).into_iter().flatten().min_by(rank) {
+            let boosts = engine.picks.boosts(&query);
+            let rows = engine.ask(query, None).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
+            if let Some(top) = rows.min_by(rank) {
                 engine.run(&top.source, top.id, 0);
             }
         });
@@ -379,6 +384,11 @@ impl Engine {
             });
         }
         rx
+    }
+
+    /// Remembers that the user ran `row`'s own action for `query`.
+    pub fn picked(&self, query: &str, row: &snapshot::Row) {
+        self.picks.record(query, row);
     }
 
     pub fn copied(&self, copy: impl FnOnce() -> Option<Value>) {
@@ -615,7 +625,7 @@ fn apply_effects(effects: Vec<Effect>) {
 }
 
 fn rank(a: &snapshot::Row, b: &snapshot::Row) -> std::cmp::Ordering {
-    b.score.total_cmp(&a.score).then_with(|| a.source.cmp(&b.source))
+    b.score.total_cmp(&a.score).then_with(|| b.boost.total_cmp(&a.boost)).then_with(|| a.source.cmp(&b.source))
 }
 
 fn list_dir(dir: &Path) -> Vec<String> {

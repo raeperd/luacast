@@ -3,6 +3,7 @@
 mod config;
 mod extensions;
 mod mac;
+mod picks;
 mod snapshot;
 
 use std::cell::Cell;
@@ -440,6 +441,9 @@ impl Launcher {
     }
 
     fn execute(&mut self, source: &str, id: usize, extra: usize, keep_open: bool) {
+        if let Some(row) = self.rows.iter().find(|r| extra == 0 && r.source == source && r.id == id) {
+            self.engine.picked(&self.searched, row);
+        }
         self.engine.run(source, id, extra);
         if keep_open {
             self.menu = None;
