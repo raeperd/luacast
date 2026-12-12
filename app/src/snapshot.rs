@@ -59,4 +59,7 @@ pub struct Row {
     #[serde(default, skip_serializing)]
     pub action_meta: Vec<ActionMeta>,
     pub score: f64,
+    /// From an extension whose keyword was typed: listed above the plain search's rows, whatever their scores.
+    #[serde(skip)]
+    pub keyword: bool,
 }
