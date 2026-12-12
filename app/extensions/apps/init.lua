@@ -49,6 +49,50 @@ local function scopes()
   return found
 end
 
+-- The languages the user types, for the localized app names: LUACAST_LANGUAGES (colon-separated tags,
+-- for tests), else the preferred languages and those of the enabled input sources. Each language is the
+-- list of InfoPlist.loctable keys and .lproj folder names to try, first found wins. English is left out:
+-- its names are the file and Info.plist names, so reading it only costs time.
+local INPUT_SOURCE_LANGUAGES = {
+  ["com.apple.inputmethod.Korean"] = "ko",
+  ["com.apple.inputmethod.Kotoeri"] = "ja",
+  ["com.apple.inputmethod.Japanese"] = "ja",
+  ["com.apple.inputmethod.SCIM"] = "zh-Hans",
+  ["com.apple.inputmethod.TCIM"] = "zh-Hant",
+}
+local languages = {}
+do
+  local tags, named = {}, os.getenv("LUACAST_LANGUAGES")
+  if named then
+    for tag in named:gmatch("[^:]+") do tags[#tags + 1] = tag end
+  else
+    local global = luacast.plist.read(luacast.fs.expand("~/Library/Preferences/.GlobalPreferences.plist")) or {}
+    for _, tag in ipairs(type(global.AppleLanguages) == "table" and global.AppleLanguages or {}) do tags[#tags + 1] = tag end
+    local toolbox = luacast.plist.read(luacast.fs.expand("~/Library/Preferences/com.apple.HIToolbox.plist")) or {}
+    for _, source in ipairs(type(toolbox.AppleEnabledInputSources) == "table" and toolbox.AppleEnabledInputSources or {}) do
+      local id = type(source) == "table" and (source["Input Mode"] or source["Bundle ID"])
+      for prefix, tag in pairs(INPUT_SOURCE_LANGUAGES) do
+        if type(id) == "string" and id:find(prefix, 1, true) == 1 then tags[#tags + 1] = tag end
+      end
+    end
+  end
+  local seen = { en = true }
+  for _, tag in ipairs(tags) do
+    local key = tag:gsub("-", "_")
+    local base, script = key:match("^%a+"), key:match("^zh_Han[st]")
+    if not seen[key] and not seen[base] then
+      seen[key], seen[base] = true, not script or nil
+      local keys = { key }
+      if script then
+        keys[#keys + 1] = script == "zh_Hans" and "zh_CN" or "zh_TW"
+        keys[#keys + 1] = script:gsub("_", "-")
+      end
+      if base ~= key then keys[#keys + 1] = base end
+      languages[#languages + 1] = keys
+    end
+  end
+end
+
 -- Cached Info.plist fields per app path, invalidated by bundle mtime.
 local bundles = {}
 local function bundle(path, name, modified)
@@ -56,17 +100,35 @@ local function bundle(path, name, modified)
   if known and known.modified == modified then return known end
   local info = luacast.plist.read(path .. "/Contents/Info.plist") or {}
   local function text(k) return type(info[k]) == "string" and info[k] or nil end
-  local names = {}
-  for _, k in ipairs({ "CFBundleDisplayName", "CFBundleName" }) do
-    local other = text(k)
-    if other and other:lower() ~= name:lower() and other ~= names[#names] then names[#names + 1] = other end
+  local names, localized, seen = {}, {}, { [name:lower()] = true }
+  local function add(into, other)
+    if type(other) == "string" and not seen[other:lower()] then
+      seen[other:lower()] = true
+      into[#into + 1] = other
+    end
+  end
+  add(names, text("CFBundleDisplayName"))
+  add(names, text("CFBundleName"))
+  -- System apps keep every localization in one InfoPlist.loctable; other apps have <lang>.lproj folders.
+  local resources = path .. "/Contents/Resources/"
+  local loctable = languages[1] and luacast.plist.read(resources .. "InfoPlist.loctable")
+  for _, keys in ipairs(languages) do
+    for _, key in ipairs(keys) do
+      local strings = loctable and loctable[key]
+        or not loctable and luacast.plist.read(resources .. key .. ".lproj/InfoPlist.strings")
+      if type(strings) == "table" then
+        add(localized, strings.CFBundleDisplayName)
+        add(localized, strings.CFBundleName)
+        break
+      end
+    end
   end
   local id = text("CFBundleIdentifier")
   local id_lower = id and id:lower() or nil
   known = {
     modified = modified, id = id, id_lower = id_lower,
     id_no_com = id_lower and id_lower:match("^com%.(.*)$") or nil,
-    names = names, version = text("CFBundleShortVersionString"),
+    names = names, localized = localized, version = text("CFBundleShortVersionString"),
   }
   bundles[path] = known
   return known
@@ -149,10 +211,20 @@ local function list()
   return apps
 end
 
+-- Returns the score and whether it came from a localized name.
 local function match(query, needle, has_dot, app)
-  local best = luacast.match(query, app.name, nil, true)
-  local function consider(s) if s and (not best or s > best) then best = s end end
-  for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true)) end
+  local best, localized = luacast.match(query, app.name, nil, true), false
+  local function consider(s, from_localized)
+    if s and (not best or s > best) then best, localized = s, from_localized end
+  end
+  for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true), false) end
+  -- A localized name ranks under the names an app is filed under, from their initials up: capped here, so it
+  -- cannot outscore the app's own name and drag the app down to the cap below, and in `search` after the usage
+  -- bonus, so Maps' 지도 stays under 네이버 지도 however often Maps was opened.
+  for _, name in ipairs(app.bundle.localized) do
+    local s = luacast.match(query, name, nil, true)
+    consider(s and math.min(s, 49), true)
+  end
   local id = app.bundle.id_lower
   if id then
     if id == needle or app.bundle.id_no_com == needle then consider(100)
@@ -165,7 +237,7 @@ local function match(query, needle, has_dot, app)
     local alias = app.alias:lower()
     consider(alias == needle and 1000 or alias:sub(1, #needle) == needle and 85 or nil)
   end
-  return best
+  return best, localized
 end
 
 -- Running app pids keyed by bundle real path, refreshed at most once per second.
@@ -307,13 +379,14 @@ return {
       end
       local has_dot = needle:find(".", 1, true) ~= nil
       for _, app in ipairs(list()) do
-        local matched = match(q, needle, has_dot, app)
+        local matched, localized = match(q, needle, has_dot, app)
         if matched then
           local picks = 0
           for _, opens in ipairs(picked) do picks = picks + decayed(opens, app.path) end
           app.score = matched
             + math.min(USAGE_BONUS_PER_OPEN * decayed(learned.usage, app.path), USAGE_BONUS_MAX)
             + math.min(PICK_BONUS_PER_OPEN * picks, PICK_BONUS_MAX)
+          if localized then app.score = math.min(app.score, 49) end
           app.rank = { -app.score, #app.name, app.name }
           apps[#apps + 1] = app
         end

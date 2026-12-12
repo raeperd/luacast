@@ -9,10 +9,10 @@ A minimal launcher for macOS. Bring your own features.
 
 ## Features
 
-- Open apps
+- Open apps, also by their names in the languages you type (계산기 finds Calculator)
 - Calculate, and convert units, currencies and time zones
 - Search emoji, clipboard history and files
-- Open System Settings panes, lock the screen and uninstall apps
+- Open System Settings panes, by their English or Korean names, lock the screen and uninstall apps
 - Open a web address in the browser
 
 ## Building

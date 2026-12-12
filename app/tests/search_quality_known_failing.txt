@@ -1,9 +1,6 @@
 default: calc => Calculator
 default: settings => System Settings
 korean: 배달의밎 => 배달의민족
-korean: 계산기 => Calculator
-korean: ㄱㅅㄱ => Calculator
-korean: 블루투스 => Bluetooth
 file: file ㅎㅇㄹ => 회의록 2025.txt
 file: file quartrly => Quarterly Report.pdf
 file: file qr => Quarterly Report.pdf
