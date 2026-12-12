@@ -7,7 +7,7 @@ mod support;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use support::*;
@@ -116,7 +116,8 @@ const CASES: &[Case] = &[
 ];
 
 // Each name yields three typos at fixed spots: the middle letter dropped, the two letters before
-// it swapped, and the middle letter replaced by its right-hand QWERTY neighbour.
+// it swapped, and the middle letter replaced by its right-hand QWERTY neighbour, or its left-hand one
+// when it ends its keyboard row.
 const TYPO_NAMES: &[&str] =
     &["Terminal", "Calculator", "Calendar", "Reminders", "Preview", "Contacts", "Dictionary", "Bluetooth", "Keyboard"];
 
@@ -159,8 +160,20 @@ fn search_quality() {
     assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), ids.len(), "two cases share an id");
 
     // Spotlight skips temporary and hidden folders, so the files live in a visible folder in the real home.
-    let files =
-        Fixtures(PathBuf::from(std::env::var("HOME").unwrap()).join(format!("luacast-sq-{}", std::process::id())));
+    // A killed run never drops its Fixtures, so clear folders left by ended runs; a live pid's folder may belong
+    // to a run from another worktree.
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    for entry in std::fs::read_dir(&home).unwrap().flatten() {
+        let name = entry.file_name().into_string().unwrap_or_default();
+        if let Some(pid) = name.strip_prefix("luacast-sq-")
+            && !pid.is_empty()
+            && pid.bytes().all(|byte| byte.is_ascii_digit())
+            && !Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().unwrap().success()
+        {
+            _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    let files = Fixtures(home.join(format!("luacast-sq-{}", std::process::id())));
     for file in FILES.split('|') {
         std::fs::create_dir_all(files.0.join(file).parent().unwrap()).unwrap();
         std::fs::write(files.0.join(file), "").unwrap();
