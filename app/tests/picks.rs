@@ -365,3 +365,20 @@ fn a_learned_boost_does_not_lift_a_plain_row_above_a_bare_keyword_s_own_rows() {
     let expected = [("Own".into(), 10.), ("Beta".into(), 70.), ("Alpha".into(), 60.)];
     assert_eq!(scores(&mut launcher, "term"), expected);
 }
+
+#[test]
+fn a_keyword_typed_alone_keeps_its_extension_s_own_order_after_a_pick_under_the_keyword() {
+    let learned = serde_json::json!({ "kw second": { "kw.lua": { "Second": { "count": 5, "at": now() } } } });
+    let mut launcher = launcher("{}", Some(learned));
+    launcher.install(
+        "kw.lua",
+        r#"return {
+            keywords = { "kw" },
+            search = function()
+                return { { title = "First", score = 60, run = function() end }, { title = "Second", score = 50, run = function() end } }
+            end,
+        }"#,
+    );
+    assert_eq!(scores(&mut launcher, "kw second")[0].0, "Second");
+    assert_eq!(scores(&mut launcher, "kw")[..2], [("First".into(), 60.), ("Second".into(), 50.)]);
+}
