@@ -61,6 +61,7 @@ struct Declared {
     settings: bool,
     #[serde(default)]
     unload: bool,
+    view: Option<snapshot::View>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -114,6 +115,7 @@ enum Effect {
     Notify { message: String },
     SetQuery { text: String },
     Refresh,
+    OpenView { source: String },
 }
 
 #[derive(serde::Deserialize)]
@@ -280,15 +282,25 @@ impl Engine {
         self.current.load(Ordering::SeqCst) == seq
     }
 
-    /// The live search: cancels the one before it and streams its rows to the launcher.
-    pub fn search(self: &Arc<Self>, query: String) {
+    /// The view `source` declares, with its name filled in.
+    pub fn view(&self, source: &str) -> Option<snapshot::View> {
+        let view = self.extensions.lock().unwrap().get(source)?.declared.view.clone()?;
+        Some(snapshot::View { source: source.into(), ..view })
+    }
+
+    /// The live search: cancels the one before it and streams its rows to the launcher. In a view,
+    /// only the extension `view` names searches.
+    pub fn search(self: &Arc<Self>, query: String, view: Option<String>) {
         let seq = self.current.fetch_add(1, Ordering::SeqCst) + 1;
         let engine = self.clone();
         thread::spawn(move || {
             if !engine.is_current(seq) {
                 return;
             }
-            let rx = engine.ask(query, Some(seq), true);
+            let rx = match view {
+                Some(source) => engine.ask_view(&source, query, seq),
+                None => engine.ask(query, Some(seq), true),
+            };
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
                 if !engine.is_current(seq) {
@@ -363,6 +375,17 @@ impl Engine {
         let plain = !exts.iter().any(declares)
             || (bare_plain && !query.contains(' ') && !exts.iter().any(|e| declares(e) && e.declared.keyword_only));
         let (tx, rx) = mpsc::channel();
+        for ext in exts.iter().filter(|e| e.declared.view.is_some() && !query.trim().is_empty()) {
+            let (q, tx) = (query.trim().to_string(), tx.clone());
+            ext.send(move |vm| {
+                if seq.is_some_and(|s| !vm.is_current(s)) {
+                    return;
+                }
+                if let Some(found) = vm.call(seq, json!({ "op": "commands", "query": q })) {
+                    _ = tx.send(found);
+                }
+            });
+        }
         for ext in &exts {
             let (text, has_kw) = if declares(ext) {
                 (rest.trim(), true)
@@ -379,6 +402,22 @@ impl Engine {
                 let req = json!({ "op": "search", "query": q, "keyword": has_kw, "trigger": trigger });
                 if let Some(mut found) = vm.call::<Vec<snapshot::Row>>(seq, req) {
                     found.iter_mut().for_each(|row| row.keyword = has_kw);
+                    _ = tx.send(found);
+                }
+            });
+        }
+        rx
+    }
+
+    fn ask_view(&self, source: &str, query: String, seq: u64) -> mpsc::Receiver<Vec<snapshot::Row>> {
+        let (tx, rx) = mpsc::channel();
+        if let Some(ext) = self.extensions.lock().unwrap().get(source) {
+            ext.send(move |vm| {
+                if !vm.is_current(seq) {
+                    return;
+                }
+                let req = json!({ "op": "search", "query": query, "keyword": true, "view": true });
+                if let Some(found) = vm.call(Some(seq), req) {
                     _ = tx.send(found);
                 }
             });
@@ -615,6 +654,7 @@ fn apply_effects(effects: Vec<Effect>) {
             Effect::Notify { message } => crate::emit(Event::Status(None, message)),
             Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
             Effect::Refresh => crate::emit(Event::Refresh),
+            Effect::OpenView { source } => crate::emit(Event::OpenView(source)),
         }
     }
 }

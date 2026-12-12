@@ -555,11 +555,13 @@ local function make_action(item, title)
   return item.run or url and function() api.open(url) end or function() api.clipboard.write(text) end
 end
 
-local function search(query, keyword, trigger)
-  if type(module.debounce) == "number" and module.debounce > 0 then
-    if not api.sleep(module.debounce) then return {} end
+local function search(query, ctx, found)
+  if found == nil then
+    if type(module.debounce) == "number" and module.debounce > 0 then
+      if not api.sleep(module.debounce) then return {} end
+    end
+    found = module.search(query, ctx)
   end
-  local found = module.search(query, { keyword = keyword, trigger = trigger })
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
   local bucket, rows = {}, {}
   buckets[#buckets + 1] = bucket
@@ -590,6 +592,7 @@ local function search(query, keyword, trigger)
       subtitle = subtitle,
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,
+      primary = type(item.primary) == "string" and item.primary or nil,
       keep_open = item.keep_open == true,
       confirm = type(item.confirm) == "string" and item.confirm or nil,
       action_meta = action_meta,
@@ -599,8 +602,23 @@ local function search(query, keyword, trigger)
   return rows
 end
 
+-- The row that opens the view, listed when the root search matches the view's title.
+local view = type(module.view) == "table" and module.view or nil
+local function commands(query)
+  local score = view and query ~= "" and api.match(query, view.title)
+  if not score then return {} end
+  local open = { title = view.title, primary = "Open Command", score = score, keep_open = true, run = function()
+    effects[#effects + 1] = { kind = "open_view", source = name }
+  end }
+  return search(query, nil, { open })
+end
+
 local ops = {
-  search = function(req) return module.search and search(req.query, req.keyword, req.trigger) or {} end,
+  search = function(req)
+    local ctx = { keyword = req.keyword, trigger = req.trigger, view = req.view == true }
+    return module.search and search(req.query, ctx) or {}
+  end,
+  commands = function(req) return commands(req.query) end,
   query = function(req) return module.query and module.query(req.query) or nil end,
   run = function(req)
     local cb = callbacks[req.id] and callbacks[req.id][req.extra]
@@ -632,6 +650,11 @@ local declared = {
   copied = module.copied ~= nil,
   settings = module.settings ~= nil,
   unload = module.unload ~= nil,
+  view = view and {
+    title = view.title .. "",
+    placeholder = type(view.placeholder) == "string" and view.placeholder or view.title .. "…",
+    icon = default_icon,
+  } or nil,
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
   local req = json_decode(request, false)

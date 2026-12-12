@@ -3,6 +3,7 @@
 ---@class LuacastSearchContext
 ---@field keyword boolean `true` when the search matched one of this extension's keywords.
 ---@field trigger? string The matched keyword when `keyword` is `true`.
+---@field view boolean `true` when the search comes from this extension's open view; `keyword` is then `true` too.
 
 ---@class LuacastCopy
 ---@field kind "text" | "file" | "image"
@@ -29,6 +30,11 @@
 ---@field keep_open? boolean Keep the launcher open after running the primary action.
 ---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
+---@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in a view's bottom bar.
+
+---@class LuacastView
+---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view.
+---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
 
 ---@class LuacastExtension
 ---@field keyword? string Single keyword that routes matching searches exclusively to this extension; typed alone it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only`.
@@ -37,6 +43,7 @@
 ---@field empty? boolean Also call `search("")` when the search field is empty.
 ---@field debounce? number Milliseconds to wait before calling `search`; cancelled when a newer search starts.
 ---@field search? fun(query: string, context: LuacastSearchContext): LuacastRow[]
+---@field view? LuacastView A view of its own inside the launcher, searched by `search` alone; Esc or Backspace on an empty query goes back.
 ---@field query? fun(query: string): string?
 ---@field copied? fun(copy: LuacastCopy)
 ---@field settings? fun()
