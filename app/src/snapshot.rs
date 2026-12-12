@@ -14,7 +14,10 @@ pub struct Snapshot {
     pub searching: bool,
     pub visible: bool,
     pub active: Option<bool>,
+    /// The current query's rows: empty while the previous query's are still on screen.
     pub rows: Vec<Row>,
+    /// How many rows are on screen, the previous query's included.
+    pub shown: usize,
     pub selected: usize,
     pub menu: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
