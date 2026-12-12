@@ -11,7 +11,7 @@ const groups = [
     title: "In every search",
     lead: "Rows from every source share one list, sorted by score. A direct answer such as <code>2+2</code> beats a name match, and the apps you open often move up.",
     items: [
-      ["cal", "Calendar", "/System/Applications/Calendar.app", "apps", "Opens apps. An empty search lists your favorites and the apps you open most."],
+      ["cal", "Calendar", "", "apps", "Opens apps. An empty search lists your favorites and the apps you open most."],
       ["12% of 80", "9.6", "12% of 80", "calculator", "Calculates, and converts units, currencies and time zones. Return copies the result."],
       ["wifi", "Wi-Fi", "System Settings", "settings", "Finds System Settings panes. Return opens the pane."],
       ["lock", "Lock Screen", "System Action", "system", "Lock Screen, Sleep, volume, media keys, Empty Trash and more."],
@@ -49,7 +49,7 @@ const groups = [
                 <Tile source={source} letter={row[0]} tone="bg-red-600 text-white" class="size-7 text-sm sm:size-9 sm:text-base" />
                 <span class="min-w-0 grow">
                   <span class="block text-base/5 wrap-anywhere sm:text-lg/6">{row}</span>
-                  <span class="block text-[0.8125rem]/4 wrap-anywhere text-soft">{subtitle}</span>
+                  {subtitle && <span class="block text-[0.8125rem]/4 wrap-anywhere text-soft">{subtitle}</span>}
                 </span>
                 <span class="text-[0.8125rem] text-soft max-xs:sr-only">{source}</span>
               </dd>

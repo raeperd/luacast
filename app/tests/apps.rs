@@ -15,7 +15,7 @@ fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
     ] {
         launcher.type_text(query);
         let rows = launcher.results(query).rows;
-        assert!(rows.iter().any(|row| row.title == query && row.subtitle == path), "{query}: {rows:?}");
+        assert!(rows.iter().any(|row| row.title == query && row.icon.as_deref() == Some(path)), "{query}: {rows:?}");
     }
     launcher.type_text("Safari");
     let safari: Vec<String> = launcher
@@ -23,7 +23,7 @@ fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
         .rows
         .into_iter()
         .filter(|row| row.title == "Safari")
-        .map(|row| row.subtitle)
+        .filter_map(|row| row.icon)
         .collect();
     assert_eq!(safari, ["/Applications/Safari.app"]);
 }
@@ -188,7 +188,7 @@ fn an_alias_finds_its_app_first_and_shows_in_the_subtitle() {
     launcher.type_text("ca");
     let rows = launcher.results("ca").rows;
     assert_eq!(rows[0].title, "Calculator", "the whole alias beats Calendar's prefix and usage");
-    assert_eq!(rows[0].subtitle, format!("ca · {}", launcher.home.join("apps/Calculator.app").display()));
+    assert_eq!(rows[0].subtitle, "ca");
     launcher.type_text("cal");
     assert_eq!(launcher.results("cal").titles(), ["Calendar", "Activity Monitor", "Calculator"]);
     launcher.type_text("clm");
@@ -335,7 +335,7 @@ fn an_app_added_in_the_last_minutes_is_suggested_on_an_empty_search() {
 }
 
 #[test]
-fn two_copies_with_the_same_name_are_both_listed_with_their_versions() {
+fn two_copies_with_the_same_name_are_both_listed_with_their_versions_and_paths() {
     let mut launcher = Launcher::start();
     let apps = launcher.home.join("apps");
     write_bundle(&apps.join("Twin.app"), "com.example.twin", "Twin", "1.0");
@@ -351,5 +351,5 @@ fn two_copies_with_the_same_name_are_both_listed_with_their_versions() {
         ]
     );
     launcher.type_text("calcu");
-    assert_eq!(launcher.results("calcu").rows[0].subtitle, apps.join("Calculator.app").display().to_string());
+    assert_eq!(launcher.results("calcu").rows[0].subtitle, "", "a single copy is its name alone, without its path");
 }
