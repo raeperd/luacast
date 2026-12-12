@@ -723,6 +723,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     if cfg.drag_to_move {
         bar = bar.window_drag();
     }
-    let window = box_(12.).w_full().h_full().gradient(bg, deep);
+    // No border or radius: the panel's corner_radius clips the window, and the system shadow
+    // already draws its edge; a border of our own showed as a second ring inside it.
+    let window = col().w_full().h_full().gradient(bg, deep);
     if launcher.expanded { window.child(bar).child(body).child(status) } else { window.child(bar) }
 }
