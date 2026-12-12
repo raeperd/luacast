@@ -597,6 +597,7 @@ local function search(query, ctx, found)
       glyph = type(item.glyph) == "string" and item.glyph or nil,
       detail = type(item.detail) == "table" and {
         image = type(item.detail.image) == "string" and item.detail.image or nil,
+        text = type(item.detail.text) == "string" and item.detail.text or nil,
         metadata = item.detail.metadata,
       } or nil,
       keep_open = item.keep_open == true,
@@ -621,7 +622,7 @@ end
 
 local ops = {
   search = function(req)
-    local ctx = { keyword = req.keyword, trigger = req.trigger, view = req.view == true }
+    local ctx = { keyword = req.keyword, trigger = req.trigger, view = req.view == true, filter = req.filter }
     return module.search and search(req.query, ctx) or {}
   end,
   commands = function(req) return commands(req.query) end,
@@ -661,6 +662,7 @@ local declared = {
     placeholder = type(view.placeholder) == "string" and view.placeholder or view.title .. "…",
     icon = default_icon,
     layout = (view.layout == "detail" or view.layout == "grid") and view.layout or "list",
+    filters = type(view.filters) == "table" and view.filters or {},
   } or nil,
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)

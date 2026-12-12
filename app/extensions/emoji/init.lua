@@ -3,7 +3,7 @@
 -- as a grid, then every emoji under its Unicode group.
 local function title_case(text) return (text:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b end)) end
 
-local entries, by_char = {}, {}
+local entries, by_char, groups = {}, {}, { "All Categories" }
 for n, list in ipairs({ require("data"), require("symbols") }) do
   for _, item in ipairs(list) do
     local kw, phrases = item[3], nil
@@ -16,6 +16,7 @@ for n, list in ipairs({ require("data"), require("symbols") }) do
     -- An emoji's keywords start with its Unicode group, such as `smileys & emotion`, and end with its subgroup.
     local group = n == 1 and title_case(kw:match("^(.*) %S+$") or kw) or "More Symbols"
     local entry = { char = item[1], name = item[2], keywords = kw, light = item[4], phrases = phrases, group = group }
+    if groups[#groups] ~= group then groups[#groups + 1] = group end
     entries[#entries + 1], by_char[entry.char] = entry, entry
   end
 end
@@ -65,12 +66,21 @@ local match, find = luacast.match, string.find
 return {
   keyword = "emoji",
   keyword_only = true,
-  view = { title = "Search Emoji & Symbols", layout = "grid" },
+  view = { title = "Search Emoji & Symbols", layout = "grid", filters = groups },
   search = function(q, ctx)
     local view = ctx.view
+    -- A chosen category lists only its emoji, without pins or the most used.
+    local only = ctx.filter ~= nil and ctx.filter ~= groups[1] and ctx.filter or nil
     local tone, pins, pinned_set = tones[luacast.config.skin_tone], luacast.store.get("pins") or {}, {}
     for _, pin in ipairs(pins) do pinned_set[pin] = true end
     q = q:lower()
+    if only and q == "" then
+      local results = {}
+      for _, entry in ipairs(entries) do
+        if entry.group == only then results[#results + 1] = row(entry, tone, pinned_set, only) end
+      end
+      return results
+    end
     if q == "" then
       local results, shown, used = {}, {}, {}
       for _, char in ipairs(pins) do
@@ -97,7 +107,7 @@ return {
       local score = match(q, entry.name, entry.phrases, true)
       if score == 34 or score == 20 then score = nil end
       score = score or find(entry.keywords, q, 1, true) and 30
-      if score then matches[#matches + 1] = { entry = entry, score = score } end
+      if score and (not only or entry.group == only) then matches[#matches + 1] = { entry = entry, score = score } end
     end
     for i, m in ipairs(luacast.best(matches, view and 240 or 30)) do
       results[i] = row(m.entry, tone, pinned_set, view and "Results")

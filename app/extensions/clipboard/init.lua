@@ -1,5 +1,6 @@
 -- Clipboard history: records text, files and PNG images in <data dir>/clipboard.json.
 -- `clip <text>` lists pinned entries first, then newest first; Enter pastes into the front app.
+-- The Clipboard History view shows the selected entry beside the list, and filters by kind.
 local color = require("color")
 local LIMIT, file = 200, luacast.dir .. "/clipboard.json"
 local swatches = luacast.dir .. "/clipboard/colors/"
@@ -120,6 +121,21 @@ local function age(now, at)
   return s < 60 and "just now" or s < 3600 and s // 60 .. "m ago" or s < 86400 and s // 3600 .. "h ago" or s // 86400 .. "d ago"
 end
 
+local KINDS = { Text = "text", Files = "file", Images = "image" }
+local KIND_NAMES = { text = "Text", file = "File", image = "Image" }
+
+-- The view's pane: an image or file is shown as such, text as text, above what is known of it.
+local function detail(item, now)
+  local text, kind = item.text, item.kind
+  local metadata = { { "Type", KIND_NAMES[kind] }, { "Copied", age(now, item.at) } }
+  if kind == "text" then
+    metadata[3] = { "Characters", tostring(utf8.len(text) or #text) }
+    metadata[4] = { "Lines", tostring(select(2, text:gsub("\n", "")) + 1) }
+    return { text = #text > 2000 and text:sub(1, utf8.offset(text, 0, 2001) - 1) or text, metadata = metadata }
+  end
+  return { image = kind == "image" and text or text:match("^[^\n]+"), metadata = metadata }
+end
+
 local function ensure_swatch(item)
   if written_swatches[item.swatch_name] then return end
   local f = io.open(item.icon, "w")
@@ -133,8 +149,9 @@ return {
   keyword = "clip",
   keyword_only = true,
   copied = record,
+  view = { title = "Clipboard History", layout = "detail", filters = { "All Types", "Text", "Files", "Images" } },
 
-  search = function(q)
+  search = function(q, ctx)
     if luacast.config.clipboard_history == false then return {} end
     q = q:lower()
     -- `clip text …`, `clip file …` or `clip image …` lists only that kind.
@@ -142,6 +159,7 @@ return {
     if not word then word, rest = q:match("^(%a+)%s+(.*)$") end
     local kind = (word == "text" or word == "file" or word == "image") and word or nil
     if kind then q = rest end
+    if ctx.filter and KINDS[ctx.filter] then kind = KINDS[ctx.filter] end
 
     -- Entries holding the query come first in history order, then those luacast.match finds with its last
     -- syllable still being typed (80, 60, 55), retyped in the other layout at the start of the text (39, 38),
@@ -173,6 +191,8 @@ return {
         title = item.title,
         subtitle = (pinned and "Pinned · " or "") .. age(now, item.at) .. item.subtitle_tail,
         icon = item.icon,
+        primary = "Paste",
+        detail = ctx.view and detail(item, now) or nil,
         run = function() luacast.paste(text, entry_kind) end,
         actions = {
           { title = "Copy to Clipboard", run = function() luacast.clipboard.write(text, entry_kind) end },

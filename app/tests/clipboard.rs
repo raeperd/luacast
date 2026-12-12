@@ -298,7 +298,8 @@ fn a_copied_colour_shows_its_other_notations_and_a_swatch() {
     copy(&launcher, "hsl(210, 100%, 50%)");
     launcher.type_text("clip");
     let results = launcher.results("clip");
-    let subtitles: Vec<&str> = results.rows.iter().map(|row| row.subtitle.split_once(" · ").unwrap().1).collect();
+    let entries = results.rows.iter().filter(|row| row.title != "Clipboard History");
+    let subtitles: Vec<&str> = entries.map(|row| row.subtitle.split_once(" · ").unwrap().1).collect();
     assert_eq!(
         subtitles,
         [
@@ -356,6 +357,36 @@ fn without_the_keyword_no_entries_are_listed() {
     launcher.type_text("luacast clip");
     let results = launcher.results("luacast clip");
     assert!(results.rows.iter().all(|row| row.source != "clipboard"), "{results:?}");
+}
+
+#[test]
+fn the_history_view_shows_the_entry_beside_the_list_and_filters_by_kind() {
+    let mut launcher = with_clipboard();
+    let (file, _) = make_files(&launcher);
+    let entries = serde_json::json!([
+        { "text": "first line\nsecond line", "at": 0 },
+        { "text": file, "kind": "file", "at": 0 },
+    ]);
+    std::fs::write(launcher.home.join("clipboard.json"), entries.to_string()).unwrap();
+    launcher.send("toggle");
+    launcher.type_text("clipboard history");
+    let command = launcher.listed("Clipboard History").titles().iter().position(|t| *t == "Clipboard History");
+    (0..command.unwrap()).for_each(|_| launcher.send("next"));
+    launcher.send("enter");
+    let snapshot = launcher.wait_for("the history view", |s| s.view.is_some() && s.rows.len() == 2);
+    let view = snapshot.view.as_ref().unwrap();
+    assert_eq!(view.filters, ["All Types", "Text", "Files", "Images"]);
+    let detail = snapshot.rows[0].detail.as_ref().unwrap();
+    assert_eq!(detail.text.as_deref(), Some("first line\nsecond line"));
+    assert!(detail.metadata.contains(&("Lines".into(), "2".into())), "{detail:?}");
+
+    for key in ["key cmd+p", "next", "next", "key enter"] {
+        launcher.send(key);
+    }
+    let snapshot = launcher.wait_for("the files filter", |s| s.view.as_ref().is_some_and(|v| v.filter == 2));
+    let snapshot = if snapshot.searching { launcher.results("") } else { snapshot };
+    assert_eq!(snapshot.titles(), ["a.txt"]);
+    assert_eq!(snapshot.rows[0].detail.as_ref().unwrap().image.as_deref(), Some(file.as_str()));
 }
 
 fn with_clipboard() -> Launcher {
