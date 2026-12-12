@@ -302,7 +302,7 @@ impl Engine {
 
     /// The live search: cancels the one before it and streams its rows to the launcher. In a view,
     /// only the extension `view` names searches.
-    pub fn search(self: &Arc<Self>, query: String, view: Option<String>) {
+    pub fn search(self: &Arc<Self>, query: String, view: Option<snapshot::View>) {
         let seq = self.current.fetch_add(1, Ordering::SeqCst) + 1;
         let engine = self.clone();
         thread::spawn(move || {
@@ -311,7 +311,7 @@ impl Engine {
             }
             let boosts = engine.boosts(&query);
             let rx = match view {
-                Some(source) => engine.ask_view(&source, query, &boosts, seq),
+                Some(view) => engine.ask_view(&view, query, &boosts, seq),
                 None => engine.ask(query, &boosts, Some(seq), true),
             };
             let mut rows: Vec<snapshot::Row> = Vec::new();
@@ -454,19 +454,20 @@ impl Engine {
 
     fn ask_view(
         &self,
-        source: &str,
+        view: &snapshot::View,
         query: String,
         boosts: &picks::Boosts,
         seq: u64,
     ) -> mpsc::Receiver<Vec<snapshot::Row>> {
         let (tx, rx) = mpsc::channel();
-        let picks = boosts.get(source).cloned();
-        if let Some(ext) = self.extensions.lock().unwrap().get(source) {
+        let picks = boosts.get(&view.source).cloned();
+        let filter = view.filters.get(view.filter).cloned();
+        if let Some(ext) = self.extensions.lock().unwrap().get(&view.source) {
             ext.send(move |vm| {
                 if !vm.is_current(seq) {
                     return;
                 }
-                let req = json!({ "op": "search", "query": query, "keyword": true, "view": true, "picks": picks });
+                let req = json!({ "op": "search", "query": query, "keyword": true, "view": true, "filter": filter, "picks": picks });
                 if let Some(found) = vm.call(Some(seq), req) {
                     _ = tx.send(found);
                 }
