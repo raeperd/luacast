@@ -120,6 +120,48 @@ fn a_match_in_the_layout_typed_is_listed_above_a_wrong_layout_match() {
 }
 
 #[test]
+fn a_query_one_typo_away_from_a_word_start_matches_at_30_when_loose() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "typo.lua",
+        r#"return { search = function(q)
+            local scores = {}
+            for _, case in ipairs({
+                { "termnal", "Terminal" }, { "termiinal", "Terminal" }, { "termonal", "Terminal" },
+                { "temrinal", "Terminal" }, { "chrme", "Google Chrome" }, { "chromme", "Google Chrome" },
+                { "chrxme", "Google Chrome" }, { "stuido", "Visual Studio Code" }, { "temri", "Terminal" },
+                { "terminall", "Terminal" }, { "temrinal", "Café Terminal" }, { "term", "Terminal" },
+                { "rmina", "Terminal" }, { "trmnl", "Terminal" }, { "tremnal", "Terminal" },
+                { "temrnal", "Terminal" }, { "temr", "Terminal" }, { "yerminal", "Terminal" },
+            }) do
+                scores[#scores + 1] = tostring(luacast.match(case[1], case[2], nil, true))
+            end
+            for _, query in ipairs({ "termnal", "termiinal", "termonal", "temrinal", "stuido" }) do
+                scores[#scores + 1] = tostring(luacast.match(query, query == "stuido" and "Visual Studio Code" or "Terminal"))
+            end
+            return { { title = table.concat(scores, " ") } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("30 30 30 30 30 30 30 30 30 30 30 80 40 20 nil nil nil nil nil nil nil nil nil");
+}
+
+#[test]
+fn a_wrong_layout_substring_scores_above_a_typo_when_loose() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "loose.lua",
+        r#"return { search = function(q)
+            local layout = luacast.match("zkdh", "카카오톡", nil, true)
+            local typo = luacast.match("termnal", "Terminal", nil, true)
+            return { { title = layout .. " " .. typo .. " " .. tostring(layout > typo) } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("34 30 true");
+}
+
+#[test]
 fn best_keeps_the_rows_the_list_puts_first() {
     let mut launcher = Launcher::start();
     launcher.install(

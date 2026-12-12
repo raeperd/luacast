@@ -34,6 +34,13 @@ fn a_later_word_of_an_extra_phrase_lists_the_pane() {
 }
 
 #[test]
+fn a_pane_name_with_one_typo_lists_the_pane() {
+    let mut launcher = with_settings();
+    launcher.type_text("keybard");
+    assert_eq!(panes(&launcher.results("keybard")), ["Keyboard"]);
+}
+
+#[test]
 fn one_character_lists_no_pane() {
     let mut launcher = with_settings();
     launcher.type_text("b");

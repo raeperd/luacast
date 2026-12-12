@@ -50,8 +50,9 @@ return {
     if #q < 2 then return {} end
     local results = {}
     for _, pane in ipairs(panes) do
-      local score = luacast.match(q, pane[1], pane[3])
-      if score then
+      -- `loose` is for the typo (30); a wrong-layout substring (34) and the letters in order (20) list too much.
+      local score = luacast.match(q, pane[1], pane[3], true)
+      if score and score ~= 34 and score ~= 20 then
         results[#results + 1] = {
           title = pane[1], subtitle = "System Settings", url = "x-apple.systempreferences:" .. pane[2], score = score,
         }

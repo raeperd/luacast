@@ -16,6 +16,13 @@ fn the_keyword_lists_matching_emoji() {
 }
 
 #[test]
+fn a_name_with_one_typo_lists_the_emoji() {
+    let mut launcher = with_emoji();
+    launcher.type_text("emoji rocekt");
+    launcher.listed("🚀 rocket");
+}
+
+#[test]
 fn enter_pastes_the_emoji_into_the_app_in_front() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_emoji();
