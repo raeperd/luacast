@@ -145,7 +145,11 @@ impl<'a> Launch<'a> {
         let stdin = child.stdin.take().unwrap();
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut launcher = Launcher { child, stdin, lines, home, opens: 0 };
-        launcher.wait_for("the extensions to load", |s| s.status == "Ready");
+        // A hotkey that failed to register keeps its error where "Ready" would be: the failure is
+        // one status, and the "Ready" it stands in for the next.
+        launcher.wait_for("the extensions to load", |s| {
+            s.status == "Ready" || s.status.starts_with("Error in config: hotkey") && s.status_events > 1
+        });
         launcher
     }
 }

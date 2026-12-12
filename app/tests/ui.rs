@@ -1,16 +1,32 @@
 // The launcher window and the config that shapes it.
 
 mod support;
+use std::process::Command;
+
 use support::*;
 
 #[test]
-fn without_a_config_file_the_defaults_apply() {
+fn without_a_config_file_option_space_opens_the_launcher() {
     let mut launcher = Launcher::start();
-    launcher.send("toggle");
     // The hotkey registers once the app's loop runs, a moment after start.
-    let snapshot = launcher.wait_for("the launcher to show with a hotkey", |s| s.visible && s.hotkey.is_some());
+    let snapshot = launcher.wait_for("the hotkey", |s| s.hotkey.is_some());
+    assert_eq!(snapshot.hotkey.as_deref(), Some("alt+space"));
+    // A real key press, which needs Accessibility for the terminal that runs the tests.
+    let press = r#"tell application "System Events" to key code 49 using {option down}"#;
+    let status = Command::new("osascript").args(["-e", press]).status().unwrap();
+    assert!(status.success(), "osascript could not press Option+Space: {status}");
+    let snapshot = launcher.wait_for("Option+Space to show the launcher", |s| s.visible);
     assert_eq!(snapshot.theme, "dark");
-    assert_eq!(snapshot.hotkey.as_deref(), Some("ctrl+alt+space"));
+}
+
+#[test]
+fn a_hotkey_another_app_holds_names_the_error_once_the_extensions_load() {
+    let mut holder = Launcher::start();
+    holder.wait_for("the hotkey", |s| s.hotkey.is_some());
+    let mut launcher = Launcher::start();
+    let snapshot = launcher.snapshot();
+    assert_eq!(snapshot.hotkey, None);
+    assert_eq!(snapshot.status, r#"Error in config: hotkey "alt+space": shortcut is already registered"#);
 }
 
 #[test]
@@ -22,7 +38,7 @@ fn the_config_file_sets_theme_and_hotkey_and_changes_apply_while_running() {
 
     launcher.write_config(r#"{ "theme": "dark" }"#);
     let snapshot = launcher.wait_for("the dark theme", |s| s.theme == "dark");
-    assert_eq!(snapshot.hotkey.as_deref(), Some("ctrl+alt+space"), "{snapshot:?}");
+    assert_eq!(snapshot.hotkey.as_deref(), Some("alt+space"), "{snapshot:?}");
 }
 
 #[test]
@@ -306,7 +322,7 @@ fn the_first_run_writes_the_defaults_and_shows_the_launcher_once() {
     launcher.wait_for("the welcome", |s| s.visible && s.welcome);
     let config: serde_json::Value =
         serde_json::from_slice(&std::fs::read(launcher.home.join("config.json")).unwrap()).unwrap();
-    assert_eq!(config["hotkey"], "ctrl+alt+space");
+    assert_eq!(config["hotkey"], "alt+space");
     // The hotkey is named only until the launcher hides.
     launcher.send("toggle");
     launcher.send("toggle");

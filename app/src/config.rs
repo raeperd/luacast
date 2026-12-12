@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 pub type Raw = Map<String, Value>;
 
-const HOTKEY: &str = "ctrl+alt+space";
+const HOTKEY: &str = "alt+space";
 
 // `config_valid` in api.lua matches these names as serialized; `string` and `boolean` are also Lua's type names.
 #[derive(serde::Serialize)]

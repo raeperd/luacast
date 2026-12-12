@@ -97,6 +97,9 @@ struct Launcher {
     shortcuts: Vec<ShortcutId>,
     hotkey: Option<String>,
     hotkeys: Vec<String>,
+    // A shortcut that failed to register, kept for the status line: the "Ready" that ends loading
+    // the extensions comes after the first registration and would hide it.
+    hotkey_error: Option<String>,
 }
 
 fn main() {
@@ -146,6 +149,7 @@ fn main() {
             shortcuts: Vec::new(),
             hotkey: None,
             hotkeys: Vec::new(),
+            hotkey_error: None,
         };
         if controlled {
             let control = me.clone();
@@ -176,10 +180,13 @@ impl Launcher {
 
     fn bind(&mut self, acc: &str, f: impl Fn(&mut Launcher, &mut Tx) + Send + Sync + 'static) -> bool {
         acc.parse()
-            .map_err(|e| format!("{e:?}"))
-            .and_then(|s| self.me.register_shortcut(s, f).map_err(|e| format!("{e:?}")))
+            .and_then(|s| self.me.register_shortcut(s, f))
             .map(|id| self.shortcuts.push(id))
-            .map_err(|e| self.set_status(format!("Error in config: hotkey {acc:?}: {e}"), false))
+            .map_err(|e| {
+                let message = format!("Error in config: hotkey {acc:?}: {e}");
+                self.hotkey_error = Some(message.clone());
+                self.set_status(message, false)
+            })
             .is_ok()
     }
 
@@ -190,6 +197,7 @@ impl Launcher {
         }
         if prev.is_none_or(|p| p.hotkey != cfg.hotkey || p.hotkeys != cfg.hotkeys) {
             self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
+            self.hotkey_error = None;
             let bound = self.bind(&cfg.hotkey, |l, _| l.toggle());
             (self.hotkey, self.hotkeys) = (bound.then(|| cfg.hotkey.clone()), Vec::new());
             for (acc, val) in &cfg.hotkeys {
@@ -271,6 +279,10 @@ impl Launcher {
                 }
             }
             Event::Status(seq, msg) if seq.is_none_or(|s| self.engine.is_current(s)) => {
+                let msg = match &self.hotkey_error {
+                    Some(error) if msg == "Ready" => error.clone(),
+                    _ => msg,
+                };
                 self.set_status(msg, seq.is_some());
             }
             Event::RunFinished => self.runs_finished += 1,
