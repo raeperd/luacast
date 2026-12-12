@@ -3,5 +3,4 @@ korean: 배달의밎 => 배달의민족
 file: file ㅎㅇㄹ => 회의록 2025.txt
 file: file quartrly => Quarterly Report.pdf
 file: file qr => Quarterly Report.pdf
-emoji: emoji tada => 🎉 party popper
 emoji: emoji check => ✔️ check mark > ✅ check mark button

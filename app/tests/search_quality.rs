@@ -105,6 +105,8 @@ const CASES: &[Case] = &[
     ("emoji", "emoji thumbsup", "👍 thumbs up", ""),
     ("emoji", "emoji tada", "🎉 party popper", ""),
     ("emoji", "emoji rocekt", "🚀 rocket", ""),
+    ("emoji", "emoji +1", "👍 thumbs up", ""),
+    ("emoji", "emoji sob", "😭 loudly crying face", ""),
     ("clipboard", "clip roadmap", "Meeting notes: roadmap review on Friday", ""),
     ("clipboard", "clip orders", "SELECT * FROM orders WHERE id = 42", ""),
     ("clipboard", "clip invoices", "https://example.com/invoices/2025-03", ""),
