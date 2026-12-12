@@ -31,9 +31,9 @@
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
 
 ---@class LuacastExtension
----@field keyword? string Single keyword that routes matching searches exclusively to this extension.
+---@field keyword? string Single keyword that routes matching searches exclusively to this extension; typed alone it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only`.
 ---@field keywords? string[] List of keywords that route matching searches to this extension.
----@field keyword_only? boolean Skip plain searches that do not start with one of this extension's keywords.
+---@field keyword_only? boolean Skip plain searches that do not start with one of this extension's keywords, and keep its keywords typed alone out of the plain search.
 ---@field empty? boolean Also call `search("")` when the search field is empty.
 ---@field debounce? number Milliseconds to wait before calling `search`; cancelled when a newer search starts.
 ---@field search? fun(query: string, context: LuacastSearchContext): LuacastRow[]
