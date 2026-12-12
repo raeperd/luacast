@@ -63,6 +63,7 @@ fn opening_from_an_empty_search_teaches_no_text() {
     launcher.results("x");
     launcher.type_text("");
     assert_eq!(launcher.results("").titles(), ["Calculator"]);
+    launcher.send("key down");
     open_selected(&mut launcher, "Calculator");
     let usage = launcher.home.join("usage.json");
     launcher.wait_for("the open to be counted", |_| {

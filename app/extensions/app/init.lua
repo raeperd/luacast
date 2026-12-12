@@ -49,7 +49,6 @@ local commands = {
 for _, setting in ipairs({
   { "Theme", "theme", { "dark", "light", "system" } },
   { "Interface Size", "size", { "default", "large", "larger" } },
-  { "Window Mode", "window_mode", { "expanded", "compact" } },
   { "Drag to Move", "drag_to_move", { false, true } },
   { "Launch at Login", "launch_at_login", { false, true } },
 }) do
