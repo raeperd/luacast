@@ -619,12 +619,12 @@ fn format_chord(chord: &str) -> String {
     out
 }
 
-static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
+static DARK_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0x94a3b8, 0x64748b]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
-static LIGHT_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0x111a36, 0xffffff]
+static LIGHT_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x0f172a, 0x64748b, 0x94a3b8]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
 
@@ -637,13 +637,14 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
-    let [bg, deep, rule, fg, muted, placeholder, bar_fill, on_bar] =
-        *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    let [bg, deep, rule, fg, muted, placeholder] = *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    // A tint of the text colour, so the highlight lifts off either theme's background.
+    let highlight = fg.alpha(if dark { 0.1 } else { 0.06 });
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
     let box_ = |r| col().fill(bg).border(1., rule).radius(r);
     let item_row = move |h, r, on| {
-        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { rule } else { Color::TRANSPARENT })
+        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { highlight } else { Color::TRANSPARENT })
     };
     let hint = if launcher.welcome {
         format!("Press {} to open luacast", cfg.hotkey)
@@ -655,8 +656,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .label("Search")
         .single_line()
         .grow(1.)
-        .color(on_bar)
-        .caret(on_bar, on_bar.alpha(0.3))
+        .color(fg)
+        .caret(fg, fg.alpha(0.3))
         .placeholder(hint, placeholder)
         .on_edit(|l: &mut Launcher| &mut l.input)
         .on_input_key(Launcher::on_key)
@@ -677,7 +678,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if !item.subtitle.is_empty() {
                 titles = titles.child(label(&item.subtitle, small, muted));
             }
-            item_row(44., 22., i == l.selected)
+            item_row(44., 10., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
                 .child(icon)
@@ -692,7 +693,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         let meta = launcher.rows.get(launcher.selected).map(|r| r.action_meta.as_slice()).unwrap_or(&[]);
         let menu = box_(20.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
         let menu = actions.iter().enumerate().fold(menu, |m, (i, a)| {
-            let mut item = item_row(32., 16., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
+            let mut item = item_row(32., 8., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
             if let Some(key) = meta.get(i).and_then(|am| am.key.as_deref()) {
                 item = item.child(text(format_chord(key)).font(small).color(muted));
             }
@@ -715,14 +716,17 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .size(20., 20.)
         .mx(4.)
         .radius(10.)
-        .fill(on_bar)
-        .child(el().absolute(5.4, -0.5).size(16.9, 16.9).radius(8.45).fill(bar_fill));
-    let pill =
-        row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(crescent).child(field);
-    let mut bar = row().w_full().px(8.).py(6.).child(pill);
+        .fill(muted)
+        .child(el().absolute(5.4, -0.5).size(16.9, 16.9).radius(8.45).fill(bg));
+    // px 20 and the crescent's margin centre it over the row icons and start the query where row titles start.
+    let mut bar = row().w_full().h(56.).px(20.).gap(12.).center_y().child(crescent).child(field);
     if cfg.drag_to_move {
         bar = bar.window_drag();
     }
     let window = box_(12.).w_full().h_full().gradient(bg, deep);
-    if launcher.expanded { window.child(bar).child(body).child(status) } else { window.child(bar) }
+    if launcher.expanded {
+        window.child(bar.border_sides([0., 0., 1., 0.], rule)).child(body).child(status)
+    } else {
+        window.child(bar)
+    }
 }
