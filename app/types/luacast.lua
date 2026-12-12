@@ -22,7 +22,7 @@
 ---@class LuacastRow
 ---@field title string
 ---@field subtitle? string
----@field icon? string Path to an image or `.app` bundle, absolute or relative to the extension folder.
+---@field icon? string Path to an image, or to any other file or folder for its Finder icon, absolute or relative to the extension folder.
 ---@field score? number Ranking score (highest first; defaults to `50`).
 ---@field run? fun()
 ---@field url? string Path or URL opened as `luacast.open` does.
@@ -31,10 +31,16 @@
 ---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
 ---@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in a view's bottom bar.
+---@field detail? LuacastDetail What a `"detail"` view's pane shows while the row is selected.
+
+---@class LuacastDetail
+---@field image? string An image file, shown as it is, or any other path, shown by its Finder icon.
+---@field metadata? string[][] `{ label, value }` lines under the image.
 
 ---@class LuacastView
 ---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view.
 ---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
+---@field layout? "list" | "detail" `"detail"` puts a pane beside the list that shows the selected row's `detail` (default `"list"`).
 
 ---@class LuacastExtension
 ---@field keyword? string Single keyword that routes matching searches exclusively to this extension; typed alone it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only`.
