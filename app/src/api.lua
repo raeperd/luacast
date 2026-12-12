@@ -374,6 +374,10 @@ local api = {
       return sys.fs_list(expand(dir), order == "newest")
     end,
   },
+  forget = function(id)
+    if type(id) ~= "string" and type(id) ~= "number" then error("forget expects a string or number", 0) end
+    effects[#effects + 1] = { kind = "forget", id = tostring(id) }
+  end,
   running = sys.running_apps,
   extensions = function() return clone_val(current_extensions) end,
   plist = { read = function(path) return sys.plist_read(expand(path)) end },
@@ -397,7 +401,8 @@ local api = {
 luacast = api
 
 -- The tier of the best match of `query` in `name`, or at the start of a word of one of `phrases`.
--- The letters in order (20) count only when `loose` is true.
+-- A wrong-layout substring (34), one typo from a word start (30) and the letters in order (20) count only
+-- when `loose` is true.
 api.match = sys.match
 
 -- A file that cannot be read or parsed is an error, so `set` never writes over it.
@@ -477,10 +482,19 @@ function api.open(target, how)
   end
 end
 
--- The `n` rows the list would put first, keeping equal scores in their incoming order.
-function api.best(rows, n)
+-- A row's `id` when it can name the row for learned picks: a non-empty string, or a number.
+local function row_id(row)
+  local id = row.id
+  if type(id) == "number" or type(id) == "string" and id ~= "" then return tostring(id) end
+end
+
+-- The `n` rows the list would put first, keeping equal scores in their incoming order. With `picks`
+-- (a search's `context.picks`) a row ranks by its score plus its learned boost, as the list will.
+function api.best(rows, n, picks)
   local total = #rows
   if n <= 0 or total == 0 then return {} end
+  -- `context.picks` is empty on most searches, and then no row pays for a lookup.
+  if picks and next(picks) == nil then picks = nil end
   -- Keep a size-n min-heap of the worst kept item at index 1 so non-qualifying items reject in O(1).
   if n < total then
     local hs, ha, hr = {}, {}, {}
@@ -505,13 +519,16 @@ function api.best(rows, n)
     end
     for at = 1, n do
       local r = rows[at]
-      hs[at], ha[at], hr[at] = r.score or 50, at, r
+      local s = r.score or 50
+      if picks and r.learn ~= false then s = s + (picks[row_id(r) or tostring(r.title)] or 0) end
+      hs[at], ha[at], hr[at] = s, at, r
       sift_up(at)
     end
     local min_s, max_a = hs[1], ha[1]
     for at = n + 1, total do
       local r = rows[at]
       local s = r.score or 50
+      if picks and r.learn ~= false then s = s + (picks[row_id(r) or tostring(r.title)] or 0) end
       if s > min_s or (s == min_s and at < max_a) then
         hs[1], ha[1], hr[1] = s, at, r
         sift_down(1, n)
@@ -527,7 +544,11 @@ function api.best(rows, n)
     return best
   end
   local ranked, best = {}, {}
-  for at, row in ipairs(rows) do ranked[at] = { row = row, at = at, score = row.score or 50 } end
+  for at, row in ipairs(rows) do
+    local s = row.score or 50
+    if picks and row.learn ~= false then s = s + (picks[row_id(row) or tostring(row.title)] or 0) end
+    ranked[at] = { row = row, at = at, score = s }
+  end
   sort(ranked, function(a, b) return a.score > b.score or (a.score == b.score and a.at < b.at) end)
   for at = 1, total do best[at] = ranked[at].row end
   return best
@@ -554,11 +575,11 @@ local function make_action(item, title)
   return item.run or url and function() api.open(url) end or function() api.clipboard.write(text) end
 end
 
-local function search(query, keyword, trigger)
+local function search(query, keyword, trigger, picks)
   if type(module.debounce) == "number" and module.debounce > 0 then
     if not api.sleep(module.debounce) then return {} end
   end
-  local found = module.search(query, { keyword = keyword, trigger = trigger })
+  local found = module.search(query, { keyword = keyword, trigger = trigger, picks = picks or {} })
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
   local bucket, rows = {}, {}
   buckets[#buckets + 1] = bucket
@@ -586,11 +607,13 @@ local function search(query, keyword, trigger)
       source = name,
       id = next_id,
       title = title,
+      key = row_id(item),
       subtitle = subtitle,
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,
       keep_open = item.keep_open == true,
       confirm = type(item.confirm) == "string" and item.confirm or nil,
+      no_learn = item.learn == false,
       action_meta = action_meta,
       score = item.score or 50,
     }
@@ -599,7 +622,7 @@ local function search(query, keyword, trigger)
 end
 
 local ops = {
-  search = function(req) return module.search and search(req.query, req.keyword, req.trigger) or {} end,
+  search = function(req) return module.search and search(req.query, req.keyword, req.trigger, req.picks) or {} end,
   query = function(req) return module.query and module.query(req.query) or nil end,
   run = function(req)
     local cb = callbacks[req.id] and callbacks[req.id][req.extra]

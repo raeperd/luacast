@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 
-use crate::{Event, Search, config, snapshot};
+use crate::{Event, Search, config, picks, snapshot};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -114,6 +114,7 @@ enum Effect {
     Notify { message: String },
     SetQuery { text: String },
     Refresh,
+    Forget { id: String },
 }
 
 #[derive(serde::Deserialize)]
@@ -139,6 +140,7 @@ struct Vm {
     config_version: Cell<u64>,
     registry: Arc<Registry>,
     registry_version: Cell<u64>,
+    picks: picks::Picks,
 }
 
 impl Drop for Vm {
@@ -196,7 +198,7 @@ impl Vm {
                     self.registry_version.set(rver);
                 }
                 let reply: Reply = serde_json::from_slice(text()).map_err(|e| Failed(e.to_string()))?;
-                apply_effects(reply.effects);
+                apply_effects(&self.name, &self.picks, reply.effects);
                 if reply.ok {
                     Ok(reply.value)
                 } else {
@@ -249,6 +251,7 @@ pub struct Engine {
     extensions: Mutex<BTreeMap<String, Extension>>,
     registry: Arc<Registry>,
     current: Arc<AtomicU64>,
+    picks: picks::Picks,
 }
 
 impl Engine {
@@ -270,6 +273,7 @@ impl Engine {
             extensions: Mutex::default(),
             registry: Arc::new(Registry::new()),
             current: Arc::new(AtomicU64::new(0)),
+            picks: picks::Picks::load(),
         });
         let watcher = engine.clone();
         thread::spawn(move || watcher.boot_and_watch());
@@ -288,21 +292,22 @@ impl Engine {
             if !engine.is_current(seq) {
                 return;
             }
-            let rx = engine.ask(query, Some(seq));
+            let boosts = engine.boosts(&query);
+            let rx = engine.ask(query, &boosts, Some(seq), true);
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
                 if !engine.is_current(seq) {
                     return;
                 }
                 let mut added = !first.is_empty();
-                rows.extend(first);
+                rows.extend(picks::apply(&boosts, first));
                 let mut done = false;
                 loop {
                     match rx.try_recv() {
                         Ok(more) => {
                             if !more.is_empty() {
                                 added = true;
-                                rows.extend(more);
+                                rows.extend(picks::apply(&boosts, more));
                             }
                         }
                         Err(mpsc::TryRecvError::Empty) => break,
@@ -336,17 +341,42 @@ impl Engine {
     pub fn run_top(self: &Arc<Self>, query: String) {
         let engine = self.clone();
         thread::spawn(move || {
-            if let Some(top) = engine.ask(query, None).into_iter().flatten().min_by(rank) {
+            let boosts = engine.boosts(&query);
+            let rows =
+                engine.ask(query, &boosts, None, false).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
+            if let Some(top) = rows.min_by(rank) {
                 engine.run(&top.source, top.id, 0);
             }
         });
     }
 
+    /// The learned boosts for `query`, except for the extensions that declare it as a bare keyword:
+    /// those list their rows in an order of their own, such as emoji's pins first, which a pick under
+    /// `emoji rocket` must not reorder for the prefix `emoji`.
+    fn boosts(&self, query: &str) -> picks::Boosts {
+        let mut boosts = self.picks.boosts(query);
+        let bare = query.trim();
+        let extensions = self.extensions.lock().unwrap();
+        boosts.retain(|source, _| {
+            !extensions.get(source).is_some_and(|ext| ext.declared.keywords.iter().any(|k| k == bare))
+        });
+        boosts
+    }
+
     /// Lets the `query` hooks rewrite the query, then asks every extension it matches for rows: one
-    /// batch arrives as each extension answers. `seq` is as in `Vm::call`.
-    fn ask(&self, mut query: String, seq: Option<u64>) -> mpsc::Receiver<Vec<snapshot::Row>> {
-        let exts: Vec<Extension> = self.extensions.lock().unwrap().values().cloned().collect();
-        for ext in exts.iter().filter(|e| e.declared.query) {
+    /// batch arrives as each extension answers, and each learns its rows' `boosts` so it can keep them
+    /// past its own cut. `seq` is as in `Vm::call`. With `bare_plain`, a keyword typed alone is also
+    /// searched as a plain word, unless a declaring extension is `keyword_only`.
+    fn ask(
+        &self,
+        mut query: String,
+        boosts: &picks::Boosts,
+        seq: Option<u64>,
+        bare_plain: bool,
+    ) -> mpsc::Receiver<Vec<snapshot::Row>> {
+        let exts: Vec<(String, Extension)> =
+            self.extensions.lock().unwrap().iter().map(|(n, e)| (n.clone(), e.clone())).collect();
+        for (_, ext) in exts.iter().filter(|(_, e)| e.declared.query) {
             let ((tx, rx), q) = (mpsc::channel(), query.clone());
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
@@ -358,27 +388,42 @@ impl Engine {
             query = rx.recv().ok().flatten().unwrap_or(query);
         }
         let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
-        let kw = exts.iter().any(|e| e.declared.keywords.iter().any(|k| k == first)).then_some(first);
-        let text = if kw.is_some() { rest.trim() } else { query.trim() };
+        let declares = |e: &Extension| e.declared.keywords.iter().any(|k| k == first);
+        let plain = !exts.iter().any(|(_, e)| declares(e))
+            || (bare_plain
+                && !query.contains(' ')
+                && !exts.iter().any(|(_, e)| declares(e) && e.declared.keyword_only));
         let (tx, rx) = mpsc::channel();
-        let matching = exts.iter().filter(|e| {
-            kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
-                e.declared.keywords.iter().any(|ek| ek == k)
-            })
-        });
-        for ext in matching {
-            let (q, has_kw, trigger, tx) = (text.to_string(), kw.is_some(), kw.map(str::to_string), tx.clone());
+        for (name, ext) in &exts {
+            let (text, has_kw) = if declares(ext) {
+                (rest.trim(), true)
+            } else if plain && !ext.declared.keyword_only && (!query.trim().is_empty() || ext.declared.empty) {
+                (query.trim(), false)
+            } else {
+                continue;
+            };
+            let mut req =
+                json!({ "op": "search", "query": text, "keyword": has_kw, "trigger": has_kw.then_some(first) });
+            if let Some(picks) = boosts.get(name) {
+                req["picks"] = json!(picks);
+            }
+            let tx = tx.clone();
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
                     return;
                 }
-                let req = json!({ "op": "search", "query": q, "keyword": has_kw, "trigger": trigger });
-                if let Some(found) = vm.call(seq, req) {
+                if let Some(mut found) = vm.call::<Vec<snapshot::Row>>(seq, req) {
+                    found.iter_mut().for_each(|row| row.keyword = has_kw);
                     _ = tx.send(found);
                 }
             });
         }
         rx
+    }
+
+    /// Remembers that the user ran `row`'s own action for `query`.
+    pub fn picked(&self, query: &str, row: &snapshot::Row) {
+        self.picks.record(query, row);
     }
 
     pub fn copied(&self, copy: impl FnOnce() -> Option<Value>) {
@@ -510,9 +555,14 @@ impl Engine {
             retire(prev);
             let started = Instant::now();
             let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
-            let (current, registry, thread_name, path_str) =
-                (self.current.clone(), self.registry.clone(), name.to_string(), entry.display().to_string());
-            thread::spawn(move || run_vm(thread_name, entry, current, registry, loaded, queue));
+            let (current, registry, picks, thread_name, path_str) = (
+                self.current.clone(),
+                self.registry.clone(),
+                self.picks.clone(),
+                name.to_string(),
+                entry.display().to_string(),
+            );
+            thread::spawn(move || run_vm(thread_name, entry, current, registry, picks, loaded, queue));
             loading.push((name.to_string(), source, path_str, started, jobs, load_result));
         }
         for (name, source, path, started, jobs, load_result) in loading {
@@ -568,6 +618,7 @@ fn run_vm(
     entry: PathBuf,
     current: Arc<AtomicU64>,
     registry: Arc<Registry>,
+    picks: picks::Picks,
     loaded: mpsc::Sender<Result<Declared, String>>,
     queue: mpsc::Receiver<Job>,
 ) {
@@ -578,6 +629,7 @@ fn run_vm(
         config_version: Cell::new(0),
         registry,
         registry_version: Cell::new(0),
+        picks,
     };
     let (dir, schema) = (config::data_dir(), config::schema());
     let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "schema": schema });
@@ -596,7 +648,7 @@ fn run_vm(
     }
 }
 
-fn apply_effects(effects: Vec<Effect>) {
+fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
     for effect in effects {
         match effect {
             Effect::Clipboard { text, media, paste } => {
@@ -610,12 +662,17 @@ fn apply_effects(effects: Vec<Effect>) {
             Effect::Notify { message } => crate::emit(Event::Status(None, message)),
             Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
             Effect::Refresh => crate::emit(Event::Refresh),
+            Effect::Forget { id } => picks.forget(source, &id),
         }
     }
 }
 
 fn rank(a: &snapshot::Row, b: &snapshot::Row) -> std::cmp::Ordering {
-    b.score.total_cmp(&a.score).then_with(|| a.source.cmp(&b.source))
+    b.keyword
+        .cmp(&a.keyword)
+        .then_with(|| b.score.total_cmp(&a.score))
+        .then_with(|| b.boost.total_cmp(&a.boost))
+        .then_with(|| a.source.cmp(&b.source))
 }
 
 fn list_dir(dir: &Path) -> Vec<String> {

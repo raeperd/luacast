@@ -151,6 +151,7 @@ local function row(app, found, score)
   local items = string.format("%d leftover item%s", #found, #found == 1 and "" or "s")
   return {
     title = "Uninstall " .. app.name,
+    id = app.path,
     subtitle = items,
     score = score,
     run = function()
@@ -177,16 +178,16 @@ end
 return {
   keyword = "uninstall",
   keyword_only = true,
-  search = function(q)
+  search = function(q, context)
     if q == "" then return {} end
     local library, apps, found = luacast.fs.expand(luacast.config.library_dir or "~/Library"), installed(), {}
     for _, app in ipairs(apps) do
       if not app.system then
         local score = luacast.match(q, app.name)
-        if score then found[#found + 1] = { app = app, score = score } end
+        if score then found[#found + 1] = { id = app.path, app = app, score = score } end
       end
     end
-    local best = luacast.best(found, 8)
+    local best = luacast.best(found, 8, context.picks)
     if #best == 0 then return {} end
     local picked, rows = {}, {}
     for i, m in ipairs(best) do picked[i] = m.app end

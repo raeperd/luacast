@@ -1,33 +1,31 @@
 -- Applications: the apps whose name, alias or bundle identifier matches the typed text, and with
 -- nothing typed the favorites, the apps added in the last minutes and the ones opened before.
 -- The scopes are read on every search, so an app installed while the launcher runs shows up at once.
+-- The engine ranks the app the user ran for a typed text higher (rows name themselves by path);
+-- this extension counts opens from anywhere, which the engine does not see.
 local MAX_RESULTS = 8
-local USAGE_BONUS_PER_OPEN, USAGE_BONUS_MAX = 10, 30
-local PICK_BONUS_PER_OPEN, PICK_BONUS_MAX = 25, 50
+-- One pick boosts a prefix of its text by 7.5, so PER_OPEN + 7.5 > MAX keeps a pick above any usage.
+local USAGE_BONUS_PER_OPEN, USAGE_BONUS_MAX = 6, 12
 local HALF_LIFE_MS = 10 * 24 * 60 * 60 * 1000
 
--- `usage`: opens per app path; `picks`: opens per lowercased query then path. Each open is { count, at }.
-local learned = {}
-for _, name in ipairs({ "usage", "picks" }) do
-  local file = io.open(luacast.dir .. "/" .. name .. ".json")
+-- Opens per app path, each { count, at }.
+local usage = {}
+do
+  local file = io.open(luacast.dir .. "/usage.json")
   local ok, saved = pcall(luacast.json.decode, file and file:read("a") or "")
   if file then file:close() end
-  learned[name] = ok and type(saved) == "table" and saved ~= luacast.json.null and saved or {}
+  usage = ok and type(saved) == "table" and saved ~= luacast.json.null and saved or {}
 end
 
-local function save(name)
-  local file = assert(io.open(luacast.dir .. "/" .. name .. ".json", "w"))
-  file:write(luacast.json.encode(luacast.json.object(learned[name])))
+local function save()
+  local file = assert(io.open(luacast.dir .. "/usage.json", "w"))
+  file:write(luacast.json.encode(luacast.json.object(usage)))
   file:close()
 end
 
-local function decayed(opens, path)
-  local open = opens[path]
+local function decayed(path)
+  local open = usage[path]
   return open and open.count * 0.5 ^ ((os.time() * 1000 - open.at) / HALF_LIFE_MS) or 0
-end
-
-local function count(opens, path)
-  opens[path] = { count = decayed(opens, path) + 1, at = os.time() * 1000 }
 end
 
 local function scopes()
@@ -49,6 +47,50 @@ local function scopes()
   return found
 end
 
+-- The languages the user types, for the localized app names: LUACAST_LANGUAGES (colon-separated tags,
+-- for tests), else the preferred languages and those of the enabled input sources. Each language is the
+-- list of InfoPlist.loctable keys and .lproj folder names to try, first found wins. English is left out:
+-- its names are the file and Info.plist names, so reading it only costs time.
+local INPUT_SOURCE_LANGUAGES = {
+  ["com.apple.inputmethod.Korean"] = "ko",
+  ["com.apple.inputmethod.Kotoeri"] = "ja",
+  ["com.apple.inputmethod.Japanese"] = "ja",
+  ["com.apple.inputmethod.SCIM"] = "zh-Hans",
+  ["com.apple.inputmethod.TCIM"] = "zh-Hant",
+}
+local languages = {}
+do
+  local tags, named = {}, os.getenv("LUACAST_LANGUAGES")
+  if named then
+    for tag in named:gmatch("[^:]+") do tags[#tags + 1] = tag end
+  else
+    local global = luacast.plist.read(luacast.fs.expand("~/Library/Preferences/.GlobalPreferences.plist")) or {}
+    for _, tag in ipairs(type(global.AppleLanguages) == "table" and global.AppleLanguages or {}) do tags[#tags + 1] = tag end
+    local toolbox = luacast.plist.read(luacast.fs.expand("~/Library/Preferences/com.apple.HIToolbox.plist")) or {}
+    for _, source in ipairs(type(toolbox.AppleEnabledInputSources) == "table" and toolbox.AppleEnabledInputSources or {}) do
+      local id = type(source) == "table" and (source["Input Mode"] or source["Bundle ID"])
+      for prefix, tag in pairs(INPUT_SOURCE_LANGUAGES) do
+        if type(id) == "string" and id:find(prefix, 1, true) == 1 then tags[#tags + 1] = tag end
+      end
+    end
+  end
+  local seen = { en = true }
+  for _, tag in ipairs(tags) do
+    local key = tag:gsub("-", "_")
+    local base, script = key:match("^%a+"), key:match("^zh_Han[st]")
+    if not seen[key] and not seen[base] then
+      seen[key], seen[base] = true, not script or nil
+      local keys = { key }
+      if script then
+        keys[#keys + 1] = script == "zh_Hans" and "zh_CN" or "zh_TW"
+        keys[#keys + 1] = script:gsub("_", "-")
+      end
+      if base ~= key then keys[#keys + 1] = base end
+      languages[#languages + 1] = keys
+    end
+  end
+end
+
 -- Cached Info.plist fields per app path, invalidated by bundle mtime.
 local bundles = {}
 local function bundle(path, name, modified)
@@ -56,25 +98,39 @@ local function bundle(path, name, modified)
   if known and known.modified == modified then return known end
   local info = luacast.plist.read(path .. "/Contents/Info.plist") or {}
   local function text(k) return type(info[k]) == "string" and info[k] or nil end
-  local names = {}
-  for _, k in ipairs({ "CFBundleDisplayName", "CFBundleName" }) do
-    local other = text(k)
-    if other and other:lower() ~= name:lower() and other ~= names[#names] then names[#names + 1] = other end
+  local names, localized, seen = {}, {}, { [name:lower()] = true }
+  local function add(into, other)
+    if type(other) == "string" and not seen[other:lower()] then
+      seen[other:lower()] = true
+      into[#into + 1] = other
+    end
+  end
+  add(names, text("CFBundleDisplayName"))
+  add(names, text("CFBundleName"))
+  -- System apps keep every localization in one InfoPlist.loctable; other apps have <lang>.lproj folders.
+  local resources = path .. "/Contents/Resources/"
+  local loctable = languages[1] and luacast.plist.read(resources .. "InfoPlist.loctable")
+  for _, keys in ipairs(languages) do
+    for _, key in ipairs(keys) do
+      local strings = loctable and loctable[key]
+        or not loctable and luacast.plist.read(resources .. key .. ".lproj/InfoPlist.strings")
+      if type(strings) == "table" then
+        add(localized, strings.CFBundleDisplayName)
+        add(localized, strings.CFBundleName)
+        break
+      end
+    end
   end
   local id = text("CFBundleIdentifier")
   local id_lower = id and id:lower() or nil
   known = {
     modified = modified, id = id, id_lower = id_lower,
     id_no_com = id_lower and id_lower:match("^com%.(.*)$") or nil,
-    names = names, version = text("CFBundleShortVersionString"),
+    names = names, localized = localized, version = text("CFBundleShortVersionString"),
   }
   bundles[path] = known
   return known
 end
-
-local learned_paths = {}
-for path in pairs(learned.usage) do learned_paths[path] = true end
-for _, opens in pairs(learned.picks) do for path in pairs(opens) do learned_paths[path] = true end end
 
 -- Cache discovered apps while scope folders and their subfolders keep the same modification times.
 local scan_cache = nil
@@ -141,7 +197,7 @@ local function list()
       apps[#apps + 1] = {
         name = name, path = raw.path, real = raw.real, alias = aliases[name],
         bundle = raw.bundle, favorite = favorites[name],
-        learned = learned_paths[raw.path] == true, new = now - raw.added < 5 * 60, at = #apps,
+        learned = usage[raw.path] ~= nil, new = now - raw.added < 5 * 60, at = #apps,
       }
     end
   end
@@ -149,10 +205,20 @@ local function list()
   return apps
 end
 
+-- Returns the score and whether it came from a localized name.
 local function match(query, needle, has_dot, app)
-  local best = luacast.match(query, app.name, nil, true)
-  local function consider(s) if s and (not best or s > best) then best = s end end
-  for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true)) end
+  local best, localized = luacast.match(query, app.name, nil, true), false
+  local function consider(s, from_localized)
+    if s and (not best or s > best) then best, localized = s, from_localized end
+  end
+  for _, name in ipairs(app.bundle.names) do consider(luacast.match(query, name, nil, true), false) end
+  -- A localized name ranks under the names an app is filed under, from their initials up: capped here, so it
+  -- cannot outscore the app's own name and drag the app down to the cap below, and in `search` after the usage
+  -- bonus, so Maps' 지도 stays under 네이버 지도 however often Maps was opened.
+  for _, name in ipairs(app.bundle.localized) do
+    local s = luacast.match(query, name, nil, true)
+    consider(s and math.min(s, 49), true)
+  end
   local id = app.bundle.id_lower
   if id then
     if id == needle or app.bundle.id_no_com == needle then consider(100)
@@ -165,7 +231,7 @@ local function match(query, needle, has_dot, app)
     local alias = app.alias:lower()
     consider(alias == needle and 1000 or alias:sub(1, #needle) == needle and 85 or nil)
   end
-  return best
+  return best, localized
 end
 
 -- Running app pids keyed by bundle real path, refreshed at most once per second.
@@ -252,69 +318,51 @@ local function actions(app, pid)
   end)
   if app.learned then
     add("Reset Ranking", function()
-      learned.usage[app.path] = nil
-      for text, opens in pairs(learned.picks) do
-        opens[app.path] = nil
-        if not next(opens) then learned.picks[text] = nil end
-      end
-      learned_paths[app.path] = nil
-      save("picks"); save("usage")
+      usage[app.path] = nil
+      save()
+      luacast.forget(app.path)
     end)
   end
   return items
 end
 
-local function row(app, needle, pid)
+local function row(app, pid)
   local subtitle = { app.path }
   if app.duplicate and app.bundle.version then table.insert(subtitle, 1, app.bundle.version) end
   if app.alias then table.insert(subtitle, 1, app.alias) end
   return {
-    title = app.name, subtitle = table.concat(subtitle, " · "), icon = app.path,
+    id = app.path, title = app.name, subtitle = table.concat(subtitle, " · "), icon = app.path,
     score = app.score, actions = actions(app, pid),
     run = function()
       luacast.open(app.path)
-      -- Picks save before usage, so once usage.json shows the open, picks.json is final.
-      if needle ~= "" then
-        learned.picks[needle] = learned.picks[needle] or {}
-        count(learned.picks[needle], app.path)
-        learned_paths[app.path] = true
-        save("picks")
-      end
-      count(learned.usage, app.path)
-      learned_paths[app.path] = true
-      save("usage")
+      usage[app.path] = { count = decayed(app.path) + 1, at = os.time() * 1000 }
+      save()
     end,
   }
 end
 
 return {
   empty = true,
-  search = function(q)
+  search = function(q, context)
     local needle, apps = q:lower(), {}
     if q == "" then
       for _, app in ipairs(list()) do
-        if app.favorite or learned.usage[app.path] or app.new then
+        if app.favorite or usage[app.path] or app.new then
           app.score = 0
           app.rank = app.favorite and { 1, app.favorite }
-            or learned.usage[app.path] and { 3, -decayed(learned.usage, app.path) } or { 2, 0 }
+            or usage[app.path] and { 3, -decayed(app.path) } or { 2, 0 }
           apps[#apps + 1] = app
         end
       end
     else
-      local picked = {}
-      for text, opens in pairs(learned.picks) do
-        if text:sub(1, #needle) == needle then picked[#picked + 1] = opens end
-      end
       local has_dot = needle:find(".", 1, true) ~= nil
       for _, app in ipairs(list()) do
-        local matched = match(q, needle, has_dot, app)
+        local matched, localized = match(q, needle, has_dot, app)
         if matched then
-          local picks = 0
-          for _, opens in ipairs(picked) do picks = picks + decayed(opens, app.path) end
-          app.score = matched
-            + math.min(USAGE_BONUS_PER_OPEN * decayed(learned.usage, app.path), USAGE_BONUS_MAX)
-            + math.min(PICK_BONUS_PER_OPEN * picks, PICK_BONUS_MAX)
-          app.rank = { -app.score, #app.name, app.name }
+          app.score = matched + math.min(USAGE_BONUS_PER_OPEN * decayed(app.path), USAGE_BONUS_MAX)
+          if localized then app.score = math.min(app.score, 49) end
+          -- The engine adds the learned boost to the row's score, so only the cut counts it here.
+          app.rank = { -(app.score + (context.picks[app.path] or 0)), #app.name, app.name }
           apps[#apps + 1] = app
         end
       end
@@ -324,7 +372,7 @@ return {
       return a.at < b.at
     end)
     local rows, live = {}, #apps > 0 and running() or {}
-    for at = 1, math.min(MAX_RESULTS, #apps) do rows[at] = row(apps[at], needle, live[apps[at].real]) end
+    for at = 1, math.min(MAX_RESULTS, #apps) do rows[at] = row(apps[at], live[apps[at].real]) end
     return rows
   end,
 }

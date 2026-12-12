@@ -28,6 +28,9 @@ pub struct Snapshot {
     pub hotkey: Option<String>,
     pub hotkeys: Vec<String>,
     pub config: serde_json::Map<String, serde_json::Value>,
+    /// Milliseconds from the start of the current search to its first rows, and to its settled list.
+    pub first_row_ms: Option<f64>,
+    pub settled_ms: Option<f64>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
@@ -46,6 +49,9 @@ pub struct Row {
     #[serde(default, skip_serializing)]
     pub id: usize,
     pub title: String,
+    /// The extension's `id` for the row, which learned picks key on in place of the title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     pub subtitle: String,
     pub icon: Option<String>,
     pub actions: Vec<String>,
@@ -53,7 +59,16 @@ pub struct Row {
     pub keep_open: bool,
     #[serde(default, skip_serializing)]
     pub confirm: Option<String>,
+    /// `learn = false` in Lua: the row's picks are neither recorded nor used.
+    #[serde(default, skip_serializing)]
+    pub no_learn: bool,
     #[serde(default, skip_serializing)]
     pub action_meta: Vec<ActionMeta>,
     pub score: f64,
+    /// From an extension whose keyword was typed: listed above the plain search's rows, whatever their scores.
+    #[serde(skip)]
+    pub keyword: bool,
+    /// What `score` gained from the user's picks.
+    #[serde(default, skip_serializing)]
+    pub boost: f64,
 }
