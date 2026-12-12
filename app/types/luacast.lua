@@ -43,7 +43,11 @@
 ---@field query? fun(query: string): string?
 ---@field copied? fun(copy: LuacastCopy)
 ---@field settings? fun()
+---@field loaded? fun(): LuacastLoaded? Called in the background once the extension has loaded.
 ---@field unload? fun()
+
+---@class LuacastLoaded
+---@field icons? string[] Icon paths, as a row's `icon`, to load before a row shows them.
 
 ---@class LuacastExecOpts
 ---@field cwd? string Working directory (`~` is expanded).

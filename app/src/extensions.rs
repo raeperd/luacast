@@ -61,6 +61,14 @@ struct Declared {
     settings: bool,
     #[serde(default)]
     unload: bool,
+    #[serde(default)]
+    loaded: bool,
+}
+
+/// What an extension's `loaded` asks the launcher to have ready.
+#[derive(serde::Deserialize)]
+struct Loaded {
+    icons: Vec<String>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -570,7 +578,18 @@ impl Engine {
                 Ok(Ok(declared)) => {
                     let ms = started.elapsed().as_millis() as u64;
                     let keywords = declared.keywords.clone();
-                    self.extensions.lock().unwrap().insert(name.clone(), Extension { jobs, declared });
+                    let ext = Extension { jobs, declared };
+                    if ext.declared.loaded {
+                        ext.send(|vm| match vm.invoke(None, TIMEOUT, json!({ "op": "loaded" })) {
+                            Ok(found) => match serde_json::from_value::<Loaded>(found) {
+                                Ok(found) => crate::emit(Event::PreloadIcons(found.icons)),
+                                Err(e) => vm.fail(None, &e.to_string()),
+                            },
+                            Err(Failed(msg)) => vm.fail(None, &msg),
+                            Err(Cancelled) => {}
+                        });
+                    }
+                    self.extensions.lock().unwrap().insert(name.clone(), ext);
                     self.registry.set(ExtensionInfo {
                         name: name.clone(),
                         source,

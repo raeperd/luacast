@@ -35,6 +35,7 @@ pub enum Event {
     Link(String),
     SetQuery(String),
     Refresh,
+    PreloadIcons(Vec<String>),
 }
 
 /// What became of the live search with that sequence number. The rows are all it has found so
@@ -247,13 +248,7 @@ impl Launcher {
                 let pinned = (self.selected > 0 || self.menu.is_some())
                     .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
-                if let Some(images) = &self.images {
-                    let load =
-                        |p: &str| if p.ends_with(".app") { images.app_icon(p, ICON) } else { images.file(p, ICON, 2.) };
-                    for icon in rows.iter().filter_map(|r| r.icon.as_deref()) {
-                        self.icons.entry(icon.into()).or_insert_with(|| load(icon));
-                    }
-                }
+                self.load_icons(rows.iter().filter_map(|r| r.icon.as_deref()));
                 (self.rows, self.searching, self.stale) = (rows, searching, false);
                 if let Some((src, id)) = pinned {
                     self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
@@ -271,7 +266,17 @@ impl Launcher {
                 let query = self.typed();
                 self.search(query);
             }
+            Event::PreloadIcons(paths) => self.load_icons(paths.iter().map(String::as_str)),
             Event::Search(..) | Event::Status(..) => {}
+        }
+    }
+
+    /// Each icon is loaded once and kept for the life of the app, keyed by the path a row's `icon` names.
+    fn load_icons<'a>(&mut self, paths: impl Iterator<Item = &'a str>) {
+        let Some(images) = &self.images else { return };
+        for p in paths {
+            let load = || if p.ends_with(".app") { images.app_icon(p, ICON) } else { images.file(p, ICON, 2.) };
+            self.icons.entry(p.into()).or_insert_with(load);
         }
     }
 
@@ -539,6 +544,7 @@ impl Launcher {
             // Until `poll` starts the search for newly typed text, the times are the last query's.
             first_row_ms: self.first_row_ms.filter(|_| self.searched == self.typed()),
             settled_ms: self.settled_ms.filter(|_| self.searched == self.typed()),
+            icons_loaded: self.icons.values().filter(|i| i.size().is_some()).count(),
         }
     }
 }

@@ -14,12 +14,19 @@ fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
         ("Keychain Access", "/System/Library/CoreServices/Applications/Keychain Access.app"),
     ] {
         launcher.type_text(query);
-        let rows = launcher.results(query).rows;
-        assert!(rows.iter().any(|row| row.title == query && row.icon.as_deref() == Some(path)), "{query}: {rows:?}");
+        // A row shows its icon, the app's path, only once loaded, and right after launch that waits behind
+        // every app's preloaded icon.
+        launcher.wait_for(&format!("{query} at {path}"), |s| {
+            s.query == query && s.rows.iter().any(|row| row.title == query && row.icon.as_deref() == Some(path))
+        });
     }
     launcher.type_text("Safari");
     let safari: Vec<String> = launcher
-        .results("Safari")
+        .wait_for("every Safari row's icon", |s| {
+            s.query == "Safari"
+                && !s.searching
+                && s.rows.iter().filter(|r| r.title == "Safari").all(|r| r.icon.is_some())
+        })
         .rows
         .into_iter()
         .filter(|row| row.title == "Safari")
@@ -485,4 +492,15 @@ fn two_copies_with_the_same_name_are_both_listed_with_their_versions_and_paths()
     );
     launcher.type_text("calcu");
     assert_eq!(launcher.results("calcu").rows[0].subtitle, "", "a single copy is its name alone, without its path");
+}
+
+#[test]
+fn every_apps_icon_loads_at_launch_so_the_first_search_shows_it() {
+    // Books names its icon in an asset catalog, the kind seen staying blank longest.
+    let books = "/System/Applications/Books.app";
+    let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_APP_DIRS", books)).start();
+    launcher.wait_for("Books' icon to load before any search", |s| s.icons_loaded == 1);
+    launcher.type_text("Books");
+    let first = launcher.wait_for("the first rows for Books", |s| !s.rows.is_empty());
+    assert_eq!(first.rows[0].icon.as_deref(), Some(books), "{first:?}");
 }
