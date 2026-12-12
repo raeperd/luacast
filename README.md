@@ -6,6 +6,7 @@ A minimal launcher for macOS. Bring your own features.
 - Most features are Lua files you can read and change
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
 - Settings are one JSON file, `~/.luacast/config.json`
+- Option+Space opens it; `"hotkey"` in that file sets another shortcut
 
 ## Features
 
@@ -15,6 +16,10 @@ A minimal launcher for macOS. Bring your own features.
 - Open System Settings panes, by their English or Korean names, lock the screen and uninstall apps
 - Open a web address in the browser
 
+## Opening it with Command+Space
+
+Spotlight holds Command+Space. Turn off Show Spotlight search in System Settings > Keyboard > Keyboard Shortcuts > Spotlight, then set `"hotkey": "cmd+space"` in `~/.luacast/config.json`. If the shortcut is taken, the line at the bottom of the launcher names it.
+
 ## Building
 
 - Needs macOS on Apple silicon, Rust and the Xcode command line tools
@@ -23,7 +28,7 @@ A minimal launcher for macOS. Bring your own features.
 - Run the Release workflow by hand to sign and notarize the DMG without publishing it
 
 ```sh
-make run                        # builds and opens app/dist/luacast.app; then press Control+Option+Space
+make run                        # builds and opens app/dist/luacast.app; then press Option+Space
 make dev                        # debug build, run straight from cargo
 make lint                       # cargo fmt --check and clippy, as CI runs them
 make test                       # end-to-end tests against the real app; NAME=calculator for one file
