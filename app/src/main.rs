@@ -407,8 +407,7 @@ impl Launcher {
                 }
             }
             _ if up => self.select(self.selected.saturating_sub(1), tx),
-            _ if ev.key == Key::Escape && self.input.text.is_empty() => self.hide(),
-            _ if ev.key == Key::Escape => self.input.replace_text(""),
+            _ if ev.key == Key::Escape => self.hide(),
             _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),
             _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
