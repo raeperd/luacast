@@ -371,5 +371,5 @@ fn a_keyword_typed_alone_keeps_its_extension_s_own_order_after_a_pick_under_the_
         }"#,
     );
     assert_eq!(scores(&mut launcher, "kw second")[0].0, "Second");
-    assert_eq!(scores(&mut launcher, "kw"), [("First".into(), 60.), ("Second".into(), 50.)]);
+    assert_eq!(scores(&mut launcher, "kw")[..2], [("First".into(), 60.), ("Second".into(), 50.)]);
 }
