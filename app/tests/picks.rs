@@ -114,6 +114,57 @@ fn picks_are_kept_in_the_data_folder_for_the_next_start() {
     assert_eq!(scores(&mut launcher, "term"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
 }
 
+/// High (70), Mid (65) and Low (55, id 7), cut to the best two as the list would rank them.
+const CUT: &str = r#"return { search = function(q, context) return luacast.best({
+  { title = "High", score = 70, run = function() end },
+  { title = "Mid", score = 65, run = function() end },
+  { title = "Low", id = 7, score = 55, run = function() end },
+}, 2, context.picks) end }"#;
+
+#[test]
+fn a_learned_row_below_an_extension_s_cut_is_kept_and_boosted_once() {
+    let learned = serde_json::json!({ "term": { "cut.lua": { "7": { "count": 1000, "at": now() } } } });
+    for (config, expected) in [
+        ("{}", [("Low", 75.), ("High", 70.), ("Alpha", 60.), ("Beta", 50.)]),
+        (r#"{ "learn_picks": false }"#, [("High", 70.), ("Mid", 65.), ("Alpha", 60.), ("Beta", 50.)]),
+    ] {
+        let mut launcher = launcher(config, Some(learned.clone()));
+        launcher.install("cut.lua", CUT);
+        assert_eq!(scores(&mut launcher, "term"), expected.map(|(title, score)| (title.into(), score)), "{config}");
+    }
+}
+
+/// High (70), Mid (65) and Low (55, with `low` as its other fields), cut to the best two.
+fn cut(low: &str) -> String {
+    format!(
+        r#"return {{ search = function(q, context) return luacast.best({{
+  {{ title = "High", score = 70, run = function() end }},
+  {{ title = "Mid", score = 65, run = function() end }},
+  {{ title = "Low", score = 55, {low}, run = function() end }},
+}}, 2, context.picks) end }}"#
+    )
+}
+
+#[test]
+fn a_row_whose_id_cannot_name_it_is_kept_by_its_title_in_the_cut() {
+    let learned = serde_json::json!({ "term": { "cut.lua": { "Low": { "count": 1000, "at": now() } } } });
+    for id in [r#"id = """#, "id = true", "id = {}"] {
+        let mut launcher = launcher("{}", Some(learned.clone()));
+        launcher.install("cut.lua", &cut(id));
+        let expected = [("Low", 75.), ("High", 70.), ("Alpha", 60.), ("Beta", 50.)];
+        assert_eq!(scores(&mut launcher, "term"), expected.map(|(title, score)| (title.into(), score)), "{id}");
+    }
+}
+
+#[test]
+fn a_row_with_learn_false_is_not_lifted_into_the_cut() {
+    let learned = serde_json::json!({ "term": { "cut.lua": { "Low": { "count": 1000, "at": now() } } } });
+    let mut launcher = launcher("{}", Some(learned));
+    launcher.install("cut.lua", &cut("learn = false"));
+    let expected = [("High", 70.), ("Mid", 65.), ("Alpha", 60.), ("Beta", 50.)];
+    assert_eq!(scores(&mut launcher, "term"), expected.map(|(title, score)| (title.into(), score)));
+}
+
 /// A launcher with only `name` installed from `source`.
 fn with(name: &str, source: &str) -> Launcher {
     let mut launcher = Launcher::start();

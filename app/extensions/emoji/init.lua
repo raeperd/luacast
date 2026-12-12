@@ -53,7 +53,7 @@ local match, find = luacast.match, string.find
 return {
   keyword = "emoji",
   keyword_only = true,
-  search = function(q)
+  search = function(q, context)
     local tone, pins, pinned_set = tones[luacast.config.skin_tone], luacast.store.get("pins") or {}, {}
     for _, pin in ipairs(pins) do pinned_set[pin] = true end
     q = q:lower()
@@ -72,9 +72,9 @@ return {
     local matches, results = {}, {}
     for _, entry in ipairs(entries) do
       local score = match(q, entry.name, entry.phrases) or find(entry.keywords, q, 1, true) and 30
-      if score then matches[#matches + 1] = { entry = entry, score = score } end
+      if score then matches[#matches + 1] = { id = entry.char, entry = entry, score = score } end
     end
-    for i, m in ipairs(luacast.best(matches, 30)) do
+    for i, m in ipairs(luacast.best(matches, 30, context.picks)) do
       results[i] = row(m.entry, tone, pinned_set)
       results[i].score = m.score
     end

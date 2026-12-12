@@ -45,7 +45,7 @@ local panes = {
 }
 
 return {
-  search = function(q)
+  search = function(q, context)
     q = q:lower()
     if #q < 2 then return {} end
     local results = {}
@@ -57,6 +57,6 @@ return {
         }
       end
     end
-    return luacast.best(results, 5)
+    return luacast.best(results, 5, context.picks)
   end,
 }

@@ -56,7 +56,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 
 | Field | What it does |
 | --- | --- |
-| `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when a keyword was typed (`context.trigger` names which one), and `query` is then the text after it |
+| `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when a keyword was typed (`context.trigger` names which one), and `query` is then the text after it. `context.picks` maps the identity of each row the user picked for this text (its `id` as a string, else its title) to the boost luacast will add to its score, so a cut can keep it; it is empty when nothing was learned |
 | `query(query)` | Called before every search. Returns the text to search for in place of `query`, or nil to keep it |
 | `keyword` | A first word that sends the search to this extension alone |
 | `keywords` | A list of keywords (in addition to or in place of `keyword`) that route to this extension |
@@ -121,7 +121,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.url.encode(text)` | Percent-encodes text for a URL | The encoded text |
 | `luacast.confirm(message)` | Asks in a dialog with Cancel and OK | `true` for OK |
 | `luacast.open(target, how)` | Opens a path or URL as Finder would. `how` `"reveal"` shows a path in Finder and `"edit"` opens it in the text editor. `luacast://search?text=…` shows the launcher with that text, and `luacast://quit` quits | Nothing |
-| `luacast.best(rows, n)` | Picks the `n` rows the list would put first, by `score` | A list of rows |
+| `luacast.best(rows, n, picks)` | Picks the `n` rows the list would put first, by `score`, plus the boost in `picks` (a search's `context.picks`) when given; the rows' `score` stays as it was | A list of rows |
 | `luacast.forget(id)` | Forgets which texts you ran this extension's row `id` (its title when it has no `id`) for, so they no longer rank it higher | Nothing |
 
 `print` writes to luacast's error output, and `require` finds Lua files beside the extension's own. `os.exit`, `os.setlocale`, `os.execute` and `io.popen` are removed: run a program with `luacast.exec`. LuaLS type definitions (`---@meta`) are written to `~/.luacast/types/luacast.lua` on startup for editor completion and coding agents.

@@ -293,7 +293,7 @@ impl Engine {
                 return;
             }
             let boosts = engine.boosts(&query);
-            let rx = engine.ask(query, Some(seq));
+            let rx = engine.ask(query, &boosts, Some(seq));
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
                 if !engine.is_current(seq) {
@@ -342,7 +342,7 @@ impl Engine {
         let engine = self.clone();
         thread::spawn(move || {
             let boosts = engine.boosts(&query);
-            let rows = engine.ask(query, None).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
+            let rows = engine.ask(query, &boosts, None).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
             if let Some(top) = rows.min_by(rank) {
                 engine.run(&top.source, top.id, 0);
             }
@@ -356,17 +356,19 @@ impl Engine {
         let mut boosts = self.picks.boosts(query);
         let bare = query.trim();
         let extensions = self.extensions.lock().unwrap();
-        boosts.retain(|(source, _), _| {
+        boosts.retain(|source, _| {
             !extensions.get(source).is_some_and(|ext| ext.declared.keywords.iter().any(|k| k == bare))
         });
         boosts
     }
 
     /// Lets the `query` hooks rewrite the query, then asks every extension it matches for rows: one
-    /// batch arrives as each extension answers. `seq` is as in `Vm::call`.
-    fn ask(&self, mut query: String, seq: Option<u64>) -> mpsc::Receiver<Vec<snapshot::Row>> {
-        let exts: Vec<Extension> = self.extensions.lock().unwrap().values().cloned().collect();
-        for ext in exts.iter().filter(|e| e.declared.query) {
+    /// batch arrives as each extension answers, and each learns its rows' `boosts` so it can keep them
+    /// past its own cut. `seq` is as in `Vm::call`.
+    fn ask(&self, mut query: String, boosts: &picks::Boosts, seq: Option<u64>) -> mpsc::Receiver<Vec<snapshot::Row>> {
+        let exts: Vec<(String, Extension)> =
+            self.extensions.lock().unwrap().iter().map(|(n, e)| (n.clone(), e.clone())).collect();
+        for (_, ext) in exts.iter().filter(|(_, e)| e.declared.query) {
             let ((tx, rx), q) = (mpsc::channel(), query.clone());
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
@@ -378,21 +380,24 @@ impl Engine {
             query = rx.recv().ok().flatten().unwrap_or(query);
         }
         let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
-        let kw = exts.iter().any(|e| e.declared.keywords.iter().any(|k| k == first)).then_some(first);
+        let kw = exts.iter().any(|(_, e)| e.declared.keywords.iter().any(|k| k == first)).then_some(first);
         let text = if kw.is_some() { rest.trim() } else { query.trim() };
         let (tx, rx) = mpsc::channel();
-        let matching = exts.iter().filter(|e| {
+        let matching = exts.iter().filter(|(_, e)| {
             kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
                 e.declared.keywords.iter().any(|ek| ek == k)
             })
         });
-        for ext in matching {
-            let (q, has_kw, trigger, tx) = (text.to_string(), kw.is_some(), kw.map(str::to_string), tx.clone());
+        for (name, ext) in matching {
+            let mut req = json!({ "op": "search", "query": text, "keyword": kw.is_some(), "trigger": kw });
+            if let Some(picks) = boosts.get(name) {
+                req["picks"] = json!(picks);
+            }
+            let tx = tx.clone();
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
                     return;
                 }
-                let req = json!({ "op": "search", "query": q, "keyword": has_kw, "trigger": trigger });
                 if let Some(found) = vm.call(seq, req) {
                     _ = tx.send(found);
                 }

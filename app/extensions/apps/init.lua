@@ -271,7 +271,7 @@ end
 
 return {
   empty = true,
-  search = function(q)
+  search = function(q, context)
     local needle, apps = q:lower(), {}
     if q == "" then
       for _, app in ipairs(list()) do
@@ -288,7 +288,8 @@ return {
         local matched = match(q, needle, has_dot, app)
         if matched then
           app.score = matched + math.min(USAGE_BONUS_PER_OPEN * decayed(app.path), USAGE_BONUS_MAX)
-          app.rank = { -app.score, #app.name, app.name }
+          -- The engine adds the learned boost to the row's score, so only the cut counts it here.
+          app.rank = { -(app.score + (context.picks[app.path] or 0)), #app.name, app.name }
           apps[#apps + 1] = app
         end
       end
