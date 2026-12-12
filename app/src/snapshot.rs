@@ -93,6 +93,9 @@ pub struct Row {
     pub primary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Detail>,
+    /// The header a view lists the row under, shared with the rows next to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
     #[serde(default, skip_serializing)]
     pub keep_open: bool,
     #[serde(default, skip_serializing)]
