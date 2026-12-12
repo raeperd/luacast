@@ -22,6 +22,7 @@ local function row(entry, tone, pinned_set)
   local char, pinned = tone and entry.light and entry.light:gsub("🏻", tone) or entry.char, pinned_set[entry.char] == true
   return {
     title = char .. " " .. entry.name,
+    id = entry.char,
     subtitle = entry.keywords,
     run = function()
       local counts = luacast.store.get("counts") or {}

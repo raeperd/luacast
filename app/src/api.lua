@@ -586,6 +586,7 @@ local function search(query, keyword, trigger)
       source = name,
       id = next_id,
       title = title,
+      key = (type(item.id) == "string" or type(item.id) == "number") and tostring(item.id) or nil,
       subtitle = subtitle,
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,

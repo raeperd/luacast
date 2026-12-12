@@ -114,6 +114,82 @@ fn picks_are_kept_in_the_data_folder_for_the_next_start() {
     assert_eq!(scores(&mut launcher, "term"), [("Beta".into(), 65.), ("Alpha".into(), 60.)]);
 }
 
+/// A launcher with only `name` installed from `source`.
+fn with(name: &str, source: &str) -> Launcher {
+    let mut launcher = Launcher::start();
+    launcher.install(name, source);
+    launcher
+}
+
+fn rows(launcher: &mut Launcher, query: &str) -> Vec<(String, String, f64)> {
+    launcher.type_text(query);
+    let rows = launcher.results(query).rows;
+    rows.into_iter().map(|row| (row.title, row.subtitle, (row.score * 100.).round() / 100.)).collect()
+}
+
+fn pick_second(launcher: &mut Launcher, query: &str) {
+    rows(launcher, query);
+    let after = launcher.snapshot().runs_finished;
+    launcher.send("next");
+    launcher.send("enter");
+    launcher.ran(after);
+}
+
+#[test]
+fn a_row_with_an_id_keeps_its_boost_when_its_title_changes() {
+    let source = r#"return { search = function(q) return {
+  { title = "Alpha", score = 60, run = function() end },
+  { title = "Tab " .. q, id = "tab-1", score = 50, run = function() end },
+} end }"#;
+    let mut launcher = with("tabs.lua", source);
+    pick_second(&mut launcher, "Term");
+    let expected = [("Tab term".into(), "".into(), 65.), ("Alpha".into(), "".into(), 60.)];
+    assert_eq!(rows(&mut launcher, "term"), expected);
+}
+
+#[test]
+fn a_clipboard_row_has_no_id_and_takes_no_boost() {
+    let query = "clip luacast clip seeded";
+    let pick = serde_json::json!({ "count": 1000, "at": now() });
+    let learned = serde_json::json!({ query: { "clipboard": { "luacast clip seeded": pick, "1700000000": pick } } });
+    let mut launcher = Launcher::builder()
+        .command(move |command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            std::fs::write(home.join("learned.json"), learned.to_string()).unwrap();
+            std::fs::write(home.join("clipboard.json"), r#"[{"text":"luacast clip seeded","at":1700000000}]"#).unwrap();
+        })
+        .start();
+    launcher.install_bundled("clipboard");
+    launcher.type_text(query);
+    let row = launcher.results(query).rows.into_iter().find(|row| row.source == "clipboard").unwrap();
+    assert_eq!((row.title.as_str(), row.score, row.key), ("luacast clip seeded", 50., None));
+}
+
+#[test]
+fn rows_with_one_title_and_different_ids_learn_separately() {
+    let source = r#"return { search = function() return {
+  { title = "Same", subtitle = "a", id = "a", score = 50, run = function() end },
+  { title = "Same", subtitle = "b", id = 2, score = 40, run = function() end },
+} end }"#;
+    let mut launcher = with("same.lua", source);
+    pick_second(&mut launcher, "Term");
+    let expected = [("Same".into(), "b".into(), 55.), ("Same".into(), "a".into(), 50.)];
+    assert_eq!(rows(&mut launcher, "term"), expected);
+    let file = launcher.home.join("learned.json");
+    wait_until("the pick on disk", || std::fs::read_to_string(&file).is_ok_and(|s| s.contains("term")));
+    let learned: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(learned["term"]["same.lua"]["2"]["count"], 1.);
+}
+
+#[test]
+fn the_emoji_row_names_itself_by_its_character() {
+    let mut launcher = Launcher::start();
+    launcher.install_bundled("emoji");
+    launcher.type_text("emoji rocket");
+    let rocket = launcher.results("emoji rocket").rows.into_iter().next().unwrap();
+    assert_eq!((rocket.title.as_str(), rocket.key.as_deref()), ("🚀 rocket", Some("🚀")));
+}
+
 fn learned(launcher: &Launcher) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(launcher.home.join("learned.json")).unwrap()).unwrap()
 }
