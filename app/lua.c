@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <limits.h>
 #include <math.h>
 #include <poll.h>
@@ -987,32 +988,111 @@ static void resolve_workspace(void) {
     }
 }
 
+// AppKit hands out new app objects every 100 ms or so, and each answers its first message (here
+// `processIdentifier`) and then `bundleURL` with a LaunchServices round trip apiece: 10-27 ms for 95
+// apps on a refresh. A process's bundle never changes, so it is asked once and remembered by pid and
+// start time, as a later process may reuse the pid. `path` is NULL for an app without a bundle, and
+// `start` 0 when it could not be read (another user's process), which never matches. LaunchServices
+// can list a dead app for days; it is remembered too, by its place in the list (`dead_at`, one past
+// its index; 0 for a live app), as a new app may take that place without the count changing.
+struct ws_app {
+    pid_t pid;
+    uint64_t start;
+    char *path;
+    unsigned long dead_at;
+};
+static pthread_mutex_t ws_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct ws_app *ws_seen = NULL;
+static size_t ws_nseen = 0;
+static unsigned long ws_listed = 0;
+
+static int push_running_apps(lua_State *L) {
+    lua_createtable(L, 0, ws_nseen < INT_MAX ? (int)ws_nseen : INT_MAX);
+    for (size_t i = 0; i < ws_nseen; i++) {
+        if (!ws_seen[i].path) continue;
+        lua_pushinteger(L, ws_seen[i].pid);
+        lua_setfield(L, -2, ws_seen[i].path);
+    }
+    return 1;
+}
+
 static int sys_running_apps(lua_State *L) {
     pthread_once(&ws_once, resolve_workspace);
     if (!ws_cls) {
         lua_pushnil(L);
         return 1;
     }
+    pthread_mutex_lock(&ws_lock);
     void *pool = ws_pool_push();
     void *ws = ws_msg0(ws_cls, ws_shared);
     void *arr = ws ? ws_msg0(ws, ws_running) : NULL;
     unsigned long n = arr ? ws_msg_ul(arr, ws_count) : 0;
-    lua_createtable(L, 0, n < INT_MAX ? (int)n : INT_MAX);
-    for (unsigned long i = 0; i < n; i++) {
+    // As many apps listed as last time, every live one remembered still running and every dead one
+    // still in its place: none started or quit, so only a dead app's object needs a message.
+    int same = ws_seen && n == ws_listed;
+    for (size_t i = 0; same && i < ws_nseen; i++) {
+        struct proc_bsdinfo info;
+        pid_t pid = ws_seen[i].pid;
+        void *dead = ws_seen[i].dead_at ? ws_msg_idx(arr, ws_at, ws_seen[i].dead_at - 1) : NULL;
+        same = ws_seen[i].dead_at ? dead && ws_msg_int(dead, ws_pid) == pid
+            : ws_seen[i].start
+            ? proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info
+                && info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec == ws_seen[i].start
+            : kill(pid, 0) == 0 || errno == EPERM;
+    }
+    struct ws_app *apps = !same && n ? calloc(n, sizeof *apps) : NULL;
+    if (!same && n && !apps) {
+        ws_pool_pop(pool);
+        pthread_mutex_unlock(&ws_lock);
+        lua_pushnil(L);
+        return 1;
+    }
+    size_t found = 0;
+    for (unsigned long i = 0; apps && i < n; i++) {
         void *app = ws_msg_idx(arr, ws_at, i);
-        if (!app || ws_msg_bool(app, ws_term)) continue;
-        int pid = ws_msg_int(app, ws_pid);
-        if (pid <= 0 || (kill((pid_t)pid, 0) != 0 && errno != EPERM)) continue;
-        void *url = ws_msg0(app, ws_url);
-        if (!url) continue;
-        void *pobj = ws_msg0(url, ws_path);
-        const char *path = pobj ? ws_msg_cstr(pobj, ws_utf8) : NULL;
-        if (path && *path) {
-            lua_pushinteger(L, pid);
-            lua_setfield(L, -2, path);
+        int pid = app ? ws_msg_int(app, ws_pid) : 0;
+        if (pid <= 0) continue;
+        struct proc_bsdinfo info;
+        uint64_t start = 0;
+        if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info) {
+            start = info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec;
+        } else if (errno == ESRCH) {
+            apps[found++] = (struct ws_app){ pid, 0, NULL, i + 1 };
+            continue;
         }
+        size_t at = 0;
+        while (at < ws_nseen && !(start && ws_seen[at].pid == pid && ws_seen[at].start == start)) at++;
+        if (at < ws_nseen) {
+            apps[found++] = ws_seen[at];
+            ws_seen[at].path = NULL;
+            continue;
+        }
+        if (ws_msg_bool(app, ws_term) || (kill((pid_t)pid, 0) != 0 && errno != EPERM)) {
+            apps[found++] = (struct ws_app){ pid, 0, NULL, i + 1 };
+            continue;
+        }
+        void *url = ws_msg0(app, ws_url);
+        void *pobj = url ? ws_msg0(url, ws_path) : NULL;
+        const char *path = pobj ? ws_msg_cstr(pobj, ws_utf8) : NULL;
+        char *copy = path && *path ? strdup(path) : NULL;
+        if (path && *path && !copy) continue;
+        apps[found++] = (struct ws_app){ pid, start, copy, 0 };
     }
     ws_pool_pop(pool);
+    if (!same) {
+        for (size_t i = 0; i < ws_nseen; i++) free(ws_seen[i].path);
+        free(ws_seen);
+        ws_seen = apps;
+        ws_nseen = found;
+        // An app listed before it has a pid, or whose path could not be copied, is not remembered, so
+        // the next call asks again.
+        ws_listed = found == n ? n : ULONG_MAX;
+    }
+    // Built in a protected call so that running out of memory cannot unwind past the held lock.
+    lua_pushcfunction(L, push_running_apps);
+    int failed = lua_pcall(L, 0, 1, 0) != LUA_OK;
+    pthread_mutex_unlock(&ws_lock);
+    if (failed) return lua_error(L);
     return 1;
 }
 
