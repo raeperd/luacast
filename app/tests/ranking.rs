@@ -77,6 +77,49 @@ fn a_last_syllable_still_being_typed_matches_one_tier_lower() {
 }
 
 #[test]
+fn a_query_typed_in_the_wrong_layout_scores_39_down_to_34() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "layout.lua",
+        r#"return { search = function(q)
+            local scores = {}
+            for _, case in ipairs({
+                { "zkzkdhxhr", "카카오톡" }, { "dhksfy", "완료" }, { "ekfr", "닭" }, { "ekfrrhrl", "닭고기" },
+                { "Tkd", "쌍" }, { "zkzk", "카카오톡" }, { "zkzkdhx", "카카오톡" }, { "ekdr", "당근" },
+                { "zzd", "카카오톡" }, { "wleh", "네이버 지도" }, { "zkzk", "다음", { "카카오톡" } },
+                { "spwl", "네이버 지도" }, { "zkdh", "카카오톡" }, { "ㅡ먀ㅣ", "Mail" }, { "ㅅㄷ그ㅑㅜ미", "Terminal" },
+                { "ㅅㄷ그", "Terminal" }, { "ㅠㅣㅕㄷ", "Bluetooth" }, { "ㅁ", "Arc" }, { "z", "카카오톡" },
+                { "ㅡ먀ㅣé", "Mail" }, { "term", "Terminal" }, { "카카", "카카오톡" },
+            }) do
+                scores[#scores + 1] = tostring(luacast.match(case[1], case[2], case[3]))
+            end
+            scores[#scores + 1] = tostring(luacast.match("zkdh", "카카오톡", nil, true))
+            scores[#scores + 1] = tostring(luacast.match("zkxh", "카카오톡", nil, true))
+            return { { title = table.concat(scores, " ") } }
+        end }"#,
+    );
+    launcher.type_text("x");
+    launcher.listed("39 39 39 39 39 38 38 38 38 37 36 35 nil 39 39 38 38 nil nil nil 80 80 34 nil");
+}
+
+#[test]
+fn a_match_in_the_layout_typed_is_listed_above_a_wrong_layout_match() {
+    // `gc` is ㅎㅊ, `er` is ㄷㄱ and 네 is `sp` in the other layout.
+    for (query, typed, converted) in
+        [("gc", "Google Chrome", "회차별 정리"), ("er", "Docker", "당근"), ("네", "카카오네비", "Spotify")]
+    {
+        let mut launcher = Launcher::start();
+        launcher.install("typed.lua", &named(typed, 0));
+        launcher.install("converted.lua", &named(converted, 0));
+        launcher.type_text(query);
+        let snapshot = launcher.results(query);
+        let ours: Vec<&str> =
+            snapshot.titles().into_iter().filter(|title| [typed, converted].contains(title)).collect();
+        assert_eq!(ours, vec![typed, converted]);
+    }
+}
+
+#[test]
 fn best_keeps_the_rows_the_list_puts_first() {
     let mut launcher = Launcher::start();
     launcher.install(

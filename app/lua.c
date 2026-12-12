@@ -594,16 +594,68 @@ static int score_half_typed(const char *needle, size_t nlen, const char *name, s
     return best;
 }
 
+static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, const char *name, size_t namelen,
+                       int name_ascii, int has_phrases, int loose);
+static size_t qwerty_to_hangul(const char *q, size_t qlen, char *out);
+static size_t hangul_to_qwerty(const char *q, size_t qlen, char *out);
+
+// The last query converted to the other layout. Per thread, because each extension runs its own Lua state
+// on its own thread; a qlen of 0 never hits, since only queries of 2 to 40 bytes are converted.
+static _Thread_local struct {
+    size_t qlen, olen;
+    char q[40], other[120];
+} layout_cache;
+
 static int sys_match(lua_State *L) {
     size_t qlen, namelen;
     const char *q = luaL_checklstring(L, 1, &qlen);
     const char *name = luaL_checklstring(L, 2, &namelen);
     int has_phrases = lua_istable(L, 3);
     int loose = lua_isboolean(L, 4) && lua_toboolean(L, 4);
-
     int q_ascii = is_ascii_str(q, qlen);
     int name_ascii = is_ascii_str(name, namelen);
 
+    int best = score_query(L, q, qlen, q_ascii, name, namelen, name_ascii, has_phrases, loose);
+    // A query typed in the wrong layout, 2-set Korean for QWERTY or back, scores 39 down to 34: under a
+    // substring in the layout typed, since every 2- or 3-key query is also a syllable or 초성 in the other.
+    // 40 bytes: qwerty_to_hangul writes at most 3 bytes a key, and hangul_to_qwerty, through its 40-byte
+    // nfc buffer, at most 5 keys a 3-byte syllable, so the converted query fits layout_cache.other and
+    // score_query's 128-byte stack buffers.
+    if (best < 40 && qlen >= 2 && qlen <= 40 && !(q_ascii && name_ascii)) {
+        // A Hangul query converts to keys, holding an ASCII letter, and an ASCII one to jamo, led by byte E1, E3
+        // or EA to ED. score_query compares bytes, so without phrases a name holding neither cannot match.
+        int reachable = has_phrases;
+        for (size_t i = 0; i < namelen && !reachable; i++) {
+            unsigned char b = (unsigned char)name[i];
+            reachable = q_ascii ? b == 0xE1 || b == 0xE3 || (b >= 0xEA && b <= 0xED)
+                                : ascii_lower(b) >= 'a' && ascii_lower(b) <= 'z';
+        }
+        if (reachable) {
+            if (layout_cache.qlen != qlen || memcmp(layout_cache.q, q, qlen) != 0) {
+                layout_cache.olen = q_ascii ? qwerty_to_hangul(q, qlen, layout_cache.other)
+                                            : hangul_to_qwerty(q, qlen, layout_cache.other);
+                memcpy(layout_cache.q, q, qlen);
+                layout_cache.qlen = qlen;
+            }
+            if (layout_cache.olen >= 2) {
+                int s = score_query(L, layout_cache.other, layout_cache.olen, !q_ascii, name, namelen, name_ascii,
+                                    has_phrases, loose);
+                s = s == 100 ? 39 : s == 80 ? 38 : s == 60 ? 37 : s == 55 ? 36 : s == 50 ? 35
+                  : s == 40 && loose ? 34 : 0;
+                if (s > best) best = s;
+            }
+        }
+    }
+    if (best > 20 || (best == 20 && loose)) {
+        lua_pushinteger(L, best);
+        return 1;
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, const char *name, size_t namelen,
+                       int name_ascii, int has_phrases, int loose) {
     char stack_needle[128];
     char *needle = qlen <= sizeof(stack_needle) ? stack_needle : malloc(qlen + 1);
     if (!needle) return luaL_error(L, "out of memory");
@@ -706,12 +758,124 @@ static int sys_match(lua_State *L) {
     }
 
     if (needle != stack_needle) free(needle);
-    if (best > 20 || (best == 20 && loose)) {
-        lua_pushinteger(L, best);
-        return 1;
+    return best;
+}
+
+// The 2-set (두벌식) jamo on keys a..z, and on the shifted keys that type a different jamo.
+static const char QWERTY_JAMO[] = "ㅁㅠㅊㅇㄷㄹㅎㅗㅑㅓㅏㅣㅡㅜㅐㅔㅂㄱㄴㅅㅕㅍㅈㅌㅛㅋ";
+static const char SHIFTED_KEYS[] = "QWERTOP";
+static const char SHIFTED_JAMO[] = "ㅃㅉㄸㄲㅆㅒㅖ";
+
+// By vowel index, the vowel typed second in a compound vowel, whose first is HANGUL_VOWEL_BASE; 21 for none.
+static const unsigned char HANGUL_VOWEL_SECOND[21] = {
+    21, 21, 21, 21, 21, 21, 21, 21, 21, 0, 1, 20, 21, 21, 4, 5, 20, 21, 21, 20, 21,
+};
+
+static size_t emit_syllable(int L, int V, int T, char *out) {
+    if (L < 0) return V < 0 ? 0 : utf8_encode(0x314F + V, out);
+    if (V < 0) {
+        memcpy(out, HANGUL_INITIALS[L], 3);
+        return 3;
     }
-    lua_pushnil(L);
-    return 1;
+    return utf8_encode(0xAC00 + L * 588 + V * 28 + T, out);
+}
+
+// Spells an ASCII query as the 2-set IME shows it mid-typing; returns 0 when it holds no letter.
+static size_t qwerty_to_hangul(const char *q, size_t qlen, char *out) {
+    size_t n = 0;
+    int L = -1, V = -1, T = 0, letters = 0;
+    for (size_t i = 0; i < qlen; i++) {
+        const char *shifted = q[i] ? strchr(SHIFTED_KEYS, q[i]) : NULL;
+        unsigned char lower = ascii_lower((unsigned char)q[i]);
+        const char *jamo = shifted ? SHIFTED_JAMO + (shifted - SHIFTED_KEYS) * 3
+                         : lower >= 'a' && lower <= 'z' ? QWERTY_JAMO + (lower - 'a') * 3 : NULL;
+        if (!jamo) {
+            n += emit_syllable(L, V, T, out + n);
+            L = -1, V = -1, T = 0;
+            out[n++] = q[i];
+            continue;
+        }
+        letters = 1;
+        size_t pos = 0;
+        uint32_t cp = utf8_next((const unsigned char *)jamo, 3, &pos);
+        if (cp >= 0x314F) {
+            int v = (int)(cp - 0x314F), compound = -1;
+            for (int k = 0; k < 21; k++) {
+                if (HANGUL_VOWEL_BASE[k] == V && HANGUL_VOWEL_SECOND[k] == v) compound = k;
+            }
+            if (V >= 0 && T == 0 && compound >= 0) {
+                V = compound;
+            } else if (L >= 0 && V < 0) {
+                V = v;
+            } else if (T) {
+                n += emit_syllable(L, V, HANGUL_FINAL_SPLIT[T][0], out + n);
+                L = HANGUL_FINAL_SPLIT[T][1], V = v, T = 0;
+            } else {
+                n += emit_syllable(L, V, T, out + n);
+                L = -1, V = v, T = 0;
+            }
+            continue;
+        }
+        int k = 0;
+        while (memcmp(jamo, HANGUL_INITIALS[k], 3) != 0) k++;
+        int final = 0;
+        for (int t = 1; t < 28 && L >= 0 && V >= 0; t++) {
+            if (HANGUL_FINAL_SPLIT[t][0] == T && HANGUL_FINAL_SPLIT[t][1] == k) final = t;
+        }
+        if (final) {
+            T = final;
+        } else {
+            n += emit_syllable(L, V, T, out + n);
+            L = k, V = -1, T = 0;
+        }
+    }
+    n += emit_syllable(L, V, T, out + n);
+    return letters ? n : 0;
+}
+
+// The keys that type each initial, vowel and final index, and each compatibility consonant U+3131..U+314E,
+// lower-cased: a shifted key types the same letter.
+static const char HANGUL_INITIAL_KEYS[] = "rrseefaqqttdwwczxvg";
+static const char *const HANGUL_VOWEL_KEYS[21] = {
+    "k", "o", "i", "o", "j", "p", "u", "p", "h", "hk", "ho", "hl", "y", "n", "nj", "np", "nl", "b", "m", "ml", "l",
+};
+static const char *const HANGUL_FINAL_KEYS[28] = {
+    "", "r", "r", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg",
+    "a", "q", "qt", "t", "t", "d", "w", "c", "z", "x", "v", "g",
+};
+static const char *const HANGUL_CONSONANT_KEYS[30] = {
+    "r", "r", "rt", "s", "sw", "sg", "e", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg",
+    "a", "q", "q", "qt", "t", "t", "d", "w", "w", "c", "z", "x", "v", "g",
+};
+
+// Spells a Hangul query as the QWERTY keys that type it; returns 0 when it holds any other non-ASCII character.
+static size_t hangul_to_qwerty(const char *q, size_t qlen, char *out) {
+    char nfc[40];
+    size_t len = hangul_nfc(q, qlen, nfc), pos = 0, n = 0;
+    while (pos < len) {
+        uint32_t cp = utf8_next((const unsigned char *)nfc, len, &pos);
+        const char *keys[3] = { "", "", "" };
+        char initial[2] = { 0, 0 };
+        if (cp < 0x80) {
+            initial[0] = (char)cp;
+            keys[0] = initial;
+        } else if (cp >= 0xAC00 && cp <= 0xD7A3) {
+            initial[0] = HANGUL_INITIAL_KEYS[(cp - 0xAC00) / 588];
+            keys[0] = initial;
+            keys[1] = HANGUL_VOWEL_KEYS[(cp - 0xAC00) / 28 % 21];
+            keys[2] = HANGUL_FINAL_KEYS[(cp - 0xAC00) % 28];
+        } else if (cp >= 0x3131 && cp <= 0x314E) {
+            keys[0] = HANGUL_CONSONANT_KEYS[cp - 0x3131];
+        } else if (cp >= 0x314F && cp <= 0x3163) {
+            keys[0] = HANGUL_VOWEL_KEYS[cp - 0x314F];
+        } else {
+            return 0;
+        }
+        for (int k = 0; k < 3; k++) {
+            for (const char *c = keys[k]; *c; c++) out[n++] = *c;
+        }
+    }
+    return n;
 }
 
 // Lists running GUI apps via AppKit's NSWorkspace when AppKit is linked (as in luacast),
