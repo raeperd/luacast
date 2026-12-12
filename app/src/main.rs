@@ -717,12 +717,13 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if !item.subtitle.is_empty() {
                 titles = titles.child(label(&item.subtitle, small, muted));
             }
-            item_row(44., 22., i == l.selected)
+            let item_el = item_row(44., 22., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
                 .child(icon)
-                .child(titles)
-                .child(text(item.source.clone()).font(small).color(muted))
+                .child(titles);
+            // A view's rows all come from its extension, which its bar already names.
+            if l.view.is_some() { item_el } else { item_el.child(text(item.source.clone()).font(small).color(muted)) }
         },
     );
     let results = col().key("results").w_full().grow(1.).px(8.).scroll(ScrollSpec::default()).child(rows);
