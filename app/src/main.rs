@@ -36,6 +36,7 @@ pub enum Event {
     SetQuery(String),
     Refresh,
     PreloadIcons(Vec<String>),
+    OpenView(String),
 }
 
 /// What became of the live search with that sequence number. The rows are all it has found so
@@ -59,6 +60,13 @@ struct PendingConfirm {
     id: usize,
     extra: usize,
     keep_open: bool,
+}
+
+/// An extension's view, open in place of the root search.
+struct OpenView {
+    spec: snapshot::View,
+    /// What the root search held when the view opened, typed again when it closes.
+    root_query: String,
 }
 
 struct Launcher {
@@ -101,6 +109,7 @@ struct Launcher {
     // A shortcut that failed to register, kept for the status line: the "Ready" that ends loading
     // the extensions comes after the first registration and would hide it.
     hotkey_error: Option<String>,
+    view: Option<OpenView>,
 }
 
 fn main() {
@@ -150,6 +159,7 @@ fn main() {
             hotkey: None,
             hotkeys: Vec::new(),
             hotkey_error: None,
+            view: None,
         };
         if controlled {
             let control = me.clone();
@@ -279,6 +289,7 @@ impl Launcher {
                 self.search(query);
             }
             Event::PreloadIcons(paths) => self.load_icons(paths.iter().map(String::as_str)),
+            Event::OpenView(source) => self.open_view(&source),
             Event::Search(..) | Event::Status(..) => {}
         }
     }
@@ -305,7 +316,8 @@ impl Launcher {
         if typed == self.searched {
             return false;
         }
-        self.set_expanded(!typed.is_empty());
+        // A view keeps its list open while empty; the root search opens as the bar alone.
+        self.set_expanded(self.view.is_some() || !typed.is_empty());
         self.search(typed);
         true
     }
@@ -320,7 +332,26 @@ impl Launcher {
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
         }
-        self.engine.search(self.searched.clone());
+        self.engine.search(self.searched.clone(), self.view.as_ref().map(|v| v.spec.source.clone()));
+    }
+
+    fn open_view(&mut self, source: &str) {
+        let Some(spec) = self.engine.view(source) else { return };
+        self.load_icons(spec.icon.as_deref().into_iter());
+        self.view = Some(OpenView { spec, root_query: self.typed() });
+        self.set_expanded(true);
+        self.input.replace_text("");
+        self.rows.clear();
+        self.search(String::new());
+    }
+
+    fn close_view(&mut self) {
+        if let Some(view) = self.view.take() {
+            self.input.replace_text(&view.root_query);
+            self.rows.clear();
+            self.set_expanded(!view.root_query.is_empty());
+            self.search(view.root_query);
+        }
     }
 
     fn scale(&self) -> f32 {
@@ -340,6 +371,7 @@ impl Launcher {
     fn show(&mut self) {
         let cfg = config::get();
         if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
+            self.view = None;
             self.rows.clear();
             self.input.replace_text("");
             self.search(String::new());
@@ -411,6 +443,11 @@ impl Launcher {
                 }
             }
             _ if up => self.select(self.selected.saturating_sub(1), tx),
+            _ if self.view.is_some()
+                && (ev.key == Key::Escape || ev.key == Key::Backspace && self.typed().is_empty()) =>
+            {
+                self.close_view()
+            }
             _ if ev.key == Key::Escape => self.hide(),
             _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),
             _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
@@ -557,6 +594,7 @@ impl Launcher {
             first_row_ms: self.first_row_ms.filter(|_| self.searched == self.typed()),
             settled_ms: self.settled_ms.filter(|_| self.searched == self.typed()),
             icons_loaded: self.icons.values().filter(|i| i.size().is_some()).count(),
+            view: self.view.as_ref().map(|v| v.spec.clone()),
         }
     }
 }
@@ -660,7 +698,9 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let item_row = move |h, r, on| {
         row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { highlight } else { Color::TRANSPARENT })
     };
-    let hint = if launcher.welcome {
+    let hint = if let Some(open) = &launcher.view {
+        open.spec.placeholder.clone()
+    } else if launcher.welcome {
         format!("Press {} to open luacast", cfg.hotkey)
     } else {
         "Search applications and extensions…".into()
@@ -720,14 +760,33 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         status = status
             .child(label(&confirm.message, small, fg).grow(1.).align_y(Align::Center))
             .child(text("↵ Confirm · Esc Cancel").font(small).color(muted));
+    } else if let Some(open) = &launcher.view {
+        let key = |k: &str| row().h(18.).px(5.).radius(4.).center_y().fill(rule).child(label(k, small, fg));
+        let mut left = row().grow(1.).min_w(0.).gap(8.).center_y();
+        if let Some(img) = open.spec.icon.as_ref().and_then(|p| launcher.icons.get(p)).filter(|i| i.size().is_some()) {
+            left = left.child(el().size(16., 16.).pixels_fit(img.pixels(), SurfaceFit::Fit));
+        }
+        let said = if launcher.search_error { &launcher.status } else { &open.spec.title };
+        status = status.center_y().child(left.child(label(said, small, muted)));
+        if let Some(primary) = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale).map(|r| &r.primary) {
+            status = status.child(label(primary.as_deref().unwrap_or_default(), small, fg)).child(key("↵"));
+        }
+        if actions.is_some() {
+            status = status.child(label("Actions", small, muted)).child(key("⌘")).child(key("K"));
+        }
     } else {
         status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
         if actions.is_some() {
             status = status.child(text("⌘K Actions").font(small).color(muted));
         }
     }
-    let crescent = icon(&CRESCENT, 20.).mx(4.).color(muted);
-    let mut bar = row().w_full().h(52.).px(20.).gap(12.).center_y().child(crescent).child(field);
+    let lead = if launcher.view.is_some() {
+        let back = text("‹").font(TextStyle::new(26., 300.).lh(28.)).color(muted);
+        row().size(28., 28.).center().on_press(|l: &mut Launcher| l.close_view()).child(back)
+    } else {
+        icon(&CRESCENT, 20.).mx(4.).color(muted)
+    };
+    let mut bar = row().w_full().h(52.).px(20.).gap(12.).center_y().child(lead).child(field);
     if cfg.drag_to_move {
         bar = bar.window_drag();
     }
