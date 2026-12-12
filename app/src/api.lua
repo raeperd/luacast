@@ -361,6 +361,12 @@ local api = {
     refresh = function()
       effects[#effects + 1] = { kind = "refresh" }
     end,
+    preload_icons = function(paths)
+      for _, path in ipairs(type(paths) == "table" and paths or { false }) do
+        if type(path) ~= "string" then error("ui.preload_icons expects a list of paths", 0) end
+      end
+      effects[#effects + 1] = { kind = "preload_icons", paths = paths }
+    end,
   },
   fs = {
     expand = expand,

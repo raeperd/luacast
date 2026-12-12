@@ -34,6 +34,8 @@ pub struct Snapshot {
     /// Milliseconds from the start of the current search to its first rows, and to its settled list.
     pub first_row_ms: Option<f64>,
     pub settled_ms: Option<f64>,
+    /// How many of the icons asked for, by rows or `luacast.ui.preload_icons`, have finished loading.
+    pub icons_loaded: usize,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]

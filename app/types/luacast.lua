@@ -86,6 +86,7 @@
 ---@class LuacastUi
 ---@field set_query fun(text: string)
 ---@field refresh fun()
+---@field preload_icons fun(paths: string[]) Starts loading these absolute paths' icons, so rows naming them show theirs at once.
 
 ---@class LuacastFs
 ---@field expand fun(path: string): string
