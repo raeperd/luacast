@@ -614,6 +614,10 @@ local function search(query, ctx, found)
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,
       primary = type(item.primary) == "string" and item.primary or nil,
+      detail = type(item.detail) == "table" and {
+        image = type(item.detail.image) == "string" and item.detail.image or nil,
+        metadata = item.detail.metadata,
+      } or nil,
       keep_open = item.keep_open == true,
       confirm = type(item.confirm) == "string" and item.confirm or nil,
       no_learn = item.learn == false,
@@ -684,6 +688,7 @@ local declared = {
     title = view.title .. "",
     placeholder = type(view.placeholder) == "string" and view.placeholder or view.title .. "…",
     icon = default_icon,
+    layout = view.layout == "detail" and "detail" or "list",
   } or nil,
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
