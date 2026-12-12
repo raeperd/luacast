@@ -362,6 +362,14 @@ local function row(app, needle, pid)
   }
 end
 
+-- macOS takes a while to draw an app's icon, so every app's icon starts loading now rather than when
+-- its row first shows, which left the first search's rows blank.
+do
+  local paths = {}
+  for at, app in ipairs(list()) do paths[at] = app.path end
+  luacast.ui.preload_icons(paths)
+end
+
 return {
   empty = true,
   search = function(q)

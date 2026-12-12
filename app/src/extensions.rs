@@ -114,6 +114,7 @@ enum Effect {
     Notify { message: String },
     SetQuery { text: String },
     Refresh,
+    PreloadIcons { paths: Vec<String> },
 }
 
 #[derive(serde::Deserialize)]
@@ -615,6 +616,7 @@ fn apply_effects(effects: Vec<Effect>) {
             Effect::Notify { message } => crate::emit(Event::Status(None, message)),
             Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
             Effect::Refresh => crate::emit(Event::Refresh),
+            Effect::PreloadIcons { paths } => crate::emit(Event::PreloadIcons(paths)),
         }
     }
 }

@@ -104,6 +104,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.notify(message)` | Shows a message in the launcher's status bar | Nothing |
 | `luacast.ui.set_query(text)` | Shows the launcher with `text` in the search field and searches for it | Nothing |
 | `luacast.ui.refresh()` | Re-runs the current search in place | Nothing |
+| `luacast.ui.preload_icons(paths)` | Starts loading the icons at these absolute paths, so rows that name them show their icons at once. Call it at load for icons slow to draw, such as apps' | Nothing |
 | `luacast.fs.expand(path)` | Replaces a leading `~` with your home folder | The path |
 | `luacast.fs.mkdir(path)` | Creates a folder and any missing parent folders | `true` |
 | `luacast.fs.stat(path)` | Looks up a file or folder | `{ real, modified, added }`, the resolved path and two times in seconds since 1970, or nil when nothing is there |
