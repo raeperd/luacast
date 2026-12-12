@@ -9,7 +9,7 @@ The reader is the one developer of this repo, who decides from the description a
 
 1. Read `git diff origin/main... --stat`. Done when the diff fits the size `AGENTS.md` allows, or is split into a stack.
 2. Run the checks `AGENTS.md` names for the files in that stat. Done when each passed on the head commit, or you can say why one did not run.
-3. Find the visible changes: each file in the stat under `website/src`, and each file under `app/` that changes what a window draws, such as a row's text, an icon, a size or a colour. With one or more, make the pictures as [SCREENSHOTS.md](SCREENSHOTS.md) says. Done when every such file maps to a before and after pair, or the stat has none.
+3. Find the visible changes: each file in the stat under `website/src`, and each file under `app/` that changes what a window draws, such as a row's text, an icon, a size or a colour, or its motion while in use, such as a flicker, a jump or rows reordering as you type. With one or more, make the pictures as [SCREENSHOTS.md](SCREENSHOTS.md) says: a still for a look, a recording for motion. Done when every such file maps to a before and after pair, or the stat has none.
 4. Write the description in the shape below, then push the branch and open a draft pull request. Its base is main, or the layer below in a stack.
 5. Done when `gh pr checks <number>` shows every check passing, and each picture in `gh pr view <number> --json body` is a `https://github.com/user-attachments/` URL.
 
