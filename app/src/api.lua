@@ -593,6 +593,7 @@ local function search(query, ctx, found)
       icon = icon and (icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon),
       actions = actions,
       primary = type(item.primary) == "string" and item.primary or nil,
+      section = type(item.section) == "string" and item.section or nil,
       detail = type(item.detail) == "table" and {
         image = type(item.detail.image) == "string" and item.detail.image or nil,
         metadata = item.detail.metadata,

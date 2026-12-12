@@ -8,6 +8,7 @@ mod snapshot;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::BufRead;
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
@@ -279,7 +280,11 @@ impl Launcher {
                 if !rows.is_empty() && auto {
                     self.set_expanded(true);
                 }
-                (self.rows, self.searching, self.stale) = (rows, searching, false);
+                // The list keeps the key at its top in place, and a section header put above row 0 would stay out of sight.
+                if std::mem::take(&mut self.stale) && self.view.is_some() {
+                    self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
+                }
+                (self.rows, self.searching) = (rows, searching);
                 if let Some((src, id)) = pinned {
                     self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
                 }
@@ -482,7 +487,8 @@ impl Launcher {
 
     fn select(&mut self, index: usize, tx: &mut Tx) {
         (self.selected, self.menu) = (index, None);
-        tx.scroll_into_view(format!("row-{index}"));
+        // The first row's section header sits above it, and only scrolling to the top shows it.
+        if index == 0 { tx.scroll_to("results", 0., 0.) } else { tx.scroll_into_view(format!("row-{index}")) }
     }
 
     fn perform(&mut self, extra: usize) {
@@ -667,6 +673,24 @@ fn format_chord(chord: &str) -> String {
     out
 }
 
+/// A line of the result list. Each holds the index of a row: a header names that row's section.
+enum Line {
+    Header(usize),
+    Row(usize),
+}
+
+/// The rows as lines, with a header above each run of rows in the same section when `sectioned`.
+fn lines(rows: &[Row], sectioned: bool) -> Vec<Line> {
+    let mut lines = Vec::with_capacity(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        if sectioned && row.section.is_some() && (i == 0 || rows[i - 1].section != row.section) {
+            lines.push(Line::Header(i));
+        }
+        lines.push(Line::Row(i));
+    }
+    lines
+}
+
 static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
     [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
@@ -712,11 +736,23 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .on_input_key(Launcher::on_key)
         .on_input_change(|l: &mut Launcher, _| _ = l.search_typed())
         .on_submit(|l: &mut Launcher, _| l.perform(0));
+    let lines = Rc::new(lines(&launcher.rows, launcher.view.is_some()));
+    let keys = lines.clone();
     let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-        launcher.rows.len(),
+        lines.len(),
         44.,
-        |_: &Launcher, i| format!("row-{i}").into(),
-        move |l, i| {
+        move |_: &Launcher, n| match keys[n] {
+            Line::Header(i) => format!("head-{i}").into(),
+            Line::Row(i) => format!("row-{i}").into(),
+        },
+        move |l, n| {
+            let i = match lines[n] {
+                Line::Header(i) => {
+                    let title = l.rows[i].section.as_deref().unwrap_or_default();
+                    return row().w_full().h(32.).px(12.).pt(8.).center_y().child(label(title, small, muted));
+                }
+                Line::Row(i) => i,
+            };
             let item = &l.rows[i];
             let mut icon = el().size(ICON, ICON);
             if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {

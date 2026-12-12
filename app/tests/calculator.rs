@@ -180,10 +180,43 @@ fn copied_answers_are_listed_by_calc_newest_first() {
     }
     launcher.type_text("calc");
     let results = launcher.results("calc");
-    assert_eq!(calculator_rows(&results), [("9", "3 × 3"), ("4", "2 + 2")]);
+    assert_eq!(calculator_rows(&results), [("9", "3 × 3"), ("4", "2 + 2"), ("Calculator History", "")]);
     assert_eq!(results.titles()[..3], ["9", "4", "Calculator"]);
     set_clipboard("something else");
     copy_selected(&mut launcher, "9");
+}
+
+#[test]
+fn the_history_view_lists_past_answers_under_when_they_were_copied() {
+    let mut launcher = launcher_with_calculator();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let history = serde_json::json!({ "history": [
+        { "answer": "4", "expression": "2 + 2", "at": now },
+        { "answer": "₩45,167", "expression": "5500 JPY to KRW", "at": now - 800 * 86400 },
+        { "answer": "9", "expression": "3 × 3" },
+    ] });
+    std::fs::create_dir_all(launcher.data()).unwrap();
+    std::fs::write(launcher.data().join("calculator.json"), history.to_string()).unwrap();
+    launcher.send("toggle");
+    launcher.type_text("calculator history");
+    let root = launcher.listed("Calculator History");
+    let command = root.titles().iter().position(|t| *t == "Calculator History").unwrap();
+    (0..command).for_each(|_| launcher.send("next"));
+    launcher.send("enter");
+    let snapshot = launcher.wait_for("the history view", |s| s.view.is_some() && s.rows.len() == 3);
+    let placeholder = &snapshot.view.as_ref().unwrap().placeholder;
+    assert_eq!(placeholder, "Do math, convert units, or search your past calculations…");
+    assert_eq!(sections(&snapshot), [("4", "Today"), ("₩45,167", "Earlier"), ("9", "Earlier")]);
+
+    launcher.type_text("2+2");
+    let snapshot = launcher.results("2+2");
+    assert_eq!(sections(&snapshot), [("4", "Calculator"), ("4", "Today")]);
+    assert_eq!(snapshot.rows[0].primary.as_deref(), Some("Copy Answer"));
+}
+
+/// Each row's (title, section).
+fn sections(snapshot: &Snapshot) -> Vec<(&str, &str)> {
+    snapshot.rows.iter().map(|r| (r.title.as_str(), r.section.as_deref().unwrap_or_default())).collect()
 }
 
 #[test]

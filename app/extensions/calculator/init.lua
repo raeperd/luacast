@@ -1,5 +1,6 @@
 -- Answers arithmetic, percent phrases, unit and currency conversions, dates and time zones as you type.
 -- Text that is not a calculation returns nothing, so app searches stay untouched.
+-- The Calculator History view lists past answers by when they were copied, and calculates what is typed above them.
 
 local units = {
   mm = { "length", 0.001 }, cm = { "length", 0.01 }, m = { "length", 1 }, km = { "length", 1000 },
@@ -167,35 +168,67 @@ end
 
 -- An answer row. Enter copies the answer and adds it to the history, newest first, 50 at most.
 local function answer_row(answer, subtitle)
-  return { title = answer, subtitle = subtitle, score = 150, run = function()
+  return { title = answer, subtitle = subtitle, score = 150, primary = "Copy Answer", run = function()
     luacast.clipboard.write(answer)
     local history = luacast.store.get("history") or {}
     -- A currency subtitle's rates age is only true now, so the history leaves it out.
-    table.insert(history, 1, { answer = answer, expression = (subtitle:gsub(" · rates .*$", "")) })
+    table.insert(history, 1, { answer = answer, expression = (subtitle:gsub(" · rates .*$", "")), at = os.time() })
     history[51] = nil
     luacast.store.set("history", history)
   end }
 end
 
+local function answers(q)
+  local result, expr, unit = calculate(q)
+  if not result then
+    local answer, subtitle = dates(q)
+    if not answer then answer, subtitle = timezones(q) end
+    if not answer then answer, subtitle = currency(q, amount, format_number) end
+    if answer then return { answer_row(answer, subtitle) } end
+  end
+  if not result or result ~= result or result == math.huge or result == -math.huge then return {} end
+  local answer = format_number((string.format("%.10g", result):gsub("^%-0$", "0")))
+  return { answer_row(unit and answer .. " " .. unit or answer, expr) }
+end
+
+-- The history view's header for an answer copied at `at`; answers from before it was kept have none.
+local function age(at, now)
+  if not at then return "Earlier" end
+  local day, today = os.date("*t", at), os.date("*t", now)
+  if day.year == today.year and day.yday == today.yday then return "Today" end
+  if now - at < 7 * 86400 then return "This Week" end
+  if day.year == today.year and day.month == today.month then return "This Month" end
+  return day.year == today.year and "This Year" or "Earlier"
+end
+
+-- Text as compared with what is typed: `2+2` finds the stored `2 + 2`, and `3*3` finds `3 × 3`.
+local function plain(text) return (text:lower():gsub("×", "*"):gsub("%s", "")) end
+
+-- Past answers whose answer or expression holds `q`, newest first.
+local function history(q, sectioned)
+  local rows, now, q = {}, os.time(), plain(q)
+  for _, entry in ipairs(luacast.store.get("history") or {}) do
+    if q == "" or plain(entry.answer):find(q, 1, true) or plain(entry.expression):find(q, 1, true) then
+      rows[#rows + 1] = {
+        title = entry.answer, subtitle = entry.expression, copy = entry.answer, primary = "Copy Answer",
+        section = sectioned and age(entry.at, now) or nil,
+      }
+    end
+  end
+  return rows
+end
+
 return {
   keyword = "calc",
-  search = function(q)
-    if q == "" then
-      local rows = {}
-      for _, entry in ipairs(luacast.store.get("history") or {}) do
-        rows[#rows + 1] = { title = entry.answer, subtitle = entry.expression, copy = entry.answer }
-      end
-      return rows
-    end
-    local result, expr, unit = calculate(q)
-    if not result then
-      local answer, subtitle = dates(q)
-      if not answer then answer, subtitle = timezones(q) end
-      if not answer then answer, subtitle = currency(q, amount, format_number) end
-      if answer then return { answer_row(answer, subtitle) } end
-    end
-    if not result or result ~= result or result == math.huge or result == -math.huge then return {} end
-    local answer = format_number((string.format("%.10g", result):gsub("^%-0$", "0")))
-    return { answer_row(unit and answer .. " " .. unit or answer, expr) }
+  view = {
+    title = "Calculator History",
+    placeholder = "Do math, convert units, or search your past calculations…",
+  },
+  search = function(q, ctx)
+    if not ctx.view then return q == "" and history("") or answers(q) end
+    local rows = q == "" and {} or answers(q)
+    for _, row in ipairs(rows) do row.section = "Calculator" end
+    for _, row in ipairs(history(q, true)) do rows[#rows + 1] = row end
+    return rows
   end,
 }
