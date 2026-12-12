@@ -672,12 +672,16 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {
                 icon = icon.pixels_fit(img.pixels(), SurfaceFit::Fit);
             }
-            let titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
+            let mut titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
+            // An empty subtitle still takes a line's height and would push the title above the row's middle.
+            if !item.subtitle.is_empty() {
+                titles = titles.child(label(&item.subtitle, small, muted));
+            }
             item_row(44., 22., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
                 .child(icon)
-                .child(titles.child(label(&item.subtitle, small, muted)))
+                .child(titles)
                 .child(text(item.source.clone()).font(small).color(muted))
         },
     );

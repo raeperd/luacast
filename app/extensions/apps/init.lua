@@ -337,9 +337,12 @@ local function actions(app, pid)
 end
 
 local function row(app, needle, pid)
-  local subtitle = { app.path }
-  if app.duplicate and app.bundle.version then table.insert(subtitle, 1, app.bundle.version) end
-  if app.alias then table.insert(subtitle, 1, app.alias) end
+  -- A row is the app's name alone; only two copies of one app need their version and path to tell them apart.
+  local subtitle = { app.alias }
+  if app.duplicate then
+    if app.bundle.version then subtitle[#subtitle + 1] = app.bundle.version end
+    subtitle[#subtitle + 1] = app.path
+  end
   return {
     title = app.name, subtitle = table.concat(subtitle, " · "), icon = app.path,
     score = app.score, actions = actions(app, pid),
