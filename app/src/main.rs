@@ -80,7 +80,6 @@ struct Launcher {
     /// `rows` are the previous query's, left on screen until the new search finds its first rows,
     /// so typing does not flash an empty list. They cannot be run.
     stale: bool,
-    empty_rows: bool,
     selected: usize,
     menu: Option<usize>,
     confirming: Option<PendingConfirm>,
@@ -131,14 +130,13 @@ fn main() {
             settled_ms: None,
             rows: Vec::new(),
             stale: false,
-            empty_rows: false,
             selected: 0,
             menu: None,
             confirming: None,
             visible: false,
             active: false,
             hidden_at: None,
-            expanded: true,
+            expanded: false,
             placed: None,
             welcome: false,
             dark: Cell::new(true),
@@ -255,19 +253,9 @@ impl Launcher {
                         self.icons.entry(icon.into()).or_insert_with(|| load(icon));
                     }
                 }
-                let auto = !config::get().compact;
-                if !rows.is_empty() && auto {
-                    self.set_expanded(true);
-                }
                 (self.rows, self.searching, self.stale) = (rows, searching, false);
                 if let Some((src, id)) = pinned {
                     self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
-                }
-                if !searching && self.searched.is_empty() {
-                    self.empty_rows = !self.rows.is_empty();
-                    if !self.empty_rows && auto {
-                        self.set_expanded(false);
-                    }
                 }
             }
             Event::Status(seq, msg) if seq.is_none_or(|s| self.engine.is_current(s)) => {
@@ -299,14 +287,12 @@ impl Launcher {
         if typed == self.searched {
             return false;
         }
+        self.set_expanded(!typed.is_empty());
         self.search(typed);
         true
     }
 
     fn search(&mut self, query: String) {
-        if !query.is_empty() {
-            self.set_expanded(true);
-        }
         (self.selected, self.menu, self.confirming, self.searched, self.searching, self.stale) =
             (0, None, None, query, true, true);
         (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
@@ -342,7 +328,7 @@ impl Launcher {
         }
         (self.input.focused, self.visible) = (true, true);
         self.placed = Placement::choose(&cfg);
-        self.expanded = !self.input.text.is_empty() || (!cfg.compact && self.empty_rows);
+        self.expanded = !self.input.text.is_empty();
         self.place();
         self.me.show();
         self.me.focus();
@@ -400,8 +386,8 @@ impl Launcher {
             return true;
         }
         match () {
+            _ if down && !self.expanded => self.set_expanded(true),
             _ if down => {
-                self.set_expanded(true);
                 if self.selected + 1 < self.rows.len() {
                     self.select(self.selected + 1, tx);
                 }

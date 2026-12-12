@@ -66,7 +66,9 @@ fn cmd_comma_opens_the_config_file_in_the_editor() {
 fn cmd_digit_opens_that_row_of_an_empty_search() {
     let mut launcher = Launcher::builder().opened(&["Calculator.app", "Activity Monitor.app"]).start();
     launcher.send("toggle");
-    let snapshot = launcher.wait_for("two suggestions", |s| s.rows.len() == 2 && !s.searching);
+    launcher.wait_for("two suggestions", |s| s.rows.len() == 2 && !s.searching);
+    launcher.send("key down");
+    let snapshot = launcher.wait_for("the suggestions listed", |s| s.expanded);
     launcher.send("key cmd+2");
     launcher.wait_for("the launcher to close", |s| !s.visible);
     let opened = launcher.opened();
@@ -200,20 +202,6 @@ fn search_hotkeys_set_while_running_register_and_go() {
 }
 
 #[test]
-fn a_compact_launcher_grows_once_there_is_text_or_down() {
-    let mut launcher = Launcher::builder().config(r#"{ "window_mode": "compact" }"#).start();
-    launcher.send("toggle");
-    launcher.wait_for("the compact launcher", |s| s.visible && !s.expanded);
-    launcher.type_text("calc");
-    launcher.wait_for("the full list", |s| s.expanded && s.titles().contains(&"Calculator"));
-    launcher.send("toggle");
-    launcher.send("toggle");
-    launcher.wait_for("the compact launcher again", |s| s.visible && !s.expanded);
-    launcher.send("key down");
-    launcher.wait_for("the full list", |s| s.expanded);
-}
-
-#[test]
 fn a_launcher_with_nothing_to_suggest_is_just_its_search_field() {
     // A first launch: no favorites and no apps opened yet, so an empty search lists nothing.
     let mut launcher = Launcher::start();
@@ -227,16 +215,19 @@ fn a_launcher_with_nothing_to_suggest_is_just_its_search_field() {
 }
 
 #[test]
-fn a_launcher_with_suggestions_opens_with_its_list() {
+fn a_launcher_with_suggestions_opens_as_its_search_field_until_text_or_down() {
     let mut launcher = Launcher::builder().opened(&["Calendar.app"]).start();
     launcher.send("toggle");
-    launcher.wait_for("the suggestions", |s| s.visible && s.expanded && s.titles() == ["Calendar"]);
+    let opened = launcher.wait_for("the suggestions", |s| s.visible && !s.searching && s.titles() == ["Calendar"]);
+    assert!(!opened.expanded);
     launcher.type_text("calc");
-    launcher.wait_for("the typed search", |s| s.titles().contains(&"Calculator"));
-    launcher.send("toggle");
-    launcher.send("toggle");
-    // It opens at the size the last empty search left it, before this one is done.
-    assert!(launcher.snapshot().expanded);
+    let grown = launcher.wait_for("the full list", |s| s.expanded && s.titles().contains(&"Calculator"));
+    assert_eq!(grown.position, opened.position, "the bar keeps its place as the list opens under it");
+    launcher.type_text("");
+    launcher.wait_for("just the search field again", |s| s.query.is_empty() && !s.searching && !s.expanded);
+    launcher.send("key down");
+    let listed = launcher.wait_for("the suggestions listed", |s| s.expanded);
+    assert_eq!((listed.titles(), listed.selected), (vec!["Calendar"], 0), "down shows the list from its first row");
 }
 
 #[test]
@@ -329,10 +320,10 @@ fn a_dragged_launcher_opens_where_it_was_left() {
 }
 
 #[test]
-fn a_compact_launcher_dragged_then_grown_opens_where_it_was_left() {
-    let mut launcher = Launcher::builder().config(r#"{ "window_mode": "compact", "drag_to_move": true }"#).start();
+fn a_launcher_dragged_then_grown_opens_where_it_was_left() {
+    let mut launcher = Launcher::builder().config(r#"{ "drag_to_move": true }"#).start();
     launcher.send("toggle");
-    let opened = launcher.wait_for("the compact launcher", |s| s.visible && !s.expanded);
+    let opened = launcher.wait_for("the search field alone", |s| s.visible && !s.expanded);
     assert_ne!(opened.position, Some([140., 160.]));
     launcher.send("drag 140 160");
     launcher.type_text("calc");
