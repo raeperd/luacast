@@ -41,6 +41,7 @@ const SCHEMA: &[(&str, Kind)] = &[
     ("disabled", Kind::Strings),
     ("aliases", Kind::StringMap),
     ("hotkeys", Kind::Actions),
+    ("learn_picks", Kind::Boolean),
 ];
 
 pub enum Theme {
@@ -59,6 +60,7 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub drag_to_move: bool,
     pub clipboard_history: bool,
+    pub learn_picks: bool,
     pub disabled: HashSet<String>,
     raw: Arc<Raw>,
 }
@@ -107,6 +109,7 @@ fn parse(raw: Raw) -> Settings {
         launch_at_login: flag("launch_at_login", false),
         drag_to_move: flag("drag_to_move", false),
         clipboard_history: flag("clipboard_history", true),
+        learn_picks: flag("learn_picks", true),
         disabled: disabled.filter_map(|v| v.as_str().map(str::to_string)).collect(),
         raw: Arc::new(raw),
     }
