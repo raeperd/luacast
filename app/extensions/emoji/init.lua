@@ -1,5 +1,5 @@
 -- `emoji <text>` lists matching emoji and symbols; Enter pastes the character into the app in front.
--- `emoji` alone lists the pinned emoji, then the most used ones.
+-- `emoji` alone lists the pinned emoji, then the most used ones; the Search Emoji & Symbols view lists every one after them.
 local entries, by_char = {}, {}
 for _, list in ipairs({ require("data"), require("symbols") }) do
   for _, item in ipairs(list) do
@@ -27,6 +27,7 @@ local function row(entry, tone, pinned_set)
   return {
     title = char .. " " .. entry.name,
     subtitle = entry.keywords,
+    primary = "Paste",
     run = function()
       local counts = luacast.store.get("counts") or {}
       counts[entry.char] = (counts[entry.char] or 0) + 1
@@ -56,7 +57,8 @@ local match, find = luacast.match, string.find
 return {
   keyword = "emoji",
   keyword_only = true,
-  search = function(q)
+  view = { title = "Search Emoji & Symbols" },
+  search = function(q, ctx)
     local tone, pins, pinned_set = tones[luacast.config.skin_tone], luacast.store.get("pins") or {}, {}
     for _, pin in ipairs(pins) do pinned_set[pin] = true end
     q = q:lower()
@@ -69,7 +71,14 @@ return {
         if by_char[char] and not shown[char] then used[#used + 1] = { char = char, count = count } end
       end
       table.sort(used, function(a, b) return a.count > b.count or a.count == b.count and a.char < b.char end)
-      for i = 1, math.min(#used, 30) do results[#results + 1] = row(by_char[used[i].char], tone, pinned_set) end
+      for i = 1, math.min(#used, 30) do
+        results[#results + 1], shown[used[i].char] = row(by_char[used[i].char], tone, pinned_set), true
+      end
+      if ctx.view then
+        for _, entry in ipairs(entries) do
+          if not shown[entry.char] then results[#results + 1] = row(entry, tone, pinned_set) end
+        end
+      end
       return results
     end
     local matches, results = {}, {}

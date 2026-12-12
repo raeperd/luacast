@@ -34,6 +34,7 @@ pub enum Event {
     Link(String),
     SetQuery(String),
     Refresh,
+    OpenView(String),
 }
 
 /// What became of the live search with that sequence number. The rows are all it has found so
@@ -57,6 +58,13 @@ struct PendingConfirm {
     id: usize,
     extra: usize,
     keep_open: bool,
+}
+
+/// An extension's view, open in place of the root search.
+struct OpenView {
+    spec: snapshot::View,
+    /// What the root search held when the view opened, typed again when it closes.
+    root_query: String,
 }
 
 struct Launcher {
@@ -97,6 +105,7 @@ struct Launcher {
     shortcuts: Vec<ShortcutId>,
     hotkey: Option<String>,
     hotkeys: Vec<String>,
+    view: Option<OpenView>,
 }
 
 fn main() {
@@ -146,6 +155,7 @@ fn main() {
             shortcuts: Vec::new(),
             hotkey: None,
             hotkeys: Vec::new(),
+            view: None,
         };
         if controlled {
             let control = me.clone();
@@ -282,6 +292,7 @@ impl Launcher {
                 let query = self.typed();
                 self.search(query);
             }
+            Event::OpenView(source) => self.open_view(&source),
             Event::Search(..) | Event::Status(..) => {}
         }
     }
@@ -316,7 +327,27 @@ impl Launcher {
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
         }
-        self.engine.search(self.searched.clone());
+        self.engine.search(self.searched.clone(), self.view.as_ref().map(|v| v.spec.source.clone()));
+    }
+
+    fn open_view(&mut self, source: &str) {
+        let Some(spec) = self.engine.view(source) else { return };
+        if let (Some(icon), Some(images)) = (&spec.icon, &self.images) {
+            self.icons.entry(icon.clone()).or_insert_with(|| images.file(icon, ICON, 2.));
+        }
+        self.view = Some(OpenView { spec, root_query: self.typed() });
+        self.set_expanded(true);
+        self.input.replace_text("");
+        self.rows.clear();
+        self.search(String::new());
+    }
+
+    fn close_view(&mut self) {
+        if let Some(view) = self.view.take() {
+            self.input.replace_text(&view.root_query);
+            self.rows.clear();
+            self.search(view.root_query);
+        }
     }
 
     fn scale(&self) -> f32 {
@@ -336,6 +367,7 @@ impl Launcher {
     fn show(&mut self) {
         let cfg = config::get();
         if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
+            self.view = None;
             self.rows.clear();
             self.input.replace_text("");
             self.search(String::new());
@@ -407,6 +439,11 @@ impl Launcher {
                 }
             }
             _ if up => self.select(self.selected.saturating_sub(1), tx),
+            _ if self.view.is_some()
+                && (ev.key == Key::Escape || ev.key == Key::Backspace && self.typed().is_empty()) =>
+            {
+                self.close_view()
+            }
             _ if ev.key == Key::Escape && self.input.text.is_empty() => self.hide(),
             _ if ev.key == Key::Escape => self.input.replace_text(""),
             _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),
@@ -550,6 +587,7 @@ impl Launcher {
             // Until `poll` starts the search for newly typed text, the times are the last query's.
             first_row_ms: self.first_row_ms.filter(|_| self.searched == self.typed()),
             settled_ms: self.settled_ms.filter(|_| self.searched == self.typed()),
+            view: self.view.as_ref().map(|v| v.spec.clone()),
         }
     }
 }
@@ -645,7 +683,9 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let item_row = move |h, r, on| {
         row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { rule } else { Color::TRANSPARENT })
     };
-    let hint = if launcher.welcome {
+    let hint = if let Some(open) = &launcher.view {
+        open.spec.placeholder.clone()
+    } else if launcher.welcome {
         format!("Press {} to open luacast", cfg.hotkey)
     } else {
         "Search applications and extensions…".into()
@@ -677,12 +717,13 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if !item.subtitle.is_empty() {
                 titles = titles.child(label(&item.subtitle, small, muted));
             }
-            item_row(44., 22., i == l.selected)
+            let item_el = item_row(44., 22., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
                 .child(icon)
-                .child(titles)
-                .child(text(item.source.clone()).font(small).color(muted))
+                .child(titles);
+            // A view's rows all come from its extension, which its bar already names.
+            if l.view.is_some() { item_el } else { item_el.child(text(item.source.clone()).font(small).color(muted)) }
         },
     );
     let results = col().key("results").w_full().grow(1.).px(8.).scroll(ScrollSpec::default()).child(rows);
@@ -705,6 +746,20 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         status = status
             .child(label(&confirm.message, small, fg).grow(1.).align_y(Align::Center))
             .child(text("↵ Confirm · Esc Cancel").font(small).color(muted));
+    } else if let Some(open) = &launcher.view {
+        let key = |k: &str| row().h(18.).px(5.).radius(4.).center_y().fill(rule).child(label(k, small, fg));
+        let mut left = row().grow(1.).min_w(0.).gap(8.).center_y();
+        if let Some(img) = open.spec.icon.as_ref().and_then(|p| launcher.icons.get(p)).filter(|i| i.size().is_some()) {
+            left = left.child(el().size(16., 16.).pixels_fit(img.pixels(), SurfaceFit::Fit));
+        }
+        let said = if launcher.search_error { &launcher.status } else { &open.spec.title };
+        status = status.center_y().child(left.child(label(said, small, muted)));
+        if let Some(primary) = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale).map(|r| &r.primary) {
+            status = status.child(label(primary.as_deref().unwrap_or_default(), small, fg)).child(key("↵"));
+        }
+        if actions.is_some() {
+            status = status.child(label("Actions", small, muted)).child(key("⌘")).child(key("K"));
+        }
     } else {
         status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
         if actions.is_some() {
@@ -717,8 +772,13 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .radius(10.)
         .fill(on_bar)
         .child(el().absolute(5.4, -0.5).size(16.9, 16.9).radius(8.45).fill(bar_fill));
-    let pill =
-        row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(crescent).child(field);
+    let lead = if launcher.view.is_some() {
+        let back = text("‹").font(TextStyle::new(26., 300.).lh(28.)).color(on_bar);
+        row().size(28., 28.).center().on_press(|l: &mut Launcher| l.close_view()).child(back)
+    } else {
+        crescent
+    };
+    let pill = row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(lead).child(field);
     let mut bar = row().w_full().px(8.).py(6.).child(pill);
     if cfg.drag_to_move {
         bar = bar.window_drag();
