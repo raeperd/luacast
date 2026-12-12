@@ -4,6 +4,7 @@
 ---@field keyword boolean `true` when the search matched one of this extension's keywords.
 ---@field trigger? string The matched keyword when `keyword` is `true`.
 ---@field view boolean `true` when the search comes from this extension's open view; `keyword` is then `true` too.
+---@field filter? string In a view with `filters`, the chosen one.
 
 ---@class LuacastCopy
 ---@field kind "text" | "file" | "image"
@@ -37,11 +38,13 @@
 
 ---@class LuacastDetail
 ---@field image? string An image file, shown as it is, or any other path, shown by its Finder icon.
+---@field text? string Text shown in place of the image, such as a copied note.
 ---@field metadata? string[][] `{ label, value }` lines under the image.
 
 ---@class LuacastView
 ---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view.
 ---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
+---@field filters? string[] Choices of a dropdown beside the search field, opened with `⌘P`; the first, chosen when the view opens, should list everything. The search gets the chosen one as `context.filter`.
 ---@field layout? "list" | "detail" | "grid" `"detail"` puts a pane beside the list that shows the selected row's `detail`; `"grid"` shows rows as square cells of their `glyph`, 8 to a line, with each section's size beside its header (default `"list"`).
 
 ---@class LuacastExtension

@@ -48,6 +48,12 @@ pub struct View {
     pub icon: Option<String>,
     #[serde(default)]
     pub layout: Layout,
+    /// The filter dropdown's choices; the first lists everything.
+    #[serde(default)]
+    pub filters: Vec<String>,
+    /// The chosen filter, an index into `filters`.
+    #[serde(default)]
+    pub filter: usize,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
@@ -66,6 +72,8 @@ pub enum Layout {
 pub struct Detail {
     /// An image file, shown as it is, or any other path, shown by its Finder icon.
     pub image: Option<String>,
+    /// Text shown in place of the image, such as a copied note.
+    pub text: Option<String>,
     /// (label, value) lines.
     #[serde(default)]
     pub metadata: Vec<(String, String)>,

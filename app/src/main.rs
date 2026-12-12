@@ -114,6 +114,8 @@ struct Launcher {
     hotkey: Option<String>,
     hotkeys: Vec<String>,
     view: Option<OpenView>,
+    /// The highlighted choice while the view's filter dropdown is open.
+    filter_menu: Option<usize>,
 }
 
 fn main() {
@@ -165,6 +167,7 @@ fn main() {
             hotkey: None,
             hotkeys: Vec::new(),
             view: None,
+            filter_menu: None,
         };
         if controlled {
             let control = me.clone();
@@ -346,7 +349,7 @@ impl Launcher {
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
         }
-        self.engine.search(self.searched.clone(), self.view.as_ref().map(|v| v.spec.source.clone()));
+        self.engine.search(self.searched.clone(), self.view.as_ref().map(|v| v.spec.clone()));
     }
 
     fn open_view(&mut self, source: &str) {
@@ -361,7 +364,16 @@ impl Launcher {
         self.search(String::new());
     }
 
+    fn choose_filter(&mut self, filter: usize) {
+        if let Some(view) = &mut self.view {
+            (view.spec.filter, self.filter_menu) = (filter, None);
+            let query = self.typed();
+            self.search(query);
+        }
+    }
+
     fn close_view(&mut self) {
+        self.filter_menu = None;
         if let Some(view) = self.view.take() {
             self.input.replace_text(&view.root_query);
             self.rows.clear();
@@ -413,8 +425,8 @@ impl Launcher {
         if let Some(p) = &self.placed {
             p.hidden();
         }
-        (self.menu, self.confirming, self.hidden_at, self.visible, self.welcome) =
-            (None, None, Some(Instant::now()), false, false);
+        (self.menu, self.filter_menu, self.confirming, self.hidden_at, self.visible, self.welcome) =
+            (None, None, None, Some(Instant::now()), false, false);
         self.me.hide();
     }
 
@@ -433,6 +445,17 @@ impl Launcher {
         }
         let ctrl = |c| ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt && matches!(&ev.key, Key::Text(t) if t == c);
         let (down, up) = (ev.key == Key::Down || ctrl("n"), ev.key == Key::Up || ctrl("p"));
+        let filters = self.view.as_ref().map_or(0, |v| v.spec.filters.len());
+        if let Some(i) = self.filter_menu {
+            match () {
+                _ if down => self.filter_menu = Some((i + 1).min(filters - 1)),
+                _ if up => self.filter_menu = Some(i.saturating_sub(1)),
+                _ if ev.key == Key::Enter => self.choose_filter(i),
+                _ if ev.key == Key::Escape || ev.is_command('p') => self.filter_menu = None,
+                _ => return false,
+            }
+            return true;
+        }
         if let Some(i) = self.menu {
             match () {
                 _ if down => self.menu = Some((i + 1).min(self.actions().map_or(0, |a| a.len() - 1))),
@@ -480,6 +503,9 @@ impl Launcher {
             _ if ev.key == Key::Escape && self.input.text.is_empty() => self.hide(),
             _ if ev.key == Key::Escape => self.input.replace_text(""),
             _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),
+            _ if ev.is_command('p') && filters > 0 => {
+                (self.menu, self.filter_menu) = (None, self.view.as_ref().map(|v| v.spec.filter));
+            }
             _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
                 self.hide();
@@ -845,12 +871,18 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             col().key("detail").grow(1.).min_w(0.).h_full().px(16.).gap(4.).border_sides([0., 0., 0., 1.], rule);
         let shown = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale);
         if let Some(detail) = shown.and_then(|r| r.detail.as_ref()) {
-            let preview = detail.image.as_ref().and_then(|p| launcher.previews.get(p)).filter(|i| i.size().is_some());
-            let mut picture = el().size(PREVIEW, PREVIEW);
-            if let Some(img) = preview {
-                picture = picture.pixels_fit(img.pixels(), SurfaceFit::Fit);
+            if let Some(note) = &detail.text {
+                let note = text(note.clone()).font(small).color(fg).wrap().max_lines(7);
+                pane = pane.child(col().w_full().h(PREVIEW + 24.).py(8.).child(note));
+            } else {
+                let preview =
+                    detail.image.as_ref().and_then(|p| launcher.previews.get(p)).filter(|i| i.size().is_some());
+                let mut picture = el().size(PREVIEW, PREVIEW);
+                if let Some(img) = preview {
+                    picture = picture.pixels_fit(img.pixels(), SurfaceFit::Fit);
+                }
+                pane = pane.child(row().w_full().h(PREVIEW + 24.).center().child(picture));
             }
-            pane = pane.child(row().w_full().h(PREVIEW + 24.).center().child(picture));
             pane = pane.child(row().h(24.).center_y().child(label("Metadata", small, muted)));
             for (i, (key, value)) in detail.metadata.iter().enumerate() {
                 let line = row().w_full().h(26.).px(8.).gap(12.).radius(6.).center_y().justify_between();
@@ -861,6 +893,15 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         body = body.child(row().w_full().grow(1.).min_h(0.).child(results.w(260.).h_full()).child(pane));
     } else {
         body = body.child(results.w_full().grow(1.));
+    }
+    if let (Some(chosen), Some(open)) = (launcher.filter_menu, &launcher.view) {
+        let menu = box_(16.).key("filters").pin(None, Some(0.), Some(16.), None).w(220.).px(4.).py(4.);
+        let menu = open.spec.filters.iter().enumerate().fold(menu, |m, (i, f)| {
+            let check = if i == open.spec.filter { "✓" } else { "" };
+            let item = item_row(26., 13., i == chosen).gap(8.).on_press(move |l: &mut Launcher| l.choose_filter(i));
+            m.child(item.child(label(f, small, fg).grow(1.)).child(label(check, small, muted)))
+        });
+        body = body.child(menu);
     }
     let actions = launcher.actions();
     if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
@@ -918,7 +959,13 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     } else {
         crescent
     };
-    let pill = row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(lead).child(field);
+    let mut pill =
+        row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(lead).child(field);
+    if let Some(chosen) = launcher.view.as_ref().and_then(|v| v.spec.filters.get(v.spec.filter)) {
+        let open = |l: &mut Launcher| l.filter_menu = l.view.as_ref().map(|v| v.spec.filter);
+        let dropdown = row().h(28.).px(10.).gap(6.).radius(14.).center_y().on_press(open);
+        pill = pill.child(dropdown.child(label(chosen, normal, on_bar)).child(label("⌄", normal, on_bar)));
+    }
     let mut bar = row().w_full().px(8.).py(6.).child(pill);
     if cfg.drag_to_move {
         bar = bar.window_drag();
