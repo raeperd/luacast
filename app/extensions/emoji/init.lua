@@ -1,7 +1,10 @@
 -- `emoji <text>` lists matching emoji and symbols; Enter pastes the character into the app in front.
--- `emoji` alone lists the pinned emoji, then the most used ones; the Search Emoji & Symbols view lists every one after them.
+-- `emoji` alone lists the pinned emoji, then the most used ones. The Search Emoji & Symbols view shows them
+-- as a grid, then every emoji under its Unicode group.
+local function title_case(text) return (text:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b end)) end
+
 local entries, by_char = {}, {}
-for _, list in ipairs({ require("data"), require("symbols") }) do
+for n, list in ipairs({ require("data"), require("symbols") }) do
   for _, item in ipairs(list) do
     local kw, phrases = item[3], nil
     if kw:find("-", 1, true) then
@@ -10,7 +13,9 @@ for _, list in ipairs({ require("data"), require("symbols") }) do
     else
       phrases = { kw }
     end
-    local entry = { char = item[1], name = item[2], keywords = kw, light = item[4], phrases = phrases }
+    -- An emoji's keywords start with its Unicode group, such as `smileys & emotion`, and end with its subgroup.
+    local group = n == 1 and title_case(kw:match("^(.*) %S+$") or kw) or "More Symbols"
+    local entry = { char = item[1], name = item[2], keywords = kw, light = item[4], phrases = phrases, group = group }
     entries[#entries + 1], by_char[entry.char] = entry, entry
   end
 end
@@ -22,10 +27,13 @@ end
 local tones = { light = "🏻", ["medium-light"] = "🏼", medium = "🏽", ["medium-dark"] = "🏾", dark = "🏿" }
 
 -- Pins and use counts are kept by the emoji without a skin tone, so changing the tone keeps them.
-local function row(entry, tone, pinned_set)
+-- A `section` makes the row a grid cell of the view.
+local function row(entry, tone, pinned_set, section)
   local char, pinned = tone and entry.light and entry.light:gsub("🏻", tone) or entry.char, pinned_set[entry.char] == true
   return {
-    title = char .. " " .. entry.name,
+    title = section and title_case(entry.name) or char .. " " .. entry.name,
+    glyph = section and char or nil,
+    section = section,
     subtitle = entry.keywords,
     primary = "Paste",
     run = function()
@@ -57,27 +65,29 @@ local match, find = luacast.match, string.find
 return {
   keyword = "emoji",
   keyword_only = true,
-  view = { title = "Search Emoji & Symbols" },
+  view = { title = "Search Emoji & Symbols", layout = "grid" },
   search = function(q, ctx)
+    local view = ctx.view
     local tone, pins, pinned_set = tones[luacast.config.skin_tone], luacast.store.get("pins") or {}, {}
     for _, pin in ipairs(pins) do pinned_set[pin] = true end
     q = q:lower()
     if q == "" then
       local results, shown, used = {}, {}, {}
       for _, char in ipairs(pins) do
-        if by_char[char] then results[#results + 1], shown[char] = row(by_char[char], tone, pinned_set), true end
+        if by_char[char] then
+          results[#results + 1], shown[char] = row(by_char[char], tone, pinned_set, view and "Pinned"), true
+        end
       end
       for char, count in pairs(luacast.store.get("counts") or {}) do
         if by_char[char] and not shown[char] then used[#used + 1] = { char = char, count = count } end
       end
       table.sort(used, function(a, b) return a.count > b.count or a.count == b.count and a.char < b.char end)
-      for i = 1, math.min(#used, 30) do
-        results[#results + 1], shown[used[i].char] = row(by_char[used[i].char], tone, pinned_set), true
+      -- Two lines of the grid.
+      for i = 1, math.min(#used, view and 16 or 30) do
+        results[#results + 1] = row(by_char[used[i].char], tone, pinned_set, view and "Frequently Used")
       end
-      if ctx.view then
-        for _, entry in ipairs(entries) do
-          if not shown[entry.char] then results[#results + 1] = row(entry, tone, pinned_set) end
-        end
+      if view then
+        for _, entry in ipairs(entries) do results[#results + 1] = row(entry, tone, pinned_set, entry.group) end
       end
       return results
     end
@@ -89,8 +99,8 @@ return {
       score = score or find(entry.keywords, q, 1, true) and 30
       if score then matches[#matches + 1] = { entry = entry, score = score } end
     end
-    for i, m in ipairs(luacast.best(matches, 30)) do
-      results[i] = row(m.entry, tone, pinned_set)
+    for i, m in ipairs(luacast.best(matches, view and 240 or 30)) do
+      results[i] = row(m.entry, tone, pinned_set, view and "Results")
       results[i].score = m.score
     end
     return results

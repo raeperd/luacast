@@ -101,7 +101,7 @@ fn without_the_keyword_no_emoji_are_listed() {
 }
 
 #[test]
-fn the_view_lists_every_emoji_before_anything_is_typed() {
+fn the_view_shows_every_emoji_as_a_grid_that_the_arrow_keys_move_through() {
     let mut launcher = with_emoji();
     launcher.type_text("search emoji");
     launcher.listed("Search Emoji & Symbols");
@@ -111,10 +111,18 @@ fn the_view_lists_every_emoji_before_anything_is_typed() {
     }
     launcher.send("enter");
     let snapshot = launcher.wait_for("the emoji view", |s| s.view.is_some() && s.rows.len() > 1000);
-    assert_eq!(snapshot.rows[0].title, "😀 grinning face");
-    assert_eq!(snapshot.rows[0].primary.as_deref(), Some("Paste"));
+    assert_eq!(snapshot.view.as_ref().unwrap().layout, Layout::Grid);
+    let first = &snapshot.rows[0];
+    assert_eq!((first.title.as_str(), first.glyph.as_deref()), ("Grinning Face", Some("😀")));
+    assert_eq!((first.section.as_deref(), first.primary.as_deref()), (Some("Smileys & Emotion"), Some("Paste")));
+
+    for (key, selected) in [("right", 1), ("down", 9), ("left", 8), ("up", 0)] {
+        launcher.send(&format!("key {key}"));
+        launcher.wait_for(&format!("cell {selected}"), |s| s.selected == selected);
+    }
     launcher.type_text("rocket");
-    assert_eq!(launcher.results("rocket").titles()[0], "🚀 rocket");
+    let rocket = &launcher.results("rocket").rows[0];
+    assert_eq!((rocket.glyph.as_deref(), rocket.section.as_deref()), (Some("🚀"), Some("Results")));
 }
 
 /// Shows the launcher, searches `emoji <text>`, presses Enter on the first row, `title`, and

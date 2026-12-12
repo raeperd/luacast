@@ -57,6 +57,8 @@ pub enum Layout {
     List,
     /// The list beside a pane that shows the selected row's `detail`.
     Detail,
+    /// Square cells, each showing a row's `glyph`.
+    Grid,
 }
 
 /// What a detail pane shows of a row: a picture above a table.
@@ -93,6 +95,9 @@ pub struct Row {
     pub primary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Detail>,
+    /// A character or two drawn large in place of the icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<String>,
     /// The header a view lists the row under, shared with the rows next to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,

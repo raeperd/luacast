@@ -594,6 +594,7 @@ local function search(query, ctx, found)
       actions = actions,
       primary = type(item.primary) == "string" and item.primary or nil,
       section = type(item.section) == "string" and item.section or nil,
+      glyph = type(item.glyph) == "string" and item.glyph or nil,
       detail = type(item.detail) == "table" and {
         image = type(item.detail.image) == "string" and item.detail.image or nil,
         metadata = item.detail.metadata,
@@ -659,7 +660,7 @@ local declared = {
     title = view.title .. "",
     placeholder = type(view.placeholder) == "string" and view.placeholder or view.title .. "…",
     icon = default_icon,
-    layout = view.layout == "detail" and "detail" or "list",
+    layout = (view.layout == "detail" or view.layout == "grid") and view.layout or "list",
   } or nil,
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
