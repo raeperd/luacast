@@ -376,3 +376,23 @@ fn action_shortcuts_and_inline_confirm_work_from_the_keyboard() {
     launcher.wait_for("launcher to hide", |s| !s.visible);
     wait_until("confirmed copy", || clipboard() == "confirmed-one");
 }
+
+#[test]
+fn typing_keeps_the_last_rows_on_screen_until_the_new_search_finds_some() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "slow.lua",
+        r#"return { search = function(q) if q == "ab" then luacast.sleep(1500) end return { { title = "row " .. q } } end }"#,
+    );
+    launcher.send("toggle");
+    launcher.type_text("a");
+    let before = launcher.results("a").rows.len();
+    launcher.type_text("ab");
+    let typing = launcher.wait_for("the new search", |s| s.query == "ab");
+    assert!(typing.searching && typing.rows.is_empty() && typing.shown == before, "{typing:?}");
+    // The previous query's rows are only on show: Enter cannot run them.
+    launcher.send("enter");
+    assert!(launcher.snapshot().visible);
+    let after = launcher.results("ab");
+    assert_eq!(after.shown, after.rows.len());
+}
