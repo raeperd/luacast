@@ -292,7 +292,7 @@ impl Engine {
             if !engine.is_current(seq) {
                 return;
             }
-            let boosts = engine.picks.boosts(&query);
+            let boosts = engine.boosts(&query);
             let rx = engine.ask(query, Some(seq));
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
@@ -341,12 +341,25 @@ impl Engine {
     pub fn run_top(self: &Arc<Self>, query: String) {
         let engine = self.clone();
         thread::spawn(move || {
-            let boosts = engine.picks.boosts(&query);
+            let boosts = engine.boosts(&query);
             let rows = engine.ask(query, None).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
             if let Some(top) = rows.min_by(rank) {
                 engine.run(&top.source, top.id, 0);
             }
         });
+    }
+
+    /// The learned boosts for `query`, except for the extensions that declare it as a bare keyword:
+    /// those list their rows in an order of their own, such as emoji's pins first, which a pick under
+    /// `emoji rocket` must not reorder for the prefix `emoji`.
+    fn boosts(&self, query: &str) -> picks::Boosts {
+        let mut boosts = self.picks.boosts(query);
+        let bare = query.trim();
+        let extensions = self.extensions.lock().unwrap();
+        boosts.retain(|(source, _), _| {
+            !extensions.get(source).is_some_and(|ext| ext.declared.keywords.iter().any(|k| k == bare))
+        });
+        boosts
     }
 
     /// Lets the `query` hooks rewrite the query, then asks every extension it matches for rows: one
