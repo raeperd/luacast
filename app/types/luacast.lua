@@ -32,6 +32,7 @@
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
 ---@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in a view's bottom bar.
 ---@field detail? LuacastDetail What a `"detail"` view's pane shows while the row is selected.
+---@field glyph? string A character or two, such as an emoji, drawn large in place of the icon and in a grid cell.
 ---@field section? string In a view, the header above this row and the rows after it that share it.
 
 ---@class LuacastDetail
@@ -41,7 +42,7 @@
 ---@class LuacastView
 ---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view.
 ---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
----@field layout? "list" | "detail" `"detail"` puts a pane beside the list that shows the selected row's `detail` (default `"list"`).
+---@field layout? "list" | "detail" | "grid" `"detail"` puts a pane beside the list that shows the selected row's `detail`; `"grid"` shows rows as square cells of their `glyph`, 8 to a line, with each section's size beside its header (default `"list"`).
 
 ---@class LuacastExtension
 ---@field keyword? string Single keyword that routes matching searches exclusively to this extension; typed alone it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only`.

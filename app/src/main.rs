@@ -8,6 +8,7 @@ mod snapshot;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::BufRead;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
@@ -26,6 +27,9 @@ use snapshot::{Layout, Row, Snapshot};
 
 const ICON: f32 = 28.;
 const PREVIEW: f32 = 96.;
+const COLUMNS: usize = 8;
+/// The side of a grid cell: 8 of them and the gaps between fill the 640 pt window.
+const CELL: f32 = 71.;
 
 pub enum Event {
     Status(Option<u64>, String),
@@ -446,14 +450,28 @@ impl Launcher {
             self.perform(i + 1);
             return true;
         }
+        let grid = self.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid);
+        let bare = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.shift);
         match () {
             _ if down => {
                 self.set_expanded(true);
+                let next = if grid { self.grid_step(1) } else { Some(self.selected + 1) };
+                if let Some(next) = next.filter(|&n| n < self.rows.len()) {
+                    self.select(next, tx);
+                }
+            }
+            _ if up => {
+                let prev = if grid { self.grid_step(-1) } else { Some(self.selected.saturating_sub(1)) };
+                if let Some(prev) = prev {
+                    self.select(prev, tx);
+                }
+            }
+            _ if grid && bare && ev.key == Key::Left => self.select(self.selected.saturating_sub(1), tx),
+            _ if grid && bare && ev.key == Key::Right => {
                 if self.selected + 1 < self.rows.len() {
                     self.select(self.selected + 1, tx);
                 }
             }
-            _ if up => self.select(self.selected.saturating_sub(1), tx),
             _ if self.view.is_some()
                 && (ev.key == Key::Escape || ev.key == Key::Backspace && self.typed().is_empty()) =>
             {
@@ -487,8 +505,45 @@ impl Launcher {
 
     fn select(&mut self, index: usize, tx: &mut Tx) {
         (self.selected, self.menu) = (index, None);
+        let line = self.lines().into_iter().find_map(|l| match l {
+            Line::Rows(r) if r.contains(&index) => Some(r.start),
+            _ => None,
+        });
         // The first row's section header sits above it, and only scrolling to the top shows it.
-        if index == 0 { tx.scroll_to("results", 0., 0.) } else { tx.scroll_into_view(format!("row-{index}")) }
+        match line {
+            Some(0) | None => tx.scroll_to("results", 0., 0.),
+            Some(start) => tx.scroll_into_view(format!("row-{start}")),
+        }
+    }
+
+    /// The row `step` lines of the grid away from the selected one, in its column, or the line's
+    /// last when that line is shorter.
+    fn grid_step(&self, step: isize) -> Option<usize> {
+        let rows: Vec<Range<usize>> =
+            self.lines().into_iter().filter_map(|l| if let Line::Rows(r) = l { Some(r) } else { None }).collect();
+        let at = rows.iter().position(|r| r.contains(&self.selected))?;
+        let to = rows.get(at.checked_add_signed(step)?)?;
+        Some((to.start + self.selected - rows[at].start).min(to.end - 1))
+    }
+
+    /// The result list's lines. In a view a header goes above each run of rows sharing a
+    /// section, and a grid puts up to `COLUMNS` of a section's rows on a line.
+    fn lines(&self) -> Vec<Line> {
+        let (sectioned, rows) = (self.view.is_some(), &self.rows);
+        let columns = if self.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid) { COLUMNS } else { 1 };
+        let (mut lines, mut start) = (Vec::new(), 0);
+        while start < rows.len() {
+            let section = &rows[start].section;
+            let count =
+                if sectioned { rows[start..].iter().take_while(|r| &r.section == section).count() } else { rows.len() };
+            if sectioned && section.is_some() {
+                lines.push(Line::Header { first: start, count });
+            }
+            let end = start + count;
+            lines.extend((start..end).step_by(columns).map(|s| Line::Rows(s..(s + columns).min(end))));
+            start = end;
+        }
+        lines
     }
 
     fn perform(&mut self, extra: usize) {
@@ -618,6 +673,8 @@ fn key_event(name: &str) -> Option<KeyEvent> {
     let mods = Mods { cmd, ctrl, alt, shift, logo: cmd };
     let key = match key {
         "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
         "up" => Key::Up,
         "escape" | "esc" => Key::Escape,
         "enter" | "return" => Key::Enter,
@@ -673,22 +730,11 @@ fn format_chord(chord: &str) -> String {
     out
 }
 
-/// A line of the result list. Each holds the index of a row: a header names that row's section.
+/// A line of the result list: a header naming the section of the `count` rows from `first`, or
+/// the rows side by side on it, one in a list.
 enum Line {
-    Header(usize),
-    Row(usize),
-}
-
-/// The rows as lines, with a header above each run of rows in the same section when `sectioned`.
-fn lines(rows: &[Row], sectioned: bool) -> Vec<Line> {
-    let mut lines = Vec::with_capacity(rows.len());
-    for (i, row) in rows.iter().enumerate() {
-        if sectioned && row.section.is_some() && (i == 0 || rows[i - 1].section != row.section) {
-            lines.push(Line::Header(i));
-        }
-        lines.push(Line::Row(i));
-    }
-    lines
+    Header { first: usize, count: usize },
+    Rows(Range<usize>),
 }
 
 static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
@@ -736,26 +782,46 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .on_input_key(Launcher::on_key)
         .on_input_change(|l: &mut Launcher, _| _ = l.search_typed())
         .on_submit(|l: &mut Launcher, _| l.perform(0));
-    let lines = Rc::new(lines(&launcher.rows, launcher.view.is_some()));
+    let grid = launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid);
+    let glyph = move |g: &str, size: f32| text(g.to_owned()).font(TextStyle::new(size, 400.).lh(size * 1.2)).color(fg);
+    let cell = move |l: &Launcher, i: usize| {
+        let (item, on) = (&l.rows[i], i == l.selected);
+        col()
+            .size(CELL, CELL)
+            .radius(12.)
+            .center()
+            .fill(if on { rule } else { rule.alpha(0.4) })
+            .border(2., if on { fg.alpha(0.7) } else { Color::TRANSPARENT })
+            .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
+            .child(glyph(item.glyph.as_deref().unwrap_or(&item.title), 34.))
+    };
+    let lines = Rc::new(launcher.lines());
     let keys = lines.clone();
     let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
         lines.len(),
-        44.,
-        move |_: &Launcher, n| match keys[n] {
-            Line::Header(i) => format!("head-{i}").into(),
-            Line::Row(i) => format!("row-{i}").into(),
+        if grid { CELL + 8. } else { 44. },
+        move |_: &Launcher, n| match &keys[n] {
+            Line::Header { first, .. } => format!("head-{first}").into(),
+            Line::Rows(r) => format!("row-{}", r.start).into(),
         },
         move |l, n| {
-            let i = match lines[n] {
-                Line::Header(i) => {
-                    let title = l.rows[i].section.as_deref().unwrap_or_default();
-                    return row().w_full().h(32.).px(12.).pt(8.).center_y().child(label(title, small, muted));
+            let i = match &lines[n] {
+                Line::Header { first, count } => {
+                    let title = l.rows[*first].section.as_deref().unwrap_or_default();
+                    let header =
+                        row().w_full().h(32.).px(12.).pt(8.).gap(12.).center_y().child(label(title, small, muted));
+                    return if grid { header.child(label(&count.to_string(), small, muted)) } else { header };
                 }
-                Line::Row(i) => i,
+                Line::Rows(r) if grid => {
+                    return r.clone().fold(row().w_full().gap(8.).pb(8.), |line, i| line.child(cell(l, i)));
+                }
+                Line::Rows(r) => r.start,
             };
             let item = &l.rows[i];
             let mut icon = el().size(ICON, ICON);
-            if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {
+            if let Some(g) = &item.glyph {
+                icon = row().size(ICON, ICON).center().child(glyph(g, 22.));
+            } else if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {
                 icon = icon.pixels_fit(img.pixels(), SurfaceFit::Fit);
             }
             let mut titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
@@ -820,8 +886,14 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         if let Some(img) = open.spec.icon.as_ref().and_then(|p| launcher.icons.get(p)).filter(|i| i.size().is_some()) {
             left = left.child(el().size(16., 16.).pixels_fit(img.pixels(), SurfaceFit::Fit));
         }
-        let said = if launcher.search_error { &launcher.status } else { &open.spec.title };
-        status = status.center_y().child(left.child(label(said, small, muted)));
+        let shown = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale);
+        let said = match shown {
+            _ if launcher.search_error => launcher.status.clone(),
+            // A grid cell shows only its glyph, so the bar names it.
+            Some(r) if open.spec.layout == Layout::Grid => format!("{} – {}", open.spec.title, r.title),
+            _ => open.spec.title.clone(),
+        };
+        status = status.center_y().child(left.child(label(&said, small, muted)));
         if let Some(primary) = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale).map(|r| &r.primary) {
             status = status.child(label(primary.as_deref().unwrap_or_default(), small, fg)).child(key("↵"));
         }
