@@ -16,6 +16,17 @@ fn the_keyword_lists_matching_emoji() {
 }
 
 #[test]
+fn a_shortcode_lists_its_emoji_first() {
+    let mut launcher = with_emoji();
+    for (query, title) in
+        [("emoji tada", "🎉 party popper"), ("emoji +1", "👍 thumbs up"), ("emoji sob", "😭 loudly crying face")]
+    {
+        launcher.type_text(query);
+        assert_eq!(launcher.results(query).titles()[0], title, "{query}");
+    }
+}
+
+#[test]
 fn a_name_with_one_typo_lists_the_emoji() {
     let mut launcher = with_emoji();
     launcher.type_text("emoji rocekt");

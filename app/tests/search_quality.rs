@@ -7,7 +7,7 @@ mod support;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use support::*;
@@ -54,6 +54,8 @@ const CASES: &[Case] = &[
     ("default", "screen saver", "Show Screen Saver", "Wallpaper"),
     ("default", "quit luacast", "Quit luacast", ""),
     ("default", "config", "Open Config File", ""),
+    ("default", "act mon", "Activity Monitor", ""),
+    ("default", "vol down", "Turn Volume Down", "Turn Volume Up"),
     ("korean", "카카오톡", "카카오톡", ""),
     ("korean", "카카", "카카오톡", ""),
     ("korean", "지도", "네이버 지도", ""),
@@ -77,6 +79,12 @@ const CASES: &[Case] = &[
     ("korean", "계산기", "Calculator", ""),
     ("korean", "ㄱㅅㄱ", "Calculator", ""),
     ("korean", "블루투스", "Bluetooth", ""),
+    ("korean", "미리보기", "Preview", ""),
+    ("korean", "디스플레이", "Displays", ""),
+    ("korean", "디스크", "Disk Utility", ""),
+    ("korean", "스크린", "Screenshot", ""),
+    ("korean", "시스템", "System Settings", ""),
+    ("korean", "암호", "Passwords", ""),
     ("file", "file budget 2025", "Budget 2025.numbers", ""),
     ("file", "file quarterly", "Quarterly Report.pdf", ""),
     ("file", "file report", "report-template.docx", "Quarterly Report.pdf"),
@@ -97,6 +105,8 @@ const CASES: &[Case] = &[
     ("emoji", "emoji thumbsup", "👍 thumbs up", ""),
     ("emoji", "emoji tada", "🎉 party popper", ""),
     ("emoji", "emoji rocekt", "🚀 rocket", ""),
+    ("emoji", "emoji +1", "👍 thumbs up", ""),
+    ("emoji", "emoji sob", "😭 loudly crying face", ""),
     ("clipboard", "clip roadmap", "Meeting notes: roadmap review on Friday", ""),
     ("clipboard", "clip orders", "SELECT * FROM orders WHERE id = 42", ""),
     ("clipboard", "clip invoices", "https://example.com/invoices/2025-03", ""),
@@ -108,14 +118,15 @@ const CASES: &[Case] = &[
 ];
 
 // Each name yields three typos at fixed spots: the middle letter dropped, the two letters before
-// it swapped, and the middle letter replaced by its right-hand QWERTY neighbour.
+// it swapped, and the middle letter replaced by its right-hand QWERTY neighbour, or its left-hand one
+// when it ends its keyboard row.
 const TYPO_NAMES: &[&str] =
     &["Terminal", "Calculator", "Calendar", "Reminders", "Preview", "Contacts", "Dictionary", "Bluetooth", "Keyboard"];
 
 // Apps macOS has shipped for years, so the catalogue is the same on any Mac; the harness adds
 // Calculator, Calendar and Activity Monitor.
 const APPS: &str = "Mail|Maps|Notes|Reminders|Music|Photos|Preview|TextEdit|Font Book|System Settings|App Store|Books|\
-    Contacts|FaceTime|Messages|Podcasts|Stocks|Photo Booth|Image Capture|QuickTime Player|Chess|Dictionary|Automator|\
+    Contacts|FaceTime|Messages|Passwords|Podcasts|Stocks|Photo Booth|Image Capture|QuickTime Player|Chess|Dictionary|Automator|\
     Stickies|Utilities/Terminal|Utilities/Disk Utility|Utilities/Console|Utilities/System Information|\
     Utilities/Script Editor|Utilities/Digital Color Meter|Utilities/Audio MIDI Setup|Utilities/Screenshot";
 const FILES: &str = "Budget 2025.numbers|budget-notes.txt|Quarterly Report.pdf|report-template.docx|README.md|\
@@ -151,8 +162,20 @@ fn search_quality() {
     assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), ids.len(), "two cases share an id");
 
     // Spotlight skips temporary and hidden folders, so the files live in a visible folder in the real home.
-    let files =
-        Fixtures(PathBuf::from(std::env::var("HOME").unwrap()).join(format!("luacast-sq-{}", std::process::id())));
+    // A killed run never drops its Fixtures, so clear folders left by ended runs; a live pid's folder may belong
+    // to a run from another worktree.
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    for entry in std::fs::read_dir(&home).unwrap().flatten() {
+        let name = entry.file_name().into_string().unwrap_or_default();
+        if let Some(pid) = name.strip_prefix("luacast-sq-")
+            && !pid.is_empty()
+            && pid.bytes().all(|byte| byte.is_ascii_digit())
+            && !Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().unwrap().success()
+        {
+            _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    let files = Fixtures(home.join(format!("luacast-sq-{}", std::process::id())));
     for file in FILES.split('|') {
         std::fs::create_dir_all(files.0.join(file).parent().unwrap()).unwrap();
         std::fs::write(files.0.join(file), "").unwrap();
@@ -166,7 +189,8 @@ fn search_quality() {
     let mut launcher = Launcher::builder()
         .every_bundled()
         // The files extension searches only HOME, so here only the fixtures.
-        .command(|command| _ = command.env("HOME", &files.0))
+        // The benchmark's user types Korean; HOME holds no language preferences to find it from.
+        .command(|command| _ = command.env("HOME", &files.0).env("LUACAST_LANGUAGES", "ko"))
         .start();
     for app in APPS.split('|') {
         let link = launcher.home.join(format!("apps/{}.app", app.rsplit('/').next().unwrap()));

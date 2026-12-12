@@ -14,6 +14,10 @@ for _, list in ipairs({ require("data"), require("symbols") }) do
     entries[#entries + 1], by_char[entry.char] = entry, entry
   end
 end
+for char, words in pairs(require("aliases")) do
+  local entry = assert(by_char[char], "emoji alias for an unknown emoji: " .. char)
+  entry.phrases[#entry.phrases + 1] = words
+end
 
 local tones = { light = "🏻", ["medium-light"] = "🏼", medium = "🏽", ["medium-dark"] = "🏾", dark = "🏿" }
 
