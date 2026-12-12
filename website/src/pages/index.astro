@@ -52,7 +52,7 @@ const leftOut = [
 ];
 // An example config.json.
 const config = `{
-  "hotkey": "ctrl+alt+space",
+  "hotkey": "alt+space",
   "theme": "system",
   "size": "large",
   "window_mode": "compact",
@@ -68,8 +68,8 @@ const config = `{
 const settings: [string, string[], string?][] = [
   [
     "hotkey",
-    [`"ctrl+alt+space"`],
-    `The shortcut that opens the launcher: <code>ctrl</code>, <code>alt</code> or <code>cmd</code>, with or without <code>shift</code>, then a letter, a digit, <code>f1</code> to <code>f24</code> or a name such as <code>space</code>, joined by <code>+</code>. Two more: <code>"cmd+shift+k"</code>, <code>"alt+f1"</code>.`,
+    [`"alt+space"`],
+    `The shortcut that opens the launcher: <code>ctrl</code>, <code>alt</code> or <code>cmd</code>, with or without <code>shift</code>, then a letter, a digit, <code>f1</code> to <code>f24</code> or a name such as <code>space</code>, joined by <code>+</code>. Two more: <code>"cmd+shift+k"</code>, <code>"alt+f1"</code>. <code>"cmd+space"</code> needs Spotlight's own shortcut off: <a href="#cmd-space">see Help</a>.`,
   ],
   ["theme", [`"dark"`, `"light"`, `"system"`]],
   ["size", [`"default"`, `"large"`, `"larger"`]],
@@ -256,7 +256,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
             id="keys"
             title="Keys"
             pairs={[
-              ["⌃⌥Space", "Opens the launcher, or hides it. Set another shortcut in <code>config.json</code>."],
+              ["⌥Space", "Opens the launcher, or hides it. Set another shortcut in <code>config.json</code>."],
               ["↑ ↓ or ⌃N ⌃P", "Move the selection."],
               ["↵", "Does the selected row's action."],
               ["⌘K", "Opens the row's action menu."],
@@ -303,7 +303,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
                phone. -->
           <div class="flex flex-col gap-2 border-t border-rule pt-8 lg:col-span-2 lg:pt-12">
             <p class="font-display text-[clamp(1.25rem,3.45vw,1.875rem)] font-semibold tracking-tight">
-              Then press <Keys chord="⌃⌥Space" named class="inline-block max-w-full whitespace-normal!" />
+              Then press <Keys chord="⌥Space" named class="inline-block max-w-full whitespace-normal!" />
             </p>
             <p class="max-w-[46ch] text-soft">
               <!-- Under sm the keys are folded away, for a screen that cannot press them, and a link would
@@ -332,7 +332,16 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
               <div class={help}>
                 <dt class="font-medium">If the keys open nothing</dt>
                 <dd class="max-w-[46ch] text-soft">
-                  luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher. This does: <code class="mt-1 block">open "luacast://search?text="</code>
+                  luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher. This does, and its bottom line names the shortcut it could not get: <code class="mt-1 block">open "luacast://search?text="</code>
+                </dd>
+              </div>
+              <!-- Carbon refuses ⌘Space exclusively even with Spotlight's shortcut off, and Rune then
+                   registers it shared (register_with_fallback in Rune's shortcuts/macos.rs). With
+                   Spotlight's shortcut on, the refusal stands. -->
+              <div id="cmd-space" class:list={[help, "target:-mx-3 target:rounded-md target:bg-rule target:px-3 forced-colors:target:outline forced-colors:target:outline-[Highlight]"]}>
+                <dt class="font-medium">To open it with <Keys chord="⌘Space" /></dt>
+                <dd class="max-w-[46ch] text-soft">
+                  Spotlight holds <Keys chord="⌘Space" />. Turn off Show Spotlight search in System Settings &gt; Keyboard &gt; Keyboard Shortcuts &gt; Spotlight, then set <code>"hotkey": "cmd+space"</code> in <code>~/.luacast/config.json</code>.
                 </dd>
               </div>
               <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),
