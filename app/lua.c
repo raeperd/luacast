@@ -529,6 +529,71 @@ static const char *const HANGUL_INITIALS[19] = {
     "\xE3\x85\x8B", "\xE3\x85\x8C", "\xE3\x85\x8D", "\xE3\x85\x8E",
 };
 
+// The vowel the 2-set IME shows one keystroke earlier, by vowel index: ㅘㅙㅚ grow from ㅗ, ㅝㅞㅟ from ㅜ, ㅢ from ㅡ.
+static const unsigned char HANGUL_VOWEL_BASE[21] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8, 12, 13, 13, 13, 13, 17, 18, 18, 20,
+};
+
+// By final index: {the final left behind, the initial index of the consonant that leaves} once the next
+// vowel is typed and the 2-set IME moves the final's last consonant to the next syllable.
+static const unsigned char HANGUL_FINAL_SPLIT[28][2] = {
+    {0, 0}, {0, 0}, {0, 1}, {1, 9}, {0, 2}, {4, 12}, {4, 18}, {0, 3}, {0, 5}, {8, 0},
+    {8, 6}, {8, 7}, {8, 9}, {8, 16}, {8, 17}, {8, 18}, {0, 6}, {0, 7}, {17, 9}, {0, 9},
+    {0, 10}, {0, 11}, {0, 12}, {0, 14}, {0, 15}, {0, 16}, {0, 17}, {0, 18},
+};
+
+// Scores a query whose last syllable the 2-set IME is still composing, one tier below the same
+// match typed in full. The text before the last syllable matches literally.
+static int score_half_typed(const char *needle, size_t nlen, const char *name, size_t len) {
+    if (nlen < 3) return 0;
+    size_t plen = nlen - 3, qpos = plen;
+    uint32_t last = utf8_next((const unsigned char *)needle, nlen, &qpos);
+    int L = -1, V = -1, T = 0;
+    if (last >= 0xAC00 && last <= 0xD7A3) {
+        L = (int)((last - 0xAC00) / 588);
+        V = (int)((last - 0xAC00) / 28 % 21);
+        T = (int)((last - 0xAC00) % 28);
+    } else if (last >= 0x3131 && last <= 0x314E && plen > 0) {
+        for (int k = 0; k < 19; k++) {
+            if (memcmp(needle + plen, HANGUL_INITIALS[k], 3) == 0) L = k;
+        }
+    }
+    if (L < 0) return 0;
+
+    const unsigned char *s = (const unsigned char *)name;
+    int best = 0;
+    uint32_t prev = 0x20;
+    size_t pos = 0;
+    while (pos < len && best < 80) {
+        size_t start = pos;
+        uint32_t cp = utf8_next(s, len, &pos);
+        int at_word = (!is_alnum_cp(prev) && prev != 0x27 && prev != 0x2019)
+                   || (prev >= 0x61 && prev <= 0x7A && cp >= 0x41 && cp <= 0x5A);
+        prev = cp;
+        if (start + plen + 3 > len) break;
+        size_t k = 0;
+        while (k < plen && ascii_lower(s[start + k]) == (unsigned char)needle[k]) k++;
+        if (k < plen) continue;
+        size_t end = start + plen;
+        uint32_t got = utf8_next(s, len, &end);
+        if (got < 0xAC00 || got > 0xD7A3 || (int)((got - 0xAC00) / 588) != L) continue;
+        int gV = (int)((got - 0xAC00) / 28 % 21), gT = (int)((got - 0xAC00) % 28);
+        if (V >= 0 && T == 0) {
+            if (gV != V && HANGUL_VOWEL_BASE[gV] != V) continue;
+        } else if (V >= 0) {
+            if (gV != V) continue;
+            if (HANGUL_FINAL_SPLIT[gT][0] != T) {
+                if (gT != HANGUL_FINAL_SPLIT[T][0] || end >= len) continue;
+                uint32_t next = utf8_next(s, len, &end);
+                if (next < 0xAC00 || next > 0xD7A3 || (next - 0xAC00) / 588 != HANGUL_FINAL_SPLIT[T][1]) continue;
+            }
+        }
+        int score = start == 0 ? (end == len ? 80 : 60) : at_word ? 55 : 20;
+        if (score > best) best = score;
+    }
+    return best;
+}
+
 static int sys_match(lua_State *L) {
     size_t qlen, namelen;
     const char *q = luaL_checklstring(L, 1, &qlen);
@@ -614,6 +679,10 @@ static int sys_match(lua_State *L) {
                         if (s > best) best = s;
                     }
                     if (hi != stack_hi) free(hi);
+                }
+                if (!q_ascii && best < 80) {
+                    int s = score_half_typed(needle, nlen, comp, clen);
+                    if (s > best) best = s;
                 }
             }
         }
