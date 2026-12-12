@@ -31,6 +31,9 @@ pub struct Snapshot {
     pub hotkey: Option<String>,
     pub hotkeys: Vec<String>,
     pub config: serde_json::Map<String, serde_json::Value>,
+    /// Milliseconds from the start of the current search to its first rows, and to its settled list.
+    pub first_row_ms: Option<f64>,
+    pub settled_ms: Option<f64>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
