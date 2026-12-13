@@ -54,7 +54,7 @@ fn typing_in_the_view_searches_only_its_extension() {
 }
 
 #[test]
-fn escape_goes_back_to_the_root_search_as_it_was() {
+fn escape_goes_back_to_the_root_search_as_it_was_and_then_closes_the_launcher() {
     let mut launcher = with_notes();
     open_notes(&mut launcher);
     launcher.type_text("milk");
@@ -63,6 +63,8 @@ fn escape_goes_back_to_the_root_search_as_it_was() {
     let snapshot = launcher.results("search no");
     assert!(snapshot.view.is_none() && snapshot.visible);
     assert!(snapshot.titles().contains(&"Search Notes"), "{snapshot:?}");
+    launcher.send("key escape");
+    launcher.wait_for("the launcher to close", |s| !s.visible);
 }
 
 #[test]
