@@ -40,16 +40,16 @@ fn ctrl_n_and_ctrl_p_move_the_selection() {
 }
 
 #[test]
-fn escape_clears_the_search_before_it_closes() {
+fn escape_closes_the_launcher_with_a_search_typed() {
     let mut launcher = Launcher::start();
     launcher.send("toggle");
     launcher.type_text("calc");
     launcher.results("calc");
     launcher.send("key escape");
-    let snapshot = launcher.results("");
-    assert!(snapshot.visible);
-    launcher.send("key escape");
     launcher.wait_for("the launcher to close", |s| !s.visible);
+    // The app keeps running, so the hotkey opens it again on an empty search.
+    launcher.send("toggle");
+    launcher.wait_for("an empty search", |s| s.visible && s.query.is_empty());
 }
 
 #[test]
