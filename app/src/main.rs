@@ -12,9 +12,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
 use rune::{
-    Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
-    Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker, WindowOptions, WindowSpec,
-    col, el, row, text, text_input,
+    Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent,
+    MacWindowOptions, Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker,
+    WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 use serde_json::Value;
 
@@ -619,12 +619,19 @@ fn format_chord(chord: &str) -> String {
     out
 }
 
-static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
+// The disc of radius 10 at (10, 10) less the one of radius 8.45 at (13.85, 7.95), cut where they cross.
+static CRESCENT: Icon = Icon {
+    name: "luacast-crescent",
+    view: 20.,
+    body: r#"<path d="M10.881 0.039A10 10 0 1 0 18.757 14.829A8.45 8.45 0 1 1 10.881 0.039Z" fill="currentColor"/>"#,
+};
+
+static DARK_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
-static LIGHT_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0x111a36, 0xffffff]
+static LIGHT_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0x94a3b8]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
 
@@ -637,8 +644,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
-    let [bg, deep, rule, fg, muted, placeholder, bar_fill, on_bar] =
-        *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    let [bg, deep, rule, fg, muted, placeholder] = *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
     let box_ = |r| col().fill(bg).border(1., rule).radius(r);
@@ -655,8 +661,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .label("Search")
         .single_line()
         .grow(1.)
-        .color(on_bar)
-        .caret(on_bar, on_bar.alpha(0.3))
+        .color(fg)
+        .caret(fg, fg.alpha(0.3))
         .placeholder(hint, placeholder)
         .on_edit(|l: &mut Launcher| &mut l.input)
         .on_input_key(Launcher::on_key)
@@ -711,15 +717,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             status = status.child(text("⌘K Actions").font(small).color(muted));
         }
     }
-    let crescent = el()
-        .size(20., 20.)
-        .mx(4.)
-        .radius(10.)
-        .fill(on_bar)
-        .child(el().absolute(5.4, -0.5).size(16.9, 16.9).radius(8.45).fill(bar_fill));
-    let pill =
-        row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(crescent).child(field);
-    let mut bar = row().w_full().px(8.).py(6.).child(pill);
+    let crescent = icon(&CRESCENT, 20.).mx(4.).color(fg);
+    let mut bar = row().w_full().h(52.).px(20.).gap(12.).center_y().child(crescent).child(field);
     if cfg.drag_to_move {
         bar = bar.window_drag();
     }
