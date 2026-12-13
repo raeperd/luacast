@@ -683,7 +683,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if !item.subtitle.is_empty() {
                 titles = titles.child(label(&item.subtitle, small, muted));
             }
-            item_row(44., 22., i == l.selected)
+            item_row(44., 8., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
                 .child(icon)
@@ -696,9 +696,9 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let actions = launcher.actions();
     if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
         let meta = launcher.rows.get(launcher.selected).map(|r| r.action_meta.as_slice()).unwrap_or(&[]);
-        let menu = box_(20.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
+        let menu = box_(12.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
         let menu = actions.iter().enumerate().fold(menu, |m, (i, a)| {
-            let mut item = item_row(32., 16., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
+            let mut item = item_row(32., 8., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
             if let Some(key) = meta.get(i).and_then(|am| am.key.as_deref()) {
                 item = item.child(text(format_chord(key)).font(small).color(muted));
             }
