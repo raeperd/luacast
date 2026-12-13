@@ -127,7 +127,6 @@ fn a_setting_row_saves_its_value_and_applies_it_at_once() {
     for (title, field, value) in [
         ("Theme: Light", "theme", serde_json::json!("light")),
         ("Interface Size: Larger", "size", "larger".into()),
-        ("Window Mode: Compact", "window_mode", "compact".into()),
         ("Drag to Move: On", "drag_to_move", true.into()),
         ("Launch at Login: On", "launch_at_login", true.into()),
         ("Launch at Login: Off", "launch_at_login", false.into()),
@@ -143,7 +142,6 @@ fn a_setting_row_saves_its_value_and_applies_it_at_once() {
             "favorites": ["Calculator"],
             "theme": "light",
             "size": "larger",
-            "window_mode": "compact",
             "drag_to_move": true,
             "launch_at_login": false,
         })

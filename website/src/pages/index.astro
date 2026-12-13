@@ -55,7 +55,6 @@ const config = `{
   "hotkey": "ctrl+alt+space",
   "theme": "system",
   "size": "large",
-  "window_mode": "compact",
   "favorites": ["Safari"],
   "disabled": ["emoji"]
 }`;
@@ -73,13 +72,12 @@ const settings: [string, string[], string?][] = [
   ],
   ["theme", [`"dark"`, `"light"`, `"system"`]],
   ["size", [`"default"`, `"large"`, `"larger"`]],
-  ["window_mode", [`"expanded"`, `"compact"`]],
   ["keep_query_seconds", ["0"], "Seconds a hidden launcher keeps its search."],
   ["launch_at_login", ["false", "true"]],
   ["drag_to_move", ["false", "true"]],
   ["app_dirs", ["[]"], "More folders to look for apps in."],
   ["hidden", ["[]"], "Names of apps to leave out."],
-  ["favorites", ["[]"], "Names of apps an empty search lists first."],
+  ["favorites", ["[]"], "Names of apps ↓ in an empty search lists first."],
   ["disabled", ["[]"], "Names of extensions to turn off."],
   ["aliases", ["{}"], `An app's name, and another name to find it by: <code class="whitespace-normal">{ "Safari": "sf" }</code>.`],
   [
@@ -203,13 +201,13 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
         <!-- The folder comes second in the source, so a phone shows it under the sentence about it. The
              columns are even, so a key's meaning has a line to itself beside the folder. -->
         <div class="mt-4 grid gap-x-12 gap-y-10 lg:grid-cols-2">
-          <p class="max-w-[46ch] text-soft"><code>~/.luacast/config.json</code> holds every setting. Changes apply when you save. Type <code>theme</code>, <code>size</code>, <code>window</code>, <code>drag</code> or <code>login</code> in the launcher to set those: the rows write the same file.</p>
+          <p class="max-w-[46ch] text-soft"><code>~/.luacast/config.json</code> holds every setting. Changes apply when you save. Type <code>theme</code>, <code>size</code>, <code>drag</code> or <code>login</code> in the launcher to set those: the rows write the same file.</p>
           <figure aria-labelledby="folder" class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground shadow-xl shadow-black/10 lg:row-span-2 lg:self-start">
             <figcaption id="folder" class="border-b border-rule bg-page px-4 py-2.5 font-mono text-[0.8125rem] text-soft">~/.luacast</figcaption>
             <dl>
               <div class={entry}>
                 <dt class="font-mono text-sm/6">config.json</dt>
-                <dd class="text-soft">Every setting. This one sets the shortcut, theme, size, window mode, favorites and which extensions are off.</dd>
+                <dd class="text-soft">Every setting. This one sets the shortcut, theme, size, favorites and which extensions are off.</dd>
                 <dd class="sm:col-start-2">
                   <Code code={config} lang="json" theme="css-variables" wrap tabindex="-1" class="text-[0.8125rem]/5 sm:leading-6" />
                 </dd>
@@ -257,11 +255,11 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
             title="Keys"
             pairs={[
               ["⌃⌥Space", "Opens the launcher, or hides it. Set another shortcut in <code>config.json</code>."],
-              ["↑ ↓ or ⌃N ⌃P", "Move the selection."],
+              ["↑ ↓ or ⌃N ⌃P", "Move the selection. In an empty search, ↓ first lists your favorites and the apps you open most."],
               ["↵", "Does the selected row's action."],
               ["⌘K", "Opens the row's action menu."],
               ["⌘↵", "Does the first action in that menu."],
-              ["⌘1 to ⌘9", "Does the action of row 1 to 9, in an empty search."],
+              ["⌘1 to ⌘9", "Does the action of row 1 to 9 of that list."],
               ["⌘,", "Opens <code>config.json</code> in your text editor."],
               ["Esc", "Clears the search, or hides the launcher when the search is empty."],
             ]}
