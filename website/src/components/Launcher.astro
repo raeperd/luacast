@@ -28,7 +28,7 @@ return {
 const app = (name: string, tone: string) => ({
   tone,
   title: name,
-  subtitle: `/System/Applications/${name}.app`,
+  subtitle: "",
   source: "apps",
 });
 // Every source but web.lua is a bundled extension, at app/extensions/<source>/init.lua. A bundled
@@ -158,7 +158,7 @@ const picked = "forced-colors:outline-2 forced-colors:-outline-offset-2 forced-c
                     <Tile source={row.source} svg={row.icon} letter={row.tone && row.title[0]} tone={row.tone} class="size-7 text-sm md:size-9 md:text-base" />
                     <span class="min-w-0 grow">
                       <span class="block text-base/5 md:text-lg/6">{row.title}</span>
-                      <span class="block text-[0.8125rem]/4 wrap-anywhere text-soft">{row.subtitle}</span>
+                      {row.subtitle && <span class="block text-[0.8125rem]/4 wrap-anywhere text-soft">{row.subtitle}</span>}
                     </span>
                     <span class="text-[0.8125rem] text-soft @max-[20rem]:sr-only">{row.source}</span>
                   </li>

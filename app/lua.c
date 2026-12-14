@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <limits.h>
 #include <math.h>
 #include <poll.h>
@@ -372,6 +373,8 @@ static inline int is_ascii_str(const char *s, size_t len) {
     return 1;
 }
 
+static int one_typo_prefix(const char *q, size_t n, const char *t, size_t tlen);
+
 // Fast pure-ASCII path for score_spelling.
 static int score_spelling_ascii(const char *needle, size_t nlen, const char *spelling, size_t slen, int loose) {
     char stack_low[256], stack_init[256];
@@ -391,6 +394,7 @@ static int score_spelling_ascii(const char *needle, size_t nlen, const char *spe
     char *init = slen <= sizeof(stack_init) ? stack_init : malloc(slen);
     if (!init) goto done;
     size_t init_len = 0;
+    int typo = 0;
     unsigned char prev = ' ';
     for (size_t i = 0; i < slen; i++) {
         unsigned char c = (unsigned char)spelling[i];
@@ -403,6 +407,7 @@ static int score_spelling_ascii(const char *needle, size_t nlen, const char *spe
                 if (init != stack_init) free(init);
                 goto done;
             }
+            if (loose && !typo) typo = one_typo_prefix(needle, nlen, low + i, slen - i);
             if ((c >= '0' && c <= '9') || curr_upper || (c >= 'a' && c <= 'z')) {
                 init[init_len++] = low[i];
             }
@@ -417,6 +422,10 @@ static int score_spelling_ascii(const char *needle, size_t nlen, const char *spe
     if (init != stack_init) free(init);
     if (nlen <= slen && memmem(low, slen, needle, nlen) != NULL) {
         score = 40;
+        goto done;
+    }
+    if (typo) {
+        score = 30;
         goto done;
     }
     if (loose && nlen <= slen) {
@@ -454,6 +463,7 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
     char *init = slen <= sizeof(stack_init) ? stack_init : malloc(slen);
     if (!init) goto done;
     size_t init_len = 0, pos = 0;
+    int typo_ok = loose && is_ascii_str(needle, nlen), typo = 0;
     uint32_t prev = 0x20;
     const unsigned char *sp = (const unsigned char *)spelling;
     while (pos < slen) {
@@ -467,6 +477,7 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
                 if (init != stack_init) free(init);
                 goto done;
             }
+            if (typo_ok && !typo) typo = one_typo_prefix(needle, nlen, low + start, slen - start);
             if (is_alnum_cp(cp)) {
                 size_t clen = pos - start;
                 memcpy(init + init_len, low + start, clen);
@@ -485,6 +496,10 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
         score = 40;
         goto done;
     }
+    if (typo) {
+        score = 30;
+        goto done;
+    }
     if (loose && wlen > 0) {
         size_t k = 0, lpos = 0;
         const unsigned char *lp = (const unsigned char *)low;
@@ -501,6 +516,22 @@ static int score_spelling_utf8(const char *needle, size_t nlen, const uint32_t *
 done:
     if (low != stack_low) free(low);
     return score;
+}
+
+// Whether `q` is one typo away from the start of `t`: a dropped, an extra or a wrong letter, or two
+// neighbours swapped. Only for a query of 5 letters or more whose first letter is right: at 4, `term`
+// would match Teams and `calc` Calendar.
+static int one_typo_prefix(const char *q, size_t n, const char *t, size_t tlen) {
+    if (n < 5 || q[0] != t[0]) return 0;
+    size_t p = 1;
+    while (p < n && p < tlen && q[p] == t[p]) p++;
+    if (p == n) return 0;
+    if (p == tlen) return p + 1 == n;
+    return (n <= tlen && memcmp(q + p + 1, t + p + 1, n - p - 1) == 0)
+        || (n <= tlen + 1 && memcmp(q + p + 1, t + p, n - p - 1) == 0)
+        || (n < tlen && memcmp(q + p, t + p + 1, n - p) == 0)
+        || (p + 1 < n && n <= tlen && q[p] == t[p + 1] && q[p + 1] == t[p]
+            && memcmp(q + p + 2, t + p + 2, n - p - 2) == 0);
 }
 
 static inline int is_c_space(unsigned char c) {
@@ -529,16 +560,168 @@ static const char *const HANGUL_INITIALS[19] = {
     "\xE3\x85\x8B", "\xE3\x85\x8C", "\xE3\x85\x8D", "\xE3\x85\x8E",
 };
 
+// The vowel the 2-set IME shows one keystroke earlier, by vowel index: ㅘㅙㅚ grow from ㅗ, ㅝㅞㅟ from ㅜ, ㅢ from ㅡ.
+static const unsigned char HANGUL_VOWEL_BASE[21] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8, 12, 13, 13, 13, 13, 17, 18, 18, 20,
+};
+
+// By final index: {the final left behind, the initial index of the consonant that leaves} once the next
+// vowel is typed and the 2-set IME moves the final's last consonant to the next syllable.
+static const unsigned char HANGUL_FINAL_SPLIT[28][2] = {
+    {0, 0}, {0, 0}, {0, 1}, {1, 9}, {0, 2}, {4, 12}, {4, 18}, {0, 3}, {0, 5}, {8, 0},
+    {8, 6}, {8, 7}, {8, 9}, {8, 16}, {8, 17}, {8, 18}, {0, 6}, {0, 7}, {17, 9}, {0, 9},
+    {0, 10}, {0, 11}, {0, 12}, {0, 14}, {0, 15}, {0, 16}, {0, 17}, {0, 18},
+};
+
+// Scores a query whose last syllable the 2-set IME is still composing, one tier below the same
+// match typed in full. The text before the last syllable matches literally.
+static int score_half_typed(const char *needle, size_t nlen, const char *name, size_t len) {
+    if (nlen < 3) return 0;
+    size_t plen = nlen - 3, qpos = plen;
+    uint32_t last = utf8_next((const unsigned char *)needle, nlen, &qpos);
+    int L = -1, V = -1, T = 0;
+    if (last >= 0xAC00 && last <= 0xD7A3) {
+        L = (int)((last - 0xAC00) / 588);
+        V = (int)((last - 0xAC00) / 28 % 21);
+        T = (int)((last - 0xAC00) % 28);
+    } else if (last >= 0x3131 && last <= 0x314E && plen > 0) {
+        for (int k = 0; k < 19; k++) {
+            if (memcmp(needle + plen, HANGUL_INITIALS[k], 3) == 0) L = k;
+        }
+    }
+    if (L < 0) return 0;
+
+    const unsigned char *s = (const unsigned char *)name;
+    int best = 0;
+    uint32_t prev = 0x20;
+    size_t pos = 0;
+    while (pos < len && best < 80) {
+        size_t start = pos;
+        uint32_t cp = utf8_next(s, len, &pos);
+        int at_word = (!is_alnum_cp(prev) && prev != 0x27 && prev != 0x2019)
+                   || (prev >= 0x61 && prev <= 0x7A && cp >= 0x41 && cp <= 0x5A);
+        prev = cp;
+        if (start + plen + 3 > len) break;
+        size_t k = 0;
+        while (k < plen && ascii_lower(s[start + k]) == (unsigned char)needle[k]) k++;
+        if (k < plen) continue;
+        size_t end = start + plen;
+        uint32_t got = utf8_next(s, len, &end);
+        if (got < 0xAC00 || got > 0xD7A3 || (int)((got - 0xAC00) / 588) != L) continue;
+        int gV = (int)((got - 0xAC00) / 28 % 21), gT = (int)((got - 0xAC00) % 28);
+        if (V >= 0 && T == 0) {
+            if (gV != V && HANGUL_VOWEL_BASE[gV] != V) continue;
+        } else if (V >= 0) {
+            if (gV != V) continue;
+            if (HANGUL_FINAL_SPLIT[gT][0] != T) {
+                if (gT != HANGUL_FINAL_SPLIT[T][0] || end >= len) continue;
+                uint32_t next = utf8_next(s, len, &end);
+                if (next < 0xAC00 || next > 0xD7A3 || (next - 0xAC00) / 588 != HANGUL_FINAL_SPLIT[T][1]) continue;
+            }
+        }
+        int score = start == 0 ? (end == len ? 80 : 60) : at_word ? 55 : 20;
+        if (score > best) best = score;
+    }
+    return best;
+}
+
+// Whether every space-separated word of `needle`, two or more, starts a word of `name` in order, with
+// other words allowed between: `vol up` in Turn Volume Up. Each query word takes the earliest word start
+// after the previous one.
+static int words_in_order(const char *needle, size_t nlen, const char *name, size_t len) {
+    const unsigned char *s = (const unsigned char *)name;
+    size_t q = 0, pos = 0, from = 0;
+    int words = 0;
+    uint32_t prev = 0x20;
+    while (q < nlen) {
+        while (q < nlen && needle[q] == ' ') q++;
+        if (q == nlen) break;
+        const char *end = memchr(needle + q, ' ', nlen - q);
+        size_t wlen = end ? (size_t)(end - needle) - q : nlen - q;
+        int found = 0;
+        while (pos < len && !found) {
+            size_t start = pos;
+            uint32_t cp = utf8_next(s, len, &pos);
+            int at_word = (!is_alnum_cp(prev) && prev != 0x27 && prev != 0x2019)
+                       || (prev >= 0x61 && prev <= 0x7A && cp >= 0x41 && cp <= 0x5A);
+            prev = cp;
+            if (!at_word || start < from || start + wlen > len) continue;
+            size_t k = 0;
+            while (k < wlen && ascii_lower(s[start + k]) == (unsigned char)needle[q + k]) k++;
+            if (k == wlen) {
+                found = 1;
+                from = start + wlen;
+            }
+        }
+        if (!found) return 0;
+        words++;
+        q += wlen;
+    }
+    return words >= 2;
+}
+
+static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, const char *name, size_t namelen,
+                       int name_ascii, int has_phrases, int loose);
+static size_t qwerty_to_hangul(const char *q, size_t qlen, char *out);
+static size_t hangul_to_qwerty(const char *q, size_t qlen, char *out);
+
+// The last query converted to the other layout. Per thread, because each extension runs its own Lua state
+// on its own thread; a qlen of 0 never hits, since only queries of 2 to 40 bytes are converted.
+static _Thread_local struct {
+    size_t qlen, olen;
+    char q[40], other[120];
+} layout_cache;
+
 static int sys_match(lua_State *L) {
     size_t qlen, namelen;
     const char *q = luaL_checklstring(L, 1, &qlen);
     const char *name = luaL_checklstring(L, 2, &namelen);
     int has_phrases = lua_istable(L, 3);
     int loose = lua_isboolean(L, 4) && lua_toboolean(L, 4);
-
     int q_ascii = is_ascii_str(q, qlen);
     int name_ascii = is_ascii_str(name, namelen);
 
+    int best = score_query(L, q, qlen, q_ascii, name, namelen, name_ascii, has_phrases, loose);
+    // A query typed in the wrong layout, 2-set Korean for QWERTY or back, scores 39 down to 34, under a
+    // substring as typed and above a typo: every 2- or 3-key query is also a syllable or 초성 in the other.
+    // 40 bytes: qwerty_to_hangul writes at most 3 bytes a key, and hangul_to_qwerty, through its 40-byte
+    // nfc buffer, at most 5 keys a 3-byte syllable, so the converted query fits layout_cache.other and
+    // score_query's 128-byte stack buffers.
+    if (best < 40 && qlen >= 2 && qlen <= 40 && !(q_ascii && name_ascii)) {
+        // A Hangul query converts to keys, holding an ASCII letter, and an ASCII one to jamo, led by byte E1, E3
+        // or EA to ED. score_query compares bytes, so without phrases a name holding neither cannot match.
+        int reachable = has_phrases;
+        for (size_t i = 0; i < namelen && !reachable; i++) {
+            unsigned char b = (unsigned char)name[i];
+            reachable = q_ascii ? b == 0xE1 || b == 0xE3 || (b >= 0xEA && b <= 0xED)
+                                : ascii_lower(b) >= 'a' && ascii_lower(b) <= 'z';
+        }
+        if (reachable) {
+            if (layout_cache.qlen != qlen || memcmp(layout_cache.q, q, qlen) != 0) {
+                layout_cache.olen = q_ascii ? qwerty_to_hangul(q, qlen, layout_cache.other)
+                                            : hangul_to_qwerty(q, qlen, layout_cache.other);
+                memcpy(layout_cache.q, q, qlen);
+                layout_cache.qlen = qlen;
+            }
+            if (layout_cache.olen >= 2) {
+                int s = score_query(L, layout_cache.other, layout_cache.olen, !q_ascii, name, namelen, name_ascii,
+                                    has_phrases, loose);
+                s = s == 100 ? 39 : s == 80 ? 38 : s == 60 ? 37 : s == 55 ? 36 : s == 50 || s == 45 ? 35
+                  : s == 40 && loose ? 34 : 0;
+                if (s > best) best = s;
+            }
+        }
+    }
+    if (best > 20 || (best == 20 && loose)) {
+        lua_pushinteger(L, best);
+        return 1;
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static int score_query(lua_State *L, const char *q, size_t qlen, int q_ascii, const char *name, size_t namelen,
+                       int name_ascii, int has_phrases, int loose) {
     char stack_needle[128];
     char *needle = qlen <= sizeof(stack_needle) ? stack_needle : malloc(qlen + 1);
     if (!needle) return luaL_error(L, "out of memory");
@@ -551,9 +734,10 @@ static int sys_match(lua_State *L) {
         for (size_t i = 0; i < nlen; i++) needle[i] = (char)ascii_lower((unsigned char)needle[i]);
     }
 
-    int best = 0;
+    int best = 0, multi_word = memchr(needle, ' ', nlen) != NULL;
     if (q_ascii && name_ascii) {
         best = score_spelling_ascii(needle, nlen, name, namelen, loose);
+        if (multi_word && best < 45 && words_in_order(needle, nlen, name, namelen)) best = 45;
     } else {
         uint32_t stack_wanted[128];
         uint32_t *wanted = NULL;
@@ -615,8 +799,13 @@ static int sys_match(lua_State *L) {
                     }
                     if (hi != stack_hi) free(hi);
                 }
+                if (!q_ascii && best < 80) {
+                    int s = score_half_typed(needle, nlen, comp, clen);
+                    if (s > best) best = s;
+                }
             }
         }
+        if (multi_word && best < 45 && words_in_order(needle, nlen, comp, clen)) best = 45;
         if (comp != stack_comp) free(comp);
         if (wanted && wanted != stack_wanted) free(wanted);
     }
@@ -637,12 +826,124 @@ static int sys_match(lua_State *L) {
     }
 
     if (needle != stack_needle) free(needle);
-    if (best > 20 || (best == 20 && loose)) {
-        lua_pushinteger(L, best);
-        return 1;
+    return best;
+}
+
+// The 2-set (두벌식) jamo on keys a..z, and on the shifted keys that type a different jamo.
+static const char QWERTY_JAMO[] = "ㅁㅠㅊㅇㄷㄹㅎㅗㅑㅓㅏㅣㅡㅜㅐㅔㅂㄱㄴㅅㅕㅍㅈㅌㅛㅋ";
+static const char SHIFTED_KEYS[] = "QWERTOP";
+static const char SHIFTED_JAMO[] = "ㅃㅉㄸㄲㅆㅒㅖ";
+
+// By vowel index, the vowel typed second in a compound vowel, whose first is HANGUL_VOWEL_BASE; 21 for none.
+static const unsigned char HANGUL_VOWEL_SECOND[21] = {
+    21, 21, 21, 21, 21, 21, 21, 21, 21, 0, 1, 20, 21, 21, 4, 5, 20, 21, 21, 20, 21,
+};
+
+static size_t emit_syllable(int L, int V, int T, char *out) {
+    if (L < 0) return V < 0 ? 0 : utf8_encode(0x314F + V, out);
+    if (V < 0) {
+        memcpy(out, HANGUL_INITIALS[L], 3);
+        return 3;
     }
-    lua_pushnil(L);
-    return 1;
+    return utf8_encode(0xAC00 + L * 588 + V * 28 + T, out);
+}
+
+// Spells an ASCII query as the 2-set IME shows it mid-typing; returns 0 when it holds no letter.
+static size_t qwerty_to_hangul(const char *q, size_t qlen, char *out) {
+    size_t n = 0;
+    int L = -1, V = -1, T = 0, letters = 0;
+    for (size_t i = 0; i < qlen; i++) {
+        const char *shifted = q[i] ? strchr(SHIFTED_KEYS, q[i]) : NULL;
+        unsigned char lower = ascii_lower((unsigned char)q[i]);
+        const char *jamo = shifted ? SHIFTED_JAMO + (shifted - SHIFTED_KEYS) * 3
+                         : lower >= 'a' && lower <= 'z' ? QWERTY_JAMO + (lower - 'a') * 3 : NULL;
+        if (!jamo) {
+            n += emit_syllable(L, V, T, out + n);
+            L = -1, V = -1, T = 0;
+            out[n++] = q[i];
+            continue;
+        }
+        letters = 1;
+        size_t pos = 0;
+        uint32_t cp = utf8_next((const unsigned char *)jamo, 3, &pos);
+        if (cp >= 0x314F) {
+            int v = (int)(cp - 0x314F), compound = -1;
+            for (int k = 0; k < 21; k++) {
+                if (HANGUL_VOWEL_BASE[k] == V && HANGUL_VOWEL_SECOND[k] == v) compound = k;
+            }
+            if (V >= 0 && T == 0 && compound >= 0) {
+                V = compound;
+            } else if (L >= 0 && V < 0) {
+                V = v;
+            } else if (T) {
+                n += emit_syllable(L, V, HANGUL_FINAL_SPLIT[T][0], out + n);
+                L = HANGUL_FINAL_SPLIT[T][1], V = v, T = 0;
+            } else {
+                n += emit_syllable(L, V, T, out + n);
+                L = -1, V = v, T = 0;
+            }
+            continue;
+        }
+        int k = 0;
+        while (memcmp(jamo, HANGUL_INITIALS[k], 3) != 0) k++;
+        int final = 0;
+        for (int t = 1; t < 28 && L >= 0 && V >= 0; t++) {
+            if (HANGUL_FINAL_SPLIT[t][0] == T && HANGUL_FINAL_SPLIT[t][1] == k) final = t;
+        }
+        if (final) {
+            T = final;
+        } else {
+            n += emit_syllable(L, V, T, out + n);
+            L = k, V = -1, T = 0;
+        }
+    }
+    n += emit_syllable(L, V, T, out + n);
+    return letters ? n : 0;
+}
+
+// The keys that type each initial, vowel and final index, and each compatibility consonant U+3131..U+314E,
+// lower-cased: a shifted key types the same letter.
+static const char HANGUL_INITIAL_KEYS[] = "rrseefaqqttdwwczxvg";
+static const char *const HANGUL_VOWEL_KEYS[21] = {
+    "k", "o", "i", "o", "j", "p", "u", "p", "h", "hk", "ho", "hl", "y", "n", "nj", "np", "nl", "b", "m", "ml", "l",
+};
+static const char *const HANGUL_FINAL_KEYS[28] = {
+    "", "r", "r", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg",
+    "a", "q", "qt", "t", "t", "d", "w", "c", "z", "x", "v", "g",
+};
+static const char *const HANGUL_CONSONANT_KEYS[30] = {
+    "r", "r", "rt", "s", "sw", "sg", "e", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg",
+    "a", "q", "q", "qt", "t", "t", "d", "w", "w", "c", "z", "x", "v", "g",
+};
+
+// Spells a Hangul query as the QWERTY keys that type it; returns 0 when it holds any other non-ASCII character.
+static size_t hangul_to_qwerty(const char *q, size_t qlen, char *out) {
+    char nfc[40];
+    size_t len = hangul_nfc(q, qlen, nfc), pos = 0, n = 0;
+    while (pos < len) {
+        uint32_t cp = utf8_next((const unsigned char *)nfc, len, &pos);
+        const char *keys[3] = { "", "", "" };
+        char initial[2] = { 0, 0 };
+        if (cp < 0x80) {
+            initial[0] = (char)cp;
+            keys[0] = initial;
+        } else if (cp >= 0xAC00 && cp <= 0xD7A3) {
+            initial[0] = HANGUL_INITIAL_KEYS[(cp - 0xAC00) / 588];
+            keys[0] = initial;
+            keys[1] = HANGUL_VOWEL_KEYS[(cp - 0xAC00) / 28 % 21];
+            keys[2] = HANGUL_FINAL_KEYS[(cp - 0xAC00) % 28];
+        } else if (cp >= 0x3131 && cp <= 0x314E) {
+            keys[0] = HANGUL_CONSONANT_KEYS[cp - 0x3131];
+        } else if (cp >= 0x314F && cp <= 0x3163) {
+            keys[0] = HANGUL_VOWEL_KEYS[cp - 0x314F];
+        } else {
+            return 0;
+        }
+        for (int k = 0; k < 3; k++) {
+            for (const char *c = keys[k]; *c; c++) out[n++] = *c;
+        }
+    }
+    return n;
 }
 
 // Lists running GUI apps via AppKit's NSWorkspace when AppKit is linked (as in luacast),
@@ -687,32 +988,111 @@ static void resolve_workspace(void) {
     }
 }
 
+// AppKit hands out new app objects every 100 ms or so, and each answers its first message (here
+// `processIdentifier`) and then `bundleURL` with a LaunchServices round trip apiece: 10-27 ms for 95
+// apps on a refresh. A process's bundle never changes, so it is asked once and remembered by pid and
+// start time, as a later process may reuse the pid. `path` is NULL for an app without a bundle, and
+// `start` 0 when it could not be read (another user's process), which never matches. LaunchServices
+// can list a dead app for days; it is remembered too, by its place in the list (`dead_at`, one past
+// its index; 0 for a live app), as a new app may take that place without the count changing.
+struct ws_app {
+    pid_t pid;
+    uint64_t start;
+    char *path;
+    unsigned long dead_at;
+};
+static pthread_mutex_t ws_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct ws_app *ws_seen = NULL;
+static size_t ws_nseen = 0;
+static unsigned long ws_listed = 0;
+
+static int push_running_apps(lua_State *L) {
+    lua_createtable(L, 0, ws_nseen < INT_MAX ? (int)ws_nseen : INT_MAX);
+    for (size_t i = 0; i < ws_nseen; i++) {
+        if (!ws_seen[i].path) continue;
+        lua_pushinteger(L, ws_seen[i].pid);
+        lua_setfield(L, -2, ws_seen[i].path);
+    }
+    return 1;
+}
+
 static int sys_running_apps(lua_State *L) {
     pthread_once(&ws_once, resolve_workspace);
     if (!ws_cls) {
         lua_pushnil(L);
         return 1;
     }
+    pthread_mutex_lock(&ws_lock);
     void *pool = ws_pool_push();
     void *ws = ws_msg0(ws_cls, ws_shared);
     void *arr = ws ? ws_msg0(ws, ws_running) : NULL;
     unsigned long n = arr ? ws_msg_ul(arr, ws_count) : 0;
-    lua_createtable(L, 0, n < INT_MAX ? (int)n : INT_MAX);
-    for (unsigned long i = 0; i < n; i++) {
+    // As many apps listed as last time, every live one remembered still running and every dead one
+    // still in its place: none started or quit, so only a dead app's object needs a message.
+    int same = ws_seen && n == ws_listed;
+    for (size_t i = 0; same && i < ws_nseen; i++) {
+        struct proc_bsdinfo info;
+        pid_t pid = ws_seen[i].pid;
+        void *dead = ws_seen[i].dead_at ? ws_msg_idx(arr, ws_at, ws_seen[i].dead_at - 1) : NULL;
+        same = ws_seen[i].dead_at ? dead && ws_msg_int(dead, ws_pid) == pid
+            : ws_seen[i].start
+            ? proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info
+                && info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec == ws_seen[i].start
+            : kill(pid, 0) == 0 || errno == EPERM;
+    }
+    struct ws_app *apps = !same && n ? calloc(n, sizeof *apps) : NULL;
+    if (!same && n && !apps) {
+        ws_pool_pop(pool);
+        pthread_mutex_unlock(&ws_lock);
+        lua_pushnil(L);
+        return 1;
+    }
+    size_t found = 0;
+    for (unsigned long i = 0; apps && i < n; i++) {
         void *app = ws_msg_idx(arr, ws_at, i);
-        if (!app || ws_msg_bool(app, ws_term)) continue;
-        int pid = ws_msg_int(app, ws_pid);
-        if (pid <= 0 || (kill((pid_t)pid, 0) != 0 && errno != EPERM)) continue;
-        void *url = ws_msg0(app, ws_url);
-        if (!url) continue;
-        void *pobj = ws_msg0(url, ws_path);
-        const char *path = pobj ? ws_msg_cstr(pobj, ws_utf8) : NULL;
-        if (path && *path) {
-            lua_pushinteger(L, pid);
-            lua_setfield(L, -2, path);
+        int pid = app ? ws_msg_int(app, ws_pid) : 0;
+        if (pid <= 0) continue;
+        struct proc_bsdinfo info;
+        uint64_t start = 0;
+        if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info) {
+            start = info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec;
+        } else if (errno == ESRCH) {
+            apps[found++] = (struct ws_app){ pid, 0, NULL, i + 1 };
+            continue;
         }
+        size_t at = 0;
+        while (at < ws_nseen && !(start && ws_seen[at].pid == pid && ws_seen[at].start == start)) at++;
+        if (at < ws_nseen) {
+            apps[found++] = ws_seen[at];
+            ws_seen[at].path = NULL;
+            continue;
+        }
+        if (ws_msg_bool(app, ws_term) || (kill((pid_t)pid, 0) != 0 && errno != EPERM)) {
+            apps[found++] = (struct ws_app){ pid, 0, NULL, i + 1 };
+            continue;
+        }
+        void *url = ws_msg0(app, ws_url);
+        void *pobj = url ? ws_msg0(url, ws_path) : NULL;
+        const char *path = pobj ? ws_msg_cstr(pobj, ws_utf8) : NULL;
+        char *copy = path && *path ? strdup(path) : NULL;
+        if (path && *path && !copy) continue;
+        apps[found++] = (struct ws_app){ pid, start, copy, 0 };
     }
     ws_pool_pop(pool);
+    if (!same) {
+        for (size_t i = 0; i < ws_nseen; i++) free(ws_seen[i].path);
+        free(ws_seen);
+        ws_seen = apps;
+        ws_nseen = found;
+        // An app listed before it has a pid, or whose path could not be copied, is not remembered, so
+        // the next call asks again.
+        ws_listed = found == n ? n : ULONG_MAX;
+    }
+    // Built in a protected call so that running out of memory cannot unwind past the held lock.
+    lua_pushcfunction(L, push_running_apps);
+    int failed = lua_pcall(L, 0, 1, 0) != LUA_OK;
+    pthread_mutex_unlock(&ws_lock);
+    if (failed) return lua_error(L);
     return 1;
 }
 
