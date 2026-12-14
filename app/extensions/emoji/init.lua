@@ -14,6 +14,10 @@ for _, list in ipairs({ require("data"), require("symbols") }) do
     entries[#entries + 1], by_char[entry.char] = entry, entry
   end
 end
+for char, words in pairs(require("aliases")) do
+  local entry = assert(by_char[char], "emoji alias for an unknown emoji: " .. char)
+  entry.phrases[#entry.phrases + 1] = words
+end
 
 local tones = { light = "🏻", ["medium-light"] = "🏼", medium = "🏽", ["medium-dark"] = "🏾", dark = "🏿" }
 
@@ -71,7 +75,10 @@ return {
     end
     local matches, results = {}, {}
     for _, entry in ipairs(entries) do
-      local score = match(q, entry.name, entry.phrases) or find(entry.keywords, q, 1, true) and 30
+      -- `loose` is for the typo (30); a wrong-layout substring (34) and the letters in order (20) list too much.
+      local score = match(q, entry.name, entry.phrases, true)
+      if score == 34 or score == 20 then score = nil end
+      score = score or find(entry.keywords, q, 1, true) and 30
       if score then matches[#matches + 1] = { id = entry.char, entry = entry, score = score } end
     end
     for i, m in ipairs(luacast.best(matches, 30, context.picks)) do

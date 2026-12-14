@@ -293,7 +293,7 @@ impl Engine {
                 return;
             }
             let boosts = engine.boosts(&query);
-            let rx = engine.ask(query, &boosts, Some(seq));
+            let rx = engine.ask(query, &boosts, Some(seq), true);
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
                 if !engine.is_current(seq) {
@@ -342,7 +342,8 @@ impl Engine {
         let engine = self.clone();
         thread::spawn(move || {
             let boosts = engine.boosts(&query);
-            let rows = engine.ask(query, &boosts, None).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
+            let rows =
+                engine.ask(query, &boosts, None, false).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
             if let Some(top) = rows.min_by(rank) {
                 engine.run(&top.source, top.id, 0);
             }
@@ -364,8 +365,15 @@ impl Engine {
 
     /// Lets the `query` hooks rewrite the query, then asks every extension it matches for rows: one
     /// batch arrives as each extension answers, and each learns its rows' `boosts` so it can keep them
-    /// past its own cut. `seq` is as in `Vm::call`.
-    fn ask(&self, mut query: String, boosts: &picks::Boosts, seq: Option<u64>) -> mpsc::Receiver<Vec<snapshot::Row>> {
+    /// past its own cut. `seq` is as in `Vm::call`. With `bare_plain`, a keyword typed alone is also
+    /// searched as a plain word, unless a declaring extension is `keyword_only`.
+    fn ask(
+        &self,
+        mut query: String,
+        boosts: &picks::Boosts,
+        seq: Option<u64>,
+        bare_plain: bool,
+    ) -> mpsc::Receiver<Vec<snapshot::Row>> {
         let exts: Vec<(String, Extension)> =
             self.extensions.lock().unwrap().iter().map(|(n, e)| (n.clone(), e.clone())).collect();
         for (_, ext) in exts.iter().filter(|(_, e)| e.declared.query) {
@@ -380,16 +388,22 @@ impl Engine {
             query = rx.recv().ok().flatten().unwrap_or(query);
         }
         let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
-        let kw = exts.iter().any(|(_, e)| e.declared.keywords.iter().any(|k| k == first)).then_some(first);
-        let text = if kw.is_some() { rest.trim() } else { query.trim() };
+        let declares = |e: &Extension| e.declared.keywords.iter().any(|k| k == first);
+        let plain = !exts.iter().any(|(_, e)| declares(e))
+            || (bare_plain
+                && !query.contains(' ')
+                && !exts.iter().any(|(_, e)| declares(e) && e.declared.keyword_only));
         let (tx, rx) = mpsc::channel();
-        let matching = exts.iter().filter(|(_, e)| {
-            kw.map_or(!e.declared.keyword_only && (!text.is_empty() || e.declared.empty), |k| {
-                e.declared.keywords.iter().any(|ek| ek == k)
-            })
-        });
-        for (name, ext) in matching {
-            let mut req = json!({ "op": "search", "query": text, "keyword": kw.is_some(), "trigger": kw });
+        for (name, ext) in &exts {
+            let (text, has_kw) = if declares(ext) {
+                (rest.trim(), true)
+            } else if plain && !ext.declared.keyword_only && (!query.trim().is_empty() || ext.declared.empty) {
+                (query.trim(), false)
+            } else {
+                continue;
+            };
+            let mut req =
+                json!({ "op": "search", "query": text, "keyword": has_kw, "trigger": has_kw.then_some(first) });
             if let Some(picks) = boosts.get(name) {
                 req["picks"] = json!(picks);
             }
@@ -398,7 +412,8 @@ impl Engine {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
                     return;
                 }
-                if let Some(found) = vm.call(seq, req) {
+                if let Some(mut found) = vm.call::<Vec<snapshot::Row>>(seq, req) {
+                    found.iter_mut().for_each(|row| row.keyword = has_kw);
                     _ = tx.send(found);
                 }
             });
@@ -653,7 +668,11 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
 }
 
 fn rank(a: &snapshot::Row, b: &snapshot::Row) -> std::cmp::Ordering {
-    b.score.total_cmp(&a.score).then_with(|| b.boost.total_cmp(&a.boost)).then_with(|| a.source.cmp(&b.source))
+    b.keyword
+        .cmp(&a.keyword)
+        .then_with(|| b.score.total_cmp(&a.score))
+        .then_with(|| b.boost.total_cmp(&a.boost))
+        .then_with(|| a.source.cmp(&b.source))
 }
 
 fn list_dir(dir: &Path) -> Vec<String> {

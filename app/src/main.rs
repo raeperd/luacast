@@ -13,9 +13,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
 use rune::{
-    Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
-    Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker, WindowOptions, WindowSpec,
-    col, el, row, text, text_input,
+    Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent,
+    MacWindowOptions, Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker,
+    WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 use serde_json::Value;
 
@@ -73,8 +73,14 @@ struct Launcher {
     /// The query the engine was last asked for, which trails what the input shows.
     searched: String,
     searching: bool,
+    /// When `search` last started, and how long its first rows and its settled list took, for `snapshot`.
+    searched_at: Instant,
+    first_row_ms: Option<f64>,
+    settled_ms: Option<f64>,
     rows: Vec<Row>,
-    empty_rows: bool,
+    /// `rows` are the previous query's, left on screen until the new search finds its first rows,
+    /// so typing does not flash an empty list. They cannot be run.
+    stale: bool,
     selected: usize,
     menu: Option<usize>,
     confirming: Option<PendingConfirm>,
@@ -120,15 +126,18 @@ fn main() {
             runs_finished: 0,
             searched: String::new(),
             searching: false,
+            searched_at: Instant::now(),
+            first_row_ms: None,
+            settled_ms: None,
             rows: Vec::new(),
-            empty_rows: false,
+            stale: false,
             selected: 0,
             menu: None,
             confirming: None,
             visible: false,
             active: false,
             hidden_at: None,
-            expanded: true,
+            expanded: false,
             placed: None,
             welcome: false,
             dark: Cell::new(true),
@@ -228,6 +237,13 @@ impl Launcher {
                     Search::Partial(rows) => (rows, true),
                     Search::Finished(rows) => (rows, false),
                 };
+                let ms = Some(self.searched_at.elapsed().as_secs_f64() * 1000.);
+                if !rows.is_empty() && self.first_row_ms.is_none() {
+                    self.first_row_ms = ms;
+                }
+                if !searching {
+                    self.settled_ms = ms;
+                }
                 let pinned = (self.selected > 0 || self.menu.is_some())
                     .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
@@ -238,19 +254,9 @@ impl Launcher {
                         self.icons.entry(icon.into()).or_insert_with(|| load(icon));
                     }
                 }
-                let auto = !config::get().compact;
-                if !rows.is_empty() && auto {
-                    self.set_expanded(true);
-                }
-                (self.rows, self.searching) = (rows, searching);
+                (self.rows, self.searching, self.stale) = (rows, searching, false);
                 if let Some((src, id)) = pinned {
                     self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
-                }
-                if !searching && self.searched.is_empty() {
-                    self.empty_rows = !self.rows.is_empty();
-                    if !self.empty_rows && auto {
-                        self.set_expanded(false);
-                    }
                 }
             }
             Event::Status(seq, msg) if seq.is_none_or(|s| self.engine.is_current(s)) => {
@@ -282,18 +288,16 @@ impl Launcher {
         if typed == self.searched {
             return false;
         }
+        self.set_expanded(!typed.is_empty());
         self.search(typed);
         true
     }
 
     fn search(&mut self, query: String) {
-        if !query.is_empty() {
-            self.set_expanded(true);
-        }
-        let had_rows = !self.rows.is_empty();
-        (self.rows, self.selected, self.menu, self.confirming, self.searched, self.searching) =
-            (Vec::new(), 0, None, None, query, true);
-        if had_rows {
+        (self.selected, self.menu, self.confirming, self.searched, self.searching, self.stale) =
+            (0, None, None, query, true, true);
+        (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
+        if !self.rows.is_empty() {
             self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
         }
         if std::mem::take(&mut self.search_error) {
@@ -319,12 +323,13 @@ impl Launcher {
     fn show(&mut self) {
         let cfg = config::get();
         if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
+            self.rows.clear();
             self.input.replace_text("");
             self.search(String::new());
         }
         (self.input.focused, self.visible) = (true, true);
         self.placed = Placement::choose(&cfg);
-        self.expanded = !self.input.text.is_empty() || (!cfg.compact && self.empty_rows);
+        self.expanded = !self.input.text.is_empty();
         self.place();
         self.me.show();
         self.me.focus();
@@ -382,15 +387,14 @@ impl Launcher {
             return true;
         }
         match () {
+            _ if down && !self.expanded => self.set_expanded(true),
             _ if down => {
-                self.set_expanded(true);
                 if self.selected + 1 < self.rows.len() {
                     self.select(self.selected + 1, tx);
                 }
             }
             _ if up => self.select(self.selected.saturating_sub(1), tx),
-            _ if ev.key == Key::Escape && self.input.text.is_empty() => self.hide(),
-            _ if ev.key == Key::Escape => self.input.replace_text(""),
+            _ if ev.key == Key::Escape => self.hide(),
             _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),
             _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
@@ -421,7 +425,9 @@ impl Launcher {
     }
 
     fn perform(&mut self, extra: usize) {
-        let Some(row) = self.rows.get(self.selected).filter(|r| self.expanded && extra <= r.actions.len()) else {
+        let Some(row) =
+            self.rows.get(self.selected).filter(|r| self.expanded && !self.stale && extra <= r.actions.len())
+        else {
             return;
         };
         let (keep_open, confirm) = if extra == 0 {
@@ -512,11 +518,16 @@ impl Launcher {
             searching: self.searching,
             visible: self.visible,
             active: self.visible.then_some(self.active),
-            rows: self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect(),
+            rows: if self.stale {
+                Vec::new()
+            } else {
+                self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect()
+            },
+            shown: self.rows.len(),
             selected: self.selected,
             menu: self.menu,
             confirming: self.confirming.as_ref().map(|c| c.message.clone()),
-            actions_hint: self.actions().is_some(),
+            actions_hint: !self.stale && self.actions().is_some(),
             scale: self.scale(),
             expanded: self.expanded,
             position: self.placed.as_ref().map(|p| p.at),
@@ -525,6 +536,9 @@ impl Launcher {
             hotkey: self.hotkey.clone(),
             hotkeys: self.hotkeys.clone(),
             config: (*config::raw()).clone(),
+            // Until `poll` starts the search for newly typed text, the times are the last query's.
+            first_row_ms: self.first_row_ms.filter(|_| self.searched == self.typed()),
+            settled_ms: self.settled_ms.filter(|_| self.searched == self.typed()),
         }
     }
 }
@@ -594,12 +608,19 @@ fn format_chord(chord: &str) -> String {
     out
 }
 
-static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
+// The disc of radius 10 at (10, 10) less the one of radius 8.45 at (13.85, 7.95), cut where they cross.
+static CRESCENT: Icon = Icon {
+    name: "luacast-crescent",
+    view: 20.,
+    body: r#"<path d="M10.881 0.039A10 10 0 1 0 18.757 14.829A8.45 8.45 0 1 1 10.881 0.039Z" fill="currentColor"/>"#,
+};
+
+static DARK_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
-static LIGHT_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0x111a36, 0xffffff]
+static LIGHT_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0x94a3b8]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
 
@@ -612,8 +633,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
-    let [bg, deep, rule, fg, muted, placeholder, bar_fill, on_bar] =
-        *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    let [bg, deep, rule, fg, muted, placeholder] = *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
     let box_ = |r| col().fill(bg).border(1., rule).radius(r);
@@ -630,8 +650,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .label("Search")
         .single_line()
         .grow(1.)
-        .color(on_bar)
-        .caret(on_bar, on_bar.alpha(0.3))
+        .color(fg)
+        .caret(fg, fg.alpha(0.3))
         .placeholder(hint, placeholder)
         .on_edit(|l: &mut Launcher| &mut l.input)
         .on_input_key(Launcher::on_key)
@@ -647,12 +667,16 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {
                 icon = icon.pixels_fit(img.pixels(), SurfaceFit::Fit);
             }
-            let titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
-            item_row(44., 22., i == l.selected)
+            let mut titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
+            // An empty subtitle still takes a line's height and would push the title above the row's middle.
+            if !item.subtitle.is_empty() {
+                titles = titles.child(label(&item.subtitle, small, muted));
+            }
+            item_row(44., 8., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
                 .child(icon)
-                .child(titles.child(label(&item.subtitle, small, muted)))
+                .child(titles)
                 .child(text(item.source.clone()).font(small).color(muted))
         },
     );
@@ -661,9 +685,9 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let actions = launcher.actions();
     if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
         let meta = launcher.rows.get(launcher.selected).map(|r| r.action_meta.as_slice()).unwrap_or(&[]);
-        let menu = box_(20.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
+        let menu = box_(12.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
         let menu = actions.iter().enumerate().fold(menu, |m, (i, a)| {
-            let mut item = item_row(32., 16., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
+            let mut item = item_row(32., 8., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
             if let Some(key) = meta.get(i).and_then(|am| am.key.as_deref()) {
                 item = item.child(text(format_chord(key)).font(small).color(muted));
             }
@@ -682,18 +706,13 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             status = status.child(text("⌘K Actions").font(small).color(muted));
         }
     }
-    let crescent = el()
-        .size(20., 20.)
-        .mx(4.)
-        .radius(10.)
-        .fill(on_bar)
-        .child(el().absolute(5.4, -0.5).size(16.9, 16.9).radius(8.45).fill(bar_fill));
-    let pill =
-        row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(crescent).child(field);
-    let mut bar = row().w_full().px(8.).py(6.).child(pill);
+    let crescent = icon(&CRESCENT, 20.).mx(4.).color(fg);
+    let mut bar = row().w_full().h(52.).px(20.).gap(12.).center_y().child(crescent).child(field);
     if cfg.drag_to_move {
         bar = bar.window_drag();
     }
-    let window = box_(12.).w_full().h_full().gradient(bg, deep);
+    // No border or radius: the panel's corner_radius clips the window, and the system shadow
+    // already draws its edge; a border of our own showed as a second ring inside it.
+    let window = col().w_full().h_full().gradient(bg, deep);
     if launcher.expanded { window.child(bar).child(body).child(status) } else { window.child(bar) }
 }

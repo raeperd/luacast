@@ -15,7 +15,7 @@ fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
     ] {
         launcher.type_text(query);
         let rows = launcher.results(query).rows;
-        assert!(rows.iter().any(|row| row.title == query && row.subtitle == path), "{query}: {rows:?}");
+        assert!(rows.iter().any(|row| row.title == query && row.icon.as_deref() == Some(path)), "{query}: {rows:?}");
     }
     launcher.type_text("Safari");
     let safari: Vec<String> = launcher
@@ -23,7 +23,7 @@ fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
         .rows
         .into_iter()
         .filter(|row| row.title == "Safari")
-        .map(|row| row.subtitle)
+        .filter_map(|row| row.icon)
         .collect();
     assert_eq!(safari, ["/Applications/Safari.app"]);
 }
@@ -62,6 +62,7 @@ fn opening_from_an_empty_search_teaches_no_text() {
     launcher.results("x");
     launcher.type_text("");
     assert_eq!(launcher.results("").titles(), ["Calculator"]);
+    launcher.send("key down");
     open_selected(&mut launcher, "Calculator");
     let usage = launcher.home.join("usage.json");
     launcher.wait_for("the open to be counted", |_| {
@@ -228,6 +229,69 @@ fn an_app_matches_its_bundle_identifier_plist_names_and_hangul_initials() {
     assert_eq!(launcher.results("messenger").titles(), ["카카오톡"]);
 }
 
+#[test]
+fn an_app_matches_its_name_in_the_languages_the_user_types() {
+    // The harness gives the app no languages, so the second launcher reads only the apps' own names.
+    for found in [true, false] {
+        let mut launcher = match found {
+            true => Launcher::builder().command(|command| _ = command.env("LUACAST_LANGUAGES", "ko")).start(),
+            false => Launcher::start(),
+        };
+        let hanji = launcher.home.join("apps/Hanji.app");
+        write_bundle(&hanji, "com.example.hanji", "Hanji", "1.0");
+        let strings = hanji.join("Contents/Resources/ko.lproj");
+        std::fs::create_dir_all(&strings).unwrap();
+        std::fs::write(strings.join("InfoPlist.strings"), "\"CFBundleDisplayName\" = \"한지 편집기\";\n").unwrap();
+        for (query, app) in [("hanji", "Hanji"), ("calc", "Calculator")] {
+            launcher.type_text(query);
+            assert_eq!(launcher.results(query).titles().first(), Some(&app), "{query}");
+        }
+        for (query, app) in [("계산기", "Calculator"), ("ㄱㅅㄱ", "Calculator"), ("한지", "Hanji")] {
+            launcher.type_text(query);
+            let results = launcher.results(query);
+            if found {
+                assert_eq!(results.titles().first(), Some(&app), "{query}");
+            } else {
+                assert!(!results.titles().contains(&app), "{query}");
+            }
+        }
+    }
+}
+
+#[test]
+fn opening_an_app_keeps_its_localized_name_under_another_apps_own_name() {
+    // Maps, whose Korean name is 지도, was opened twice.
+    let mut launcher = Launcher::builder()
+        .command(|command| {
+            let home = Path::new(command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap());
+            let maps = home.join("apps/Maps.app");
+            std::os::unix::fs::symlink("/System/Applications/Maps.app", &maps).unwrap();
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as f64;
+            let seeded = serde_json::json!({ maps.display().to_string(): { "count": 2, "at": now } });
+            std::fs::write(home.join("usage.json"), serde_json::to_vec(&seeded).unwrap()).unwrap();
+            command.env("LUACAST_LANGUAGES", "ko");
+        })
+        .start();
+    write_bundle(&launcher.home.join("apps/네이버 지도.app"), "com.example.navermap", "네이버 지도", "1.0");
+    launcher.type_text("지도");
+    assert_eq!(launcher.results("지도").titles(), ["네이버 지도", "Maps"]);
+}
+
+#[test]
+fn a_localized_name_never_ranks_an_app_below_where_its_own_name_puts_it() {
+    let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_LANGUAGES", "ko")).start();
+    let paper = launcher.home.join("apps/Paper Hanji.app");
+    write_bundle(&paper, "com.example.paperhanji", "Paper Hanji", "1.0");
+    let strings = paper.join("Contents/Resources/ko.lproj");
+    std::fs::create_dir_all(&strings).unwrap();
+    std::fs::write(strings.join("InfoPlist.strings"), "\"CFBundleDisplayName\" = \"Hanji 편집기\";\n").unwrap();
+    write_bundle(&launcher.home.join("apps/Old Hanjibox.app"), "com.example.oldhanjibox", "Old Hanjibox", "1.0");
+    // Both own names have `hanji` at a word start; the shorter one ranks first, unless Paper Hanji's Korean name,
+    // where `hanji` is a prefix, counts as the better match and takes the localized cap with it.
+    launcher.type_text("hanji");
+    assert_eq!(launcher.results("hanji").titles(), ["Paper Hanji", "Old Hanjibox"]);
+}
+
 fn write_bundle(bundle: &Path, id: &str, display_name: &str, version: &str) {
     std::fs::create_dir_all(bundle.join("Contents")).unwrap();
     let info = format!(
@@ -248,7 +312,7 @@ fn an_alias_finds_its_app_first_and_shows_in_the_subtitle() {
     launcher.type_text("ca");
     let rows = launcher.results("ca").rows;
     assert_eq!(rows[0].title, "Calculator", "the whole alias beats Calendar's prefix and usage");
-    assert_eq!(rows[0].subtitle, format!("ca · {}", launcher.home.join("apps/Calculator.app").display()));
+    assert_eq!(rows[0].subtitle, "ca");
     launcher.type_text("cal");
     assert_eq!(launcher.results("cal").titles(), ["Calendar", "Activity Monitor", "Calculator"]);
     launcher.type_text("clm");
@@ -404,7 +468,7 @@ fn an_app_added_in_the_last_minutes_is_suggested_on_an_empty_search() {
 }
 
 #[test]
-fn two_copies_with_the_same_name_are_both_listed_with_their_versions() {
+fn two_copies_with_the_same_name_are_both_listed_with_their_versions_and_paths() {
     let mut launcher = Launcher::start();
     let apps = launcher.home.join("apps");
     write_bundle(&apps.join("Twin.app"), "com.example.twin", "Twin", "1.0");
@@ -420,5 +484,5 @@ fn two_copies_with_the_same_name_are_both_listed_with_their_versions() {
         ]
     );
     launcher.type_text("calcu");
-    assert_eq!(launcher.results("calcu").rows[0].subtitle, apps.join("Calculator.app").display().to_string());
+    assert_eq!(launcher.results("calcu").rows[0].subtitle, "", "a single copy is its name alone, without its path");
 }
