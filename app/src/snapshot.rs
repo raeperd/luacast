@@ -14,7 +14,10 @@ pub struct Snapshot {
     pub searching: bool,
     pub visible: bool,
     pub active: Option<bool>,
+    /// The current query's rows: empty while the previous query's are still on screen.
     pub rows: Vec<Row>,
+    /// How many rows are on screen, the previous query's included.
+    pub shown: usize,
     pub selected: usize,
     pub menu: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,6 +31,9 @@ pub struct Snapshot {
     pub hotkey: Option<String>,
     pub hotkeys: Vec<String>,
     pub config: serde_json::Map<String, serde_json::Value>,
+    /// Milliseconds from the start of the current search to its first rows, and to its settled list.
+    pub first_row_ms: Option<f64>,
+    pub settled_ms: Option<f64>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
@@ -62,6 +68,9 @@ pub struct Row {
     #[serde(default, skip_serializing)]
     pub action_meta: Vec<ActionMeta>,
     pub score: f64,
+    /// From an extension whose keyword was typed: listed above the plain search's rows, whatever their scores.
+    #[serde(skip)]
+    pub keyword: bool,
     /// What `score` gained from the user's picks.
     #[serde(default, skip_serializing)]
     pub boost: f64,
