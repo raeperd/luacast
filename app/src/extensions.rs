@@ -293,7 +293,7 @@ impl Engine {
                 return;
             }
             let boosts = engine.boosts(&query);
-            let rx = engine.ask(query, Some(seq), true);
+            let rx = engine.ask(query, &boosts, Some(seq), true);
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
                 if !engine.is_current(seq) {
@@ -342,7 +342,8 @@ impl Engine {
         let engine = self.clone();
         thread::spawn(move || {
             let boosts = engine.boosts(&query);
-            let rows = engine.ask(query, None, false).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
+            let rows =
+                engine.ask(query, &boosts, None, false).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
             if let Some(top) = rows.min_by(rank) {
                 engine.run(&top.source, top.id, 0);
             }
@@ -356,18 +357,26 @@ impl Engine {
         let mut boosts = self.picks.boosts(query);
         let bare = query.trim();
         let extensions = self.extensions.lock().unwrap();
-        boosts.retain(|(source, _), _| {
+        boosts.retain(|source, _| {
             !extensions.get(source).is_some_and(|ext| ext.declared.keywords.iter().any(|k| k == bare))
         });
         boosts
     }
 
     /// Lets the `query` hooks rewrite the query, then asks every extension it matches for rows: one
-    /// batch arrives as each extension answers. `seq` is as in `Vm::call`. With `bare_plain`, a
-    /// keyword typed alone is also searched as a plain word, unless a declaring extension is `keyword_only`.
-    fn ask(&self, mut query: String, seq: Option<u64>, bare_plain: bool) -> mpsc::Receiver<Vec<snapshot::Row>> {
-        let exts: Vec<Extension> = self.extensions.lock().unwrap().values().cloned().collect();
-        for ext in exts.iter().filter(|e| e.declared.query) {
+    /// batch arrives as each extension answers, and each learns its rows' `boosts` so it can keep them
+    /// past its own cut. `seq` is as in `Vm::call`. With `bare_plain`, a keyword typed alone is also
+    /// searched as a plain word, unless a declaring extension is `keyword_only`.
+    fn ask(
+        &self,
+        mut query: String,
+        boosts: &picks::Boosts,
+        seq: Option<u64>,
+        bare_plain: bool,
+    ) -> mpsc::Receiver<Vec<snapshot::Row>> {
+        let exts: Vec<(String, Extension)> =
+            self.extensions.lock().unwrap().iter().map(|(n, e)| (n.clone(), e.clone())).collect();
+        for (_, ext) in exts.iter().filter(|(_, e)| e.declared.query) {
             let ((tx, rx), q) = (mpsc::channel(), query.clone());
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
@@ -380,10 +389,12 @@ impl Engine {
         }
         let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
         let declares = |e: &Extension| e.declared.keywords.iter().any(|k| k == first);
-        let plain = !exts.iter().any(declares)
-            || (bare_plain && !query.contains(' ') && !exts.iter().any(|e| declares(e) && e.declared.keyword_only));
+        let plain = !exts.iter().any(|(_, e)| declares(e))
+            || (bare_plain
+                && !query.contains(' ')
+                && !exts.iter().any(|(_, e)| declares(e) && e.declared.keyword_only));
         let (tx, rx) = mpsc::channel();
-        for ext in &exts {
+        for (name, ext) in &exts {
             let (text, has_kw) = if declares(ext) {
                 (rest.trim(), true)
             } else if plain && !ext.declared.keyword_only && (!query.trim().is_empty() || ext.declared.empty) {
@@ -391,12 +402,16 @@ impl Engine {
             } else {
                 continue;
             };
-            let (q, trigger, tx) = (text.to_string(), has_kw.then(|| first.to_string()), tx.clone());
+            let mut req =
+                json!({ "op": "search", "query": text, "keyword": has_kw, "trigger": has_kw.then_some(first) });
+            if let Some(picks) = boosts.get(name) {
+                req["picks"] = json!(picks);
+            }
+            let tx = tx.clone();
             ext.send(move |vm| {
                 if seq.is_some_and(|s| !vm.is_current(s)) {
                     return;
                 }
-                let req = json!({ "op": "search", "query": q, "keyword": has_kw, "trigger": trigger });
                 if let Some(mut found) = vm.call::<Vec<snapshot::Row>>(seq, req) {
                     found.iter_mut().for_each(|row| row.keyword = has_kw);
                     _ = tx.send(found);

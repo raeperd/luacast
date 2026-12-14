@@ -65,7 +65,7 @@ for _, level in ipairs({ 0, 25, 50, 75, 100 }) do
 end
 
 return {
-  search = function(q)
+  search = function(q, context)
     q = q:lower()
     if #q < 2 then return {} end
     local rows = {}
@@ -84,6 +84,6 @@ return {
         }
       end
     end
-    return luacast.best(rows, 6)
+    return luacast.best(rows, 6, context.picks)
   end,
 }

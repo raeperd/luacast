@@ -48,7 +48,7 @@ local panes = {
 }
 
 return {
-  search = function(q)
+  search = function(q, context)
     q = q:lower()
     if #q < 2 then return {} end
     -- `loose` is for the typo (30); a wrong-layout substring (34) and the letters in order (20) list too much.
@@ -71,6 +71,6 @@ return {
         }
       end
     end
-    return luacast.best(results, 5)
+    return luacast.best(results, 5, context.picks)
   end,
 }
