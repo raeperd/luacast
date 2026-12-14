@@ -119,6 +119,7 @@
 ---@field fs LuacastFs
 ---@field plist LuacastPlist
 ---@field running fun(): table<string, integer>
+---@field forget fun(id: string | number) Forgets the learned picks of this extension's row with that `id` (or title).
 ---@field extensions fun(): LuacastExtensionInfo[]
 ---@field config table<string, any>
 ---@field url LuacastUrl

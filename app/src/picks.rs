@@ -2,7 +2,7 @@
 // that query, or a prefix of it, is typed again.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -45,6 +45,7 @@ impl Pick {
 /// Query, then extension, then the row's identity.
 type Store = BTreeMap<String, BTreeMap<String, BTreeMap<String, Pick>>>;
 
+#[derive(Clone)]
 pub struct Picks {
     path: PathBuf,
     store: Arc<Mutex<Store>>,
@@ -57,7 +58,7 @@ pub type Boosts = HashMap<(String, String), f64>;
 impl Picks {
     pub fn load() -> Self {
         let path = config::data_dir().join("learned.json");
-        let store = match std::fs::read(&path) {
+        let mut store = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
                 // The next pick would overwrite a file that does not parse, so it is kept beside it.
                 _ = std::fs::rename(&path, path.with_extension("json.bad"));
@@ -65,6 +66,14 @@ impl Picks {
             }),
             Err(_) => Store::default(),
         };
+        let old = config::data_dir().join("picks.json");
+        if let Some(old_picks) = std::fs::read(&old).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+            migrate(&mut store, old_picks);
+            // Removing picks.json is what makes the migration run once; a failed write keeps it for the next start.
+            if write(&path, &store).is_ok() {
+                _ = std::fs::remove_file(old);
+            }
+        }
         Self { path, store: Arc::new(Mutex::new(store)), writing: Arc::default() }
     }
 
@@ -85,17 +94,27 @@ impl Picks {
         self.save();
     }
 
+    /// Forgets every pick of `source`'s row `identity`, for every query.
+    pub fn forget(&self, source: &str, identity: &str) {
+        self.store.lock().unwrap().retain(|_, sources| {
+            if let Some(rows) = sources.get_mut(source) {
+                rows.remove(identity);
+                if rows.is_empty() {
+                    sources.remove(source);
+                }
+            }
+            !sources.is_empty()
+        });
+        self.save();
+    }
+
     fn save(&self) {
         let (path, store, writing) = (self.path.clone(), self.store.clone(), self.writing.clone());
         // Each write serializes the store as it is once the previous write is done, so the last
         // write to finish holds every pick.
         std::thread::spawn(move || {
             let _writing = writing.lock().unwrap();
-            let json = serde_json::to_vec(&*store.lock().unwrap()).unwrap();
-            let staged = path.with_extension("json.new");
-            if std::fs::write(&staged, json).is_ok() {
-                _ = std::fs::rename(staged, path);
-            }
+            _ = write(&path, &store.lock().unwrap());
         });
     }
 
@@ -120,6 +139,32 @@ impl Picks {
         }
         boosts.values_mut().for_each(|b| *b = (BOOST_PER_PICK * *b).min(BOOST_MAX));
         boosts
+    }
+}
+
+fn write(path: &Path, store: &Store) -> std::io::Result<()> {
+    let staged = path.with_extension("json.new");
+    std::fs::write(&staged, serde_json::to_vec(store).unwrap())?;
+    std::fs::rename(staged, path)
+}
+
+/// Merges the apps extension's own `picks.json`, from before the engine learned picks: query, then
+/// app path, then a pick. A pick already in `store` keeps the larger count, so merging twice is harmless.
+fn migrate(store: &mut Store, old: BTreeMap<String, BTreeMap<String, Pick>>) {
+    for (query, rows) in old {
+        let query = key(&query);
+        if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+            continue;
+        }
+        for (path, pick) in rows {
+            if path.chars().count() <= MAX_IDENTITY_CHARS {
+                let mine = store.entry(query.clone()).or_default().entry("apps".into()).or_default();
+                let kept = mine.entry(path).or_insert(pick);
+                if pick.count > kept.count {
+                    *kept = pick;
+                }
+            }
+        }
     }
 }
 

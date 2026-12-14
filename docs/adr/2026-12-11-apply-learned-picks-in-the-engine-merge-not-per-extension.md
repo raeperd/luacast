@@ -21,7 +21,7 @@ Apply the boost in the engine merge.
 | Cost here | 147 lines of Rust | About the same in Lua, plus a `run` hook per worker |
 
 - The pick is a choice between rows of different extensions, and only the merge sees them all, so the first two rows decided it.
-- Per-extension learning lets an extension shape its own boost, as apps does today. That stays possible: apps keeps its own until a later PR moves it onto the engine.
+- Per-extension learning lets an extension shape its own boost, as apps does today. That stays possible, but apps has since moved its per-query picks onto the engine; `Picks::load` in `app/src/picks.rs` migrates its `picks.json` once.
 - Read the apps extension's learning and `api.lua`'s `search`; built and tested only the engine version (`app/tests/picks.rs`).
 
 ## Consequences
