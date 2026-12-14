@@ -616,11 +616,11 @@ static CRESCENT: Icon = Icon {
 };
 
 static DARK_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
-    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b]
+    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0x94a3b8, 0x64748b]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
 static LIGHT_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
-    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0x94a3b8]
+    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x64748b, 0x94a3b8]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
 
@@ -634,11 +634,13 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
     let [bg, deep, rule, fg, muted, placeholder] = *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    // A tint of the text colour, so the highlight lifts off either theme's background.
+    let highlight = fg.alpha(if dark { 0.1 } else { 0.06 });
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
     let box_ = |r| col().fill(bg).border(1., rule).radius(r);
     let item_row = move |h, r, on| {
-        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { rule } else { Color::TRANSPARENT })
+        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { highlight } else { Color::TRANSPARENT })
     };
     let hint = if launcher.welcome {
         format!("Press {} to open luacast", cfg.hotkey)
@@ -706,7 +708,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             status = status.child(text("⌘K Actions").font(small).color(muted));
         }
     }
-    let crescent = icon(&CRESCENT, 20.).mx(4.).color(fg);
+    let crescent = icon(&CRESCENT, 20.).mx(4.).color(muted);
     let mut bar = row().w_full().h(52.).px(20.).gap(12.).center_y().child(crescent).child(field);
     if cfg.drag_to_move {
         bar = bar.window_drag();
@@ -714,5 +716,9 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     // No border or radius: the panel's corner_radius clips the window, and the system shadow
     // already draws its edge; a border of our own showed as a second ring inside it.
     let window = col().w_full().h_full().gradient(bg, deep);
-    if launcher.expanded { window.child(bar).child(body).child(status) } else { window.child(bar) }
+    if launcher.expanded {
+        window.child(bar.border_sides([0., 0., 1., 0.], rule)).child(body).child(status)
+    } else {
+        window.child(bar)
+    }
 }

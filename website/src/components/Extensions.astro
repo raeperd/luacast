@@ -168,14 +168,14 @@ const numbered =
           examples.map(({ file, search, rows, enter, menu }, index) => (
             <div class:list={["invisible col-start-1 row-start-1", shown[index]]}>
               <div role="figure" aria-label={`The launcher after typing ${search}`} class="overflow-hidden rounded-xl border border-rule bg-linear-to-b from-ground to-page font-system shadow-xl shadow-black/15">
-                <p class="mx-2 mt-1.5 flex h-10 items-center gap-3 rounded-full bg-bar forced-colors:border forced-colors:border-[CanvasText] px-3 text-xl/7 text-on-bar selection:bg-on-bar selection:text-bar">
-                  <Crescent class="mx-1 size-5 shrink-0" />
+                <p class="flex h-14 items-center gap-3 border-b border-rule px-4 text-xl/7 text-ink">
+                  <Crescent class="mx-1 size-5 shrink-0 text-dim" />
                   {search}
-                  <span class="-ml-2.5 h-6 border-l-2 border-on-bar" />
+                  <span class="-ml-2.5 h-6 border-l-2 border-ink" />
                 </p>
                 <ul class="@container mt-1.5 flex min-h-40 flex-col p-2">
                   {rows.map(([title, subtitle], selected) => (
-                    <li class:list={["flex min-h-12 items-center gap-3 rounded-full px-3 @max-[20.5rem]:gap-2 @max-[20.5rem]:px-2", selected === 0 && "bg-rule forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]"]}>
+                    <li class:list={["flex min-h-12 items-center gap-3 rounded-[10px] px-3 @max-[20.5rem]:gap-2 @max-[20.5rem]:px-2", selected === 0 && "bg-ink/10 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]"]}>
                       <span class="size-7 shrink-0" />
                       <span class="min-w-0 grow self-start py-1">
                         <span class="block text-sm/5 wrap-anywhere">{title}</span>
