@@ -592,6 +592,7 @@ local function search(query, keyword, trigger)
       actions = actions,
       keep_open = item.keep_open == true,
       confirm = type(item.confirm) == "string" and item.confirm or nil,
+      no_learn = item.learn == false,
       action_meta = action_meta,
       score = item.score or 50,
     }

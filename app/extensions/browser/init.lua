@@ -9,6 +9,6 @@ return {
         -- Require a TLD-like last label so bundle IDs like `com.apple.Safari` do not match.
         or host:match("^[%w-]+%.") and host:match("%.%l%l+$") and "https://" .. q
       )
-    return url and { { title = "Open in Browser", subtitle = url, url = url, score = 150 } } or {}
+    return url and { { title = "Open in Browser", subtitle = url, url = url, score = 150, learn = false } } or {}
   end,
 }
