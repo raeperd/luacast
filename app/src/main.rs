@@ -73,7 +73,14 @@ struct Launcher {
     /// The query the engine was last asked for, which trails what the input shows.
     searched: String,
     searching: bool,
+    /// When `search` last started, and how long its first rows and its settled list took, for `snapshot`.
+    searched_at: Instant,
+    first_row_ms: Option<f64>,
+    settled_ms: Option<f64>,
     rows: Vec<Row>,
+    /// `rows` are the previous query's, left on screen until the new search finds its first rows,
+    /// so typing does not flash an empty list. They cannot be run.
+    stale: bool,
     empty_rows: bool,
     selected: usize,
     menu: Option<usize>,
@@ -120,7 +127,11 @@ fn main() {
             runs_finished: 0,
             searched: String::new(),
             searching: false,
+            searched_at: Instant::now(),
+            first_row_ms: None,
+            settled_ms: None,
             rows: Vec::new(),
+            stale: false,
             empty_rows: false,
             selected: 0,
             menu: None,
@@ -228,6 +239,13 @@ impl Launcher {
                     Search::Partial(rows) => (rows, true),
                     Search::Finished(rows) => (rows, false),
                 };
+                let ms = Some(self.searched_at.elapsed().as_secs_f64() * 1000.);
+                if !rows.is_empty() && self.first_row_ms.is_none() {
+                    self.first_row_ms = ms;
+                }
+                if !searching {
+                    self.settled_ms = ms;
+                }
                 let pinned = (self.selected > 0 || self.menu.is_some())
                     .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
@@ -242,7 +260,7 @@ impl Launcher {
                 if !rows.is_empty() && auto {
                     self.set_expanded(true);
                 }
-                (self.rows, self.searching) = (rows, searching);
+                (self.rows, self.searching, self.stale) = (rows, searching, false);
                 if let Some((src, id)) = pinned {
                     self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
                 }
@@ -290,10 +308,10 @@ impl Launcher {
         if !query.is_empty() {
             self.set_expanded(true);
         }
-        let had_rows = !self.rows.is_empty();
-        (self.rows, self.selected, self.menu, self.confirming, self.searched, self.searching) =
-            (Vec::new(), 0, None, None, query, true);
-        if had_rows {
+        (self.selected, self.menu, self.confirming, self.searched, self.searching, self.stale) =
+            (0, None, None, query, true, true);
+        (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
+        if !self.rows.is_empty() {
             self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
         }
         if std::mem::take(&mut self.search_error) {
@@ -319,6 +337,7 @@ impl Launcher {
     fn show(&mut self) {
         let cfg = config::get();
         if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
+            self.rows.clear();
             self.input.replace_text("");
             self.search(String::new());
         }
@@ -421,7 +440,9 @@ impl Launcher {
     }
 
     fn perform(&mut self, extra: usize) {
-        let Some(row) = self.rows.get(self.selected).filter(|r| self.expanded && extra <= r.actions.len()) else {
+        let Some(row) =
+            self.rows.get(self.selected).filter(|r| self.expanded && !self.stale && extra <= r.actions.len())
+        else {
             return;
         };
         let (keep_open, confirm) = if extra == 0 {
@@ -512,11 +533,16 @@ impl Launcher {
             searching: self.searching,
             visible: self.visible,
             active: self.visible.then_some(self.active),
-            rows: self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect(),
+            rows: if self.stale {
+                Vec::new()
+            } else {
+                self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect()
+            },
+            shown: self.rows.len(),
             selected: self.selected,
             menu: self.menu,
             confirming: self.confirming.as_ref().map(|c| c.message.clone()),
-            actions_hint: self.actions().is_some(),
+            actions_hint: !self.stale && self.actions().is_some(),
             scale: self.scale(),
             expanded: self.expanded,
             position: self.placed.as_ref().map(|p| p.at),
@@ -525,6 +551,9 @@ impl Launcher {
             hotkey: self.hotkey.clone(),
             hotkeys: self.hotkeys.clone(),
             config: (*config::raw()).clone(),
+            // Until `poll` starts the search for newly typed text, the times are the last query's.
+            first_row_ms: self.first_row_ms.filter(|_| self.searched == self.typed()),
+            settled_ms: self.settled_ms.filter(|_| self.searched == self.typed()),
         }
     }
 }
