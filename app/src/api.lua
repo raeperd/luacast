@@ -632,6 +632,13 @@ local ops = {
   copied = function(req) return module.copied and module.copied(req.copy) or nil end,
   settings = function() return module.settings and module.settings() or nil end,
   unload = function() return module.unload and module.unload() or nil end,
+  loaded = function()
+    local found, icons = module.loaded(), {}
+    for at, icon in ipairs(type(found) == "table" and found.icons or {}) do
+      icons[at] = icon:sub(1, 1) == "/" and icon or dir .. "/" .. icon
+    end
+    return { icons = icons }
+  end,
 }
 
 local keywords, seen_kw = {}, {}
@@ -654,6 +661,7 @@ local declared = {
   copied = module.copied ~= nil,
   settings = module.settings ~= nil,
   unload = module.unload ~= nil,
+  loaded = module.loaded ~= nil,
 }
 return reply({ ok = true, value = declared, effects = effects }), function(request)
   local req = json_decode(request, false)

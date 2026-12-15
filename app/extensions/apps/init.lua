@@ -346,6 +346,13 @@ end
 
 return {
   empty = true,
+  -- macOS takes a while to draw an app's icon, so every app's icon starts loading now rather than when
+  -- its row first shows, which left the first search's rows blank.
+  loaded = function()
+    local icons = {}
+    for at, app in ipairs(list()) do icons[at] = app.path end
+    return { icons = icons }
+  end,
   search = function(q, context)
     local needle, apps = q:lower(), {}
     if q == "" then

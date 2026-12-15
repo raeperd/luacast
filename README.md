@@ -70,6 +70,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
 | `settings()` | Called when ⌘, is pressed in the launcher |
+| `loaded()` | Called in the background (5 s limit) once the extension has loaded, for slow work the first search should not wait for. It may return `{ icons = paths }`, icons named as a row's `icon`, which then load before a row shows them |
 | `unload()` | Called (1 s limit) before the extension's Lua state closes on reload, disable or removal |
 
 ### Rows
