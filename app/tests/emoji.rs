@@ -125,6 +125,27 @@ fn the_view_shows_every_emoji_as_a_grid_that_the_arrow_keys_move_through() {
     assert_eq!((rocket.glyph.as_deref(), rocket.section.as_deref()), (Some("🚀"), Some("Results")));
 }
 
+#[test]
+fn a_category_from_the_dropdown_lists_only_its_emoji() {
+    let mut launcher = with_emoji();
+    launcher.type_text("search emoji");
+    let command =
+        launcher.listed("Search Emoji & Symbols").titles().iter().position(|t| *t == "Search Emoji & Symbols");
+    (0..command.unwrap()).for_each(|_| launcher.send("next"));
+    launcher.send("enter");
+    let snapshot = launcher.wait_for("the emoji view", |s| s.view.is_some() && s.rows.len() > 1000);
+    assert_eq!(snapshot.view.as_ref().unwrap().filters[..3], ["All Categories", "Smileys & Emotion", "People & Body"]);
+    for key in ["key cmd+p", "next", "next", "key enter"] {
+        launcher.send(key);
+    }
+    let snapshot = launcher.wait_for("people and body alone", |s| {
+        s.view.as_ref().is_some_and(|v| v.filter == 2) && !s.searching && !s.rows.is_empty()
+    });
+    assert!(snapshot.rows.iter().all(|r| r.section.as_deref() == Some("People & Body")), "{snapshot:?}");
+    launcher.type_text("waving");
+    assert_eq!(launcher.results("waving").titles(), ["Waving Hand"]);
+}
+
 /// Shows the launcher, searches `emoji <text>`, presses Enter on the first row, `title`, and
 /// waits for the emoji to be pasted into `window`.
 fn choose(launcher: &mut Launcher, window: &TestWindow, text: &str, title: &str) {
