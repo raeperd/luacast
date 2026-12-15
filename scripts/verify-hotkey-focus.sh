@@ -29,9 +29,9 @@ check "extensions loaded" '"status":"Ready"'
 before=$(front)
 echo "Front app: $before"
 if [[ ${1:-} == --post ]]; then
-  osascript -e 'tell application "System Events" to key code 49 using {control down, option down}'
+  osascript -e 'tell application "System Events" to key code 49 using {option down}'
 else
-  echo "Press Control+Option+Space now."
+  echo "Press Option+Space now."
 fi
 check "shortcut shows the window with key focus" '"visible":true,"active":true'
 [[ $(front) == "$before" ]] && echo "PASS  $before stays the front app" || echo "FAIL  front app is $(front)"
