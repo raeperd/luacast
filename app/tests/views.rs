@@ -90,3 +90,39 @@ fn the_keyword_still_searches_from_the_root() {
     assert_eq!(snapshot.titles(), ["keyword [milk]"]);
     assert!(snapshot.view.is_none());
 }
+
+#[test]
+fn a_row_run_in_the_view_ranks_higher_for_its_query_next_time() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "picks.lua",
+        r#"return {
+  keyword = "pick",
+  keyword_only = true,
+  view = { title = "Search Picks" },
+  search = function(_, ctx)
+    local function row(title, score)
+      return { title = title, subtitle = tostring(ctx.picks.Beta or 0), score = score, keep_open = true, run = function() end }
+    end
+    return { row("Alpha", 60), row("Beta", 50) }
+  end,
+}"#,
+    );
+    launcher.send("toggle");
+    launcher.type_text("search pi");
+    launcher.results("search pi");
+    launcher.send("enter");
+    launcher.wait_for("the view", |s| s.view.is_some() && s.titles() == ["Alpha", "Beta"]);
+    launcher.type_text("term");
+    assert_eq!(launcher.results("term").titles(), ["Alpha", "Beta"]);
+    let after = launcher.snapshot().runs_finished;
+    launcher.send("next");
+    launcher.send("enter");
+    launcher.ran(after);
+    launcher.type_text("other");
+    launcher.results("other");
+    launcher.type_text("term");
+    let snapshot = launcher.results("term");
+    assert_eq!(snapshot.titles(), ["Beta", "Alpha"]);
+    assert_ne!(snapshot.rows[0].subtitle, "0", "the extension gets the boosts");
+}
