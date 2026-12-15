@@ -22,9 +22,10 @@ use serde_json::Value;
 use config::Theme;
 use extensions::Engine;
 use mac::Placement;
-use snapshot::{Row, Snapshot};
+use snapshot::{Layout, Row, Snapshot};
 
 const ICON: f32 = 28.;
+const PREVIEW: f32 = 96.;
 
 pub enum Event {
     Status(Option<u64>, String),
@@ -75,6 +76,8 @@ struct Launcher {
     input: TextEdit,
     images: Option<ImageCache>,
     icons: HashMap<String, Image>,
+    /// Detail panes' images, by path: larger than `icons`.
+    previews: HashMap<String, Image>,
     status: String,
     status_events: u64,
     search_error: bool,
@@ -133,6 +136,7 @@ fn main() {
             input: TextEdit::new(""),
             images: None,
             icons: HashMap::new(),
+            previews: HashMap::new(),
             status: "Loading extensions…".into(),
             status_events: 0,
             search_error: false,
@@ -267,6 +271,11 @@ impl Launcher {
                     .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
                 self.load_icons(rows.iter().filter_map(|r| r.icon.as_deref()));
+                if let Some(images) = &self.images {
+                    for p in rows.iter().filter_map(|r| r.detail.as_ref()?.image.as_deref()) {
+                        self.previews.entry(p.into()).or_insert_with(|| load_image(images, p, PREVIEW));
+                    }
+                }
                 (self.rows, self.searching, self.stale) = (rows, searching, false);
                 if let Some((src, id)) = pinned {
                     self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
@@ -298,8 +307,7 @@ impl Launcher {
     fn load_icons<'a>(&mut self, paths: impl Iterator<Item = &'a str>) {
         let Some(images) = &self.images else { return };
         for p in paths {
-            let load = || if p.ends_with(".app") { images.app_icon(p, ICON) } else { images.file(p, ICON, 2.) };
-            self.icons.entry(p.into()).or_insert_with(load);
+            self.icons.entry(p.into()).or_insert_with(|| load_image(images, p, ICON));
         }
     }
 
@@ -599,6 +607,13 @@ impl Launcher {
     }
 }
 
+/// An image file as it is, or any other path's Finder icon, `pt` points wide.
+fn load_image(images: &ImageCache, path: &str, pt: f32) -> Image {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let picture = ["svg", "png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(&ext.as_str());
+    if picture { images.file(path, pt, 2.) } else { images.app_icon(path, pt) }
+}
+
 fn key_event(name: &str) -> Option<KeyEvent> {
     let lower = name.to_ascii_lowercase();
     let (m, key) = lower.rsplit_once('+').unwrap_or(("", &lower));
@@ -741,8 +756,30 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if l.view.is_some() { item_el } else { item_el.child(text(item.source.clone()).font(small).color(muted)) }
         },
     );
-    let results = col().key("results").w_full().grow(1.).px(8.).scroll(ScrollSpec::default()).child(rows);
-    let mut body = col().w_full().grow(1.).min_h(0.).py(8.).child(results);
+    let results = col().key("results").px(8.).scroll(ScrollSpec::default()).child(rows);
+    let mut body = col().w_full().grow(1.).min_h(0.).py(8.);
+    if launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Detail) {
+        let mut pane =
+            col().key("detail").grow(1.).min_w(0.).h_full().px(16.).gap(4.).border_sides([0., 0., 0., 1.], rule);
+        let shown = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale);
+        if let Some(detail) = shown.and_then(|r| r.detail.as_ref()) {
+            let preview = detail.image.as_ref().and_then(|p| launcher.previews.get(p)).filter(|i| i.size().is_some());
+            let mut picture = el().size(PREVIEW, PREVIEW);
+            if let Some(img) = preview {
+                picture = picture.pixels_fit(img.pixels(), SurfaceFit::Fit);
+            }
+            pane = pane.child(row().w_full().h(PREVIEW + 24.).center().child(picture));
+            pane = pane.child(row().h(24.).center_y().child(label("Metadata", small, muted)));
+            for (i, (key, value)) in detail.metadata.iter().enumerate() {
+                let line = row().w_full().h(26.).px(8.).gap(12.).radius(6.).center_y().justify_between();
+                let line = line.fill(if i % 2 == 0 { rule.alpha(0.5) } else { Color::TRANSPARENT });
+                pane = pane.child(line.child(label(key, small, muted)).child(label(value, small, fg).min_w(0.)));
+            }
+        }
+        body = body.child(row().w_full().grow(1.).min_h(0.).child(results.w(260.).h_full()).child(pane));
+    } else {
+        body = body.child(results.w_full().grow(1.));
+    }
     let actions = launcher.actions();
     if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
         let meta = launcher.rows.get(launcher.selected).map(|r| r.action_meta.as_slice()).unwrap_or(&[]);
