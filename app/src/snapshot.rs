@@ -36,6 +36,18 @@ pub struct Snapshot {
     pub settled_ms: Option<f64>,
     /// How many of the icons asked for, by rows or an extension's `loaded`, have finished loading.
     pub icons_loaded: usize,
+    /// The extension view in place of the root search, when one is open.
+    pub view: Option<View>,
+}
+
+/// What an extension's `view` table declares, as the window shows it.
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct View {
+    #[serde(default)]
+    pub source: String,
+    pub title: String,
+    pub placeholder: String,
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
@@ -60,6 +72,9 @@ pub struct Row {
     pub subtitle: String,
     pub icon: Option<String>,
     pub actions: Vec<String>,
+    /// The title of what Enter does, shown beside ↵ in a view's bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
     #[serde(default, skip_serializing)]
     pub keep_open: bool,
     #[serde(default, skip_serializing)]

@@ -63,7 +63,7 @@ fn emoji_chosen_twice_are_listed_without_text() {
     choose(&mut launcher, &window, "rocket", "🚀 rocket");
     launcher.send("toggle");
     launcher.type_text("emoji");
-    assert_eq!(launcher.results("emoji").titles(), ["🚀 rocket", "😀 grinning face"]);
+    assert_eq!(launcher.results("emoji").titles(), ["🚀 rocket", "😀 grinning face", "Search Emoji & Symbols"]);
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn pinned_emoji_are_listed_first() {
     launcher.send("toggle");
     launcher.type_text("emoji");
     let results = launcher.results("emoji");
-    assert_eq!(results.titles(), ["😀 grinning face", "🚀 rocket"]);
+    assert_eq!(results.titles(), ["😀 grinning face", "🚀 rocket", "Search Emoji & Symbols"]);
     assert_eq!(results.rows[0].actions, ["Copy to Clipboard", "Unpin"]);
 }
 
@@ -98,6 +98,23 @@ fn without_the_keyword_no_emoji_are_listed() {
     launcher.type_text("rocket");
     let results = launcher.results("rocket");
     assert!(results.rows.iter().all(|row| !row.title.contains('🚀')), "{results:?}");
+}
+
+#[test]
+fn the_view_lists_every_emoji_before_anything_is_typed() {
+    let mut launcher = with_emoji();
+    launcher.type_text("search emoji");
+    launcher.listed("Search Emoji & Symbols");
+    let command = launcher.results("search emoji").titles().iter().position(|t| *t == "Search Emoji & Symbols");
+    for _ in 0..command.unwrap() {
+        launcher.send("next");
+    }
+    launcher.send("enter");
+    let snapshot = launcher.wait_for("the emoji view", |s| s.view.is_some() && s.rows.len() > 1000);
+    assert_eq!(snapshot.rows[0].title, "😀 grinning face");
+    assert_eq!(snapshot.rows[0].primary.as_deref(), Some("Paste"));
+    launcher.type_text("rocket");
+    assert_eq!(launcher.results("rocket").titles()[0], "🚀 rocket");
 }
 
 /// Shows the launcher, searches `emoji <text>`, presses Enter on the first row, `title`, and

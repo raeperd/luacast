@@ -63,6 +63,7 @@ struct Declared {
     unload: bool,
     #[serde(default)]
     loaded: bool,
+    view: Option<snapshot::View>,
 }
 
 /// What an extension's `loaded` asks the launcher to have ready.
@@ -123,6 +124,7 @@ enum Effect {
     SetQuery { text: String },
     Refresh,
     Forget { id: String },
+    OpenView { source: String },
 }
 
 #[derive(serde::Deserialize)]
@@ -292,8 +294,15 @@ impl Engine {
         self.current.load(Ordering::SeqCst) == seq
     }
 
-    /// The live search: cancels the one before it and streams its rows to the launcher.
-    pub fn search(self: &Arc<Self>, query: String) {
+    /// The view `source` declares, with its name filled in.
+    pub fn view(&self, source: &str) -> Option<snapshot::View> {
+        let view = self.extensions.lock().unwrap().get(source)?.declared.view.clone()?;
+        Some(snapshot::View { source: source.into(), ..view })
+    }
+
+    /// The live search: cancels the one before it and streams its rows to the launcher. In a view,
+    /// only the extension `view` names searches.
+    pub fn search(self: &Arc<Self>, query: String, view: Option<String>) {
         let seq = self.current.fetch_add(1, Ordering::SeqCst) + 1;
         let engine = self.clone();
         thread::spawn(move || {
@@ -301,7 +310,10 @@ impl Engine {
                 return;
             }
             let boosts = engine.boosts(&query);
-            let rx = engine.ask(query, &boosts, Some(seq), true);
+            let rx = match view {
+                Some(source) => engine.ask_view(&source, query, &boosts, seq),
+                None => engine.ask(query, &boosts, Some(seq), true),
+            };
             let mut rows: Vec<snapshot::Row> = Vec::new();
             while let Ok(first) = rx.recv() {
                 if !engine.is_current(seq) {
@@ -402,6 +414,17 @@ impl Engine {
                 && !query.contains(' ')
                 && !exts.iter().any(|(_, e)| declares(e) && e.declared.keyword_only));
         let (tx, rx) = mpsc::channel();
+        for (_, ext) in exts.iter().filter(|(_, e)| e.declared.view.is_some() && !query.trim().is_empty()) {
+            let (q, tx) = (query.trim().to_string(), tx.clone());
+            ext.send(move |vm| {
+                if seq.is_some_and(|s| !vm.is_current(s)) {
+                    return;
+                }
+                if let Some(found) = vm.call(seq, json!({ "op": "commands", "query": q })) {
+                    _ = tx.send(found);
+                }
+            });
+        }
         for (name, ext) in &exts {
             let (text, has_kw) = if declares(ext) {
                 (rest.trim(), true)
@@ -422,6 +445,29 @@ impl Engine {
                 }
                 if let Some(mut found) = vm.call::<Vec<snapshot::Row>>(seq, req) {
                     found.iter_mut().for_each(|row| row.keyword = has_kw);
+                    _ = tx.send(found);
+                }
+            });
+        }
+        rx
+    }
+
+    fn ask_view(
+        &self,
+        source: &str,
+        query: String,
+        boosts: &picks::Boosts,
+        seq: u64,
+    ) -> mpsc::Receiver<Vec<snapshot::Row>> {
+        let (tx, rx) = mpsc::channel();
+        let picks = boosts.get(source).cloned();
+        if let Some(ext) = self.extensions.lock().unwrap().get(source) {
+            ext.send(move |vm| {
+                if !vm.is_current(seq) {
+                    return;
+                }
+                let req = json!({ "op": "search", "query": query, "keyword": true, "view": true, "picks": picks });
+                if let Some(found) = vm.call(Some(seq), req) {
                     _ = tx.send(found);
                 }
             });
@@ -682,6 +728,7 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
             Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
             Effect::Refresh => crate::emit(Event::Refresh),
             Effect::Forget { id } => picks.forget(source, &id),
+            Effect::OpenView { source } => crate::emit(Event::OpenView(source)),
         }
     }
 }
