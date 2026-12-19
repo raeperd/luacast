@@ -2,7 +2,7 @@ node_modules/
 dist/
 target/
 .astro/
-.vercel
+.cloudflare/
 .env*
 
 # Taste Skill is 37 MB of photos: restored from skills-lock.json, not committed
