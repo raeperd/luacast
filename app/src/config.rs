@@ -31,7 +31,6 @@ const SCHEMA: &[(&str, Kind)] = &[
     ("hotkey", Kind::String),
     ("theme", Kind::OneOf(&["dark", "light", "system"])),
     ("size", Kind::OneOf(&["default", "large", "larger"])),
-    ("window_mode", Kind::OneOf(&["expanded", "compact"])),
     ("keep_query_seconds", Kind::Uint),
     ("launch_at_login", Kind::Boolean),
     ("drag_to_move", Kind::Boolean),
@@ -41,6 +40,7 @@ const SCHEMA: &[(&str, Kind)] = &[
     ("disabled", Kind::Strings),
     ("aliases", Kind::StringMap),
     ("hotkeys", Kind::Actions),
+    ("learn_picks", Kind::Boolean),
 ];
 
 pub enum Theme {
@@ -54,11 +54,11 @@ pub struct Settings {
     pub hotkeys: Raw,
     pub theme: Theme,
     pub scale: f32,
-    pub compact: bool,
     pub keep_query: Duration,
     pub launch_at_login: bool,
     pub drag_to_move: bool,
     pub clipboard_history: bool,
+    pub learn_picks: bool,
     pub disabled: HashSet<String>,
     raw: Arc<Raw>,
 }
@@ -102,11 +102,11 @@ fn parse(raw: Raw) -> Settings {
             Some("larger") => 1.2,
             _ => 1.,
         },
-        compact: str("window_mode") == Some("compact"),
         keep_query: Duration::from_secs(raw.get("keep_query_seconds").and_then(Value::as_u64).unwrap_or(0)),
         launch_at_login: flag("launch_at_login", false),
         drag_to_move: flag("drag_to_move", false),
         clipboard_history: flag("clipboard_history", true),
+        learn_picks: flag("learn_picks", true),
         disabled: disabled.filter_map(|v| v.as_str().map(str::to_string)).collect(),
         raw: Arc::new(raw),
     }

@@ -48,6 +48,10 @@ local function prepare_entries(raw)
           text = text, kind = kind, at = entry.at, pinned = entry.pinned == true,
           title = title, subtitle_tail = subtitle ~= "" and " · " .. subtitle or "",
           searched_lower = searched:lower(), icon = icon, hex = hex, swatch_name = swatch_name,
+          -- luacast.match makes several passes and, for non-ASCII text, copies of the name, and an
+          -- entry can be megabytes; a typo or words apart are looked for only in the first 2,000 bytes,
+          -- cut where a character starts.
+          head = #searched > 2000 and searched:sub(1, utf8.offset(searched, 0, 2001) - 1) or searched,
         }
       end
     end
@@ -139,38 +143,59 @@ return {
     local kind = (word == "text" or word == "file" or word == "image") and word or nil
     if kind then q = rest end
 
-    local rows, ordered, now, empty_q = {}, load_cache().ordered, os.time(), q == ""
-    for _, item in ipairs(ordered) do
-      if (not kind or item.kind == kind) and (empty_q or item.searched_lower:find(q, 1, true)) then
-        if item.hex then ensure_swatch(item) end
-        local text, entry_kind, pinned = item.text, item.kind, item.pinned
-        rows[#rows + 1] = {
-          title = item.title,
-          subtitle = (pinned and "Pinned · " or "") .. age(now, item.at) .. item.subtitle_tail,
-          icon = item.icon,
-          run = function() luacast.paste(text, entry_kind) end,
-          actions = {
-            { title = "Copy to Clipboard", run = function() luacast.clipboard.write(text, entry_kind) end },
-            { title = "Paste as Plain Text", run = function()
-              if entry_kind == "image" then luacast.paste(text, entry_kind)
-              else luacast.paste(text:gsub("\r\n?", "\n"):match("^%s*(.-)%s*$")) end
-            end },
-            { title = pinned and "Unpin" or "Pin", run = function()
-              update(function(es)
-                for _, e in ipairs(es) do if e.text == text then e.pinned = not pinned end end
-                return es
-              end)
-            end },
-            { title = "Delete Entry", run = function()
-              update(function(es)
-                local out = {}
-                for _, e in ipairs(es) do if e.text ~= text then out[#out + 1] = e end end
-                return out
-              end)
-            end },
-          },
-        }
+    -- Entries holding the query come first in history order, then those luacast.match finds with its last
+    -- syllable still being typed (80, 60, 55), retyped in the other layout at the start of the text (39, 38),
+    -- with the words apart (45) or a typo (30). Initials, letters in order and a word of one letter match
+    -- some word of almost any long text, and so does the other layout at a word start (37): `we` is ㅈㄷ,
+    -- the initials of 자동.
+    local kept = { [80] = true, [60] = true, [55] = true, [45] = true, [39] = true, [38] = true, [30] = true }
+    local fuzzy_ok = true
+    for w in q:gmatch("%S+") do fuzzy_ok = fuzzy_ok and utf8.len(w) >= 2 end
+    local found, fuzzy, now = {}, {}, os.time()
+    for at, item in ipairs(load_cache().ordered) do
+      if not kind or item.kind == kind then
+        if q == "" or item.searched_lower:find(q, 1, true) then
+          found[#found + 1] = item
+        elseif fuzzy_ok then
+          local score = luacast.match(q, item.head, nil, true)
+          if kept[score] then fuzzy[#fuzzy + 1] = { item = item, score = score, at = at } end
+        end
       end
+    end
+    table.sort(fuzzy, function(a, b) return a.score > b.score or (a.score == b.score and a.at < b.at) end)
+    for _, hit in ipairs(fuzzy) do found[#found + 1] = hit.item end
+
+    local rows = {}
+    for _, item in ipairs(found) do
+      if item.hex then ensure_swatch(item) end
+      local text, entry_kind, pinned = item.text, item.kind, item.pinned
+      rows[#rows + 1] = {
+        title = item.title,
+        subtitle = (pinned and "Pinned · " or "") .. age(now, item.at) .. item.subtitle_tail,
+        icon = item.icon,
+        learn = false,
+        run = function() luacast.paste(text, entry_kind) end,
+        actions = {
+          { title = "Copy to Clipboard", run = function() luacast.clipboard.write(text, entry_kind) end },
+          { title = "Paste as Plain Text", run = function()
+            if entry_kind == "image" then luacast.paste(text, entry_kind)
+            else luacast.paste(text:gsub("\r\n?", "\n"):match("^%s*(.-)%s*$")) end
+          end },
+          { title = pinned and "Unpin" or "Pin", run = function()
+            update(function(es)
+              for _, e in ipairs(es) do if e.text == text then e.pinned = not pinned end end
+              return es
+            end)
+          end },
+          { title = "Delete Entry", run = function()
+            update(function(es)
+              local out = {}
+              for _, e in ipairs(es) do if e.text ~= text then out[#out + 1] = e end end
+              return out
+            end)
+          end },
+        },
+      }
     end
     return rows
   end,

@@ -40,16 +40,16 @@ fn ctrl_n_and_ctrl_p_move_the_selection() {
 }
 
 #[test]
-fn escape_clears_the_search_before_it_closes() {
+fn escape_closes_the_launcher_with_a_search_typed() {
     let mut launcher = Launcher::start();
     launcher.send("toggle");
     launcher.type_text("calc");
     launcher.results("calc");
     launcher.send("key escape");
-    let snapshot = launcher.results("");
-    assert!(snapshot.visible);
-    launcher.send("key escape");
     launcher.wait_for("the launcher to close", |s| !s.visible);
+    // The app keeps running, so the hotkey opens it again on an empty search.
+    launcher.send("toggle");
+    launcher.wait_for("an empty search", |s| s.visible && s.query.is_empty());
 }
 
 #[test]
@@ -66,7 +66,9 @@ fn cmd_comma_opens_the_config_file_in_the_editor() {
 fn cmd_digit_opens_that_row_of_an_empty_search() {
     let mut launcher = Launcher::builder().opened(&["Calculator.app", "Activity Monitor.app"]).start();
     launcher.send("toggle");
-    let snapshot = launcher.wait_for("two suggestions", |s| s.rows.len() == 2 && !s.searching);
+    launcher.wait_for("two suggestions", |s| s.rows.len() == 2 && !s.searching);
+    launcher.send("key down");
+    let snapshot = launcher.wait_for("the suggestions listed", |s| s.expanded);
     launcher.send("key cmd+2");
     launcher.wait_for("the launcher to close", |s| !s.visible);
     let opened = launcher.opened();
@@ -200,20 +202,6 @@ fn search_hotkeys_set_while_running_register_and_go() {
 }
 
 #[test]
-fn a_compact_launcher_grows_once_there_is_text_or_down() {
-    let mut launcher = Launcher::builder().config(r#"{ "window_mode": "compact" }"#).start();
-    launcher.send("toggle");
-    launcher.wait_for("the compact launcher", |s| s.visible && !s.expanded);
-    launcher.type_text("calc");
-    launcher.wait_for("the full list", |s| s.expanded && s.titles().contains(&"Calculator"));
-    launcher.send("toggle");
-    launcher.send("toggle");
-    launcher.wait_for("the compact launcher again", |s| s.visible && !s.expanded);
-    launcher.send("key down");
-    launcher.wait_for("the full list", |s| s.expanded);
-}
-
-#[test]
 fn a_launcher_with_nothing_to_suggest_is_just_its_search_field() {
     // A first launch: no favorites and no apps opened yet, so an empty search lists nothing.
     let mut launcher = Launcher::start();
@@ -227,16 +215,19 @@ fn a_launcher_with_nothing_to_suggest_is_just_its_search_field() {
 }
 
 #[test]
-fn a_launcher_with_suggestions_opens_with_its_list() {
+fn a_launcher_with_suggestions_opens_as_its_search_field_until_text_or_down() {
     let mut launcher = Launcher::builder().opened(&["Calendar.app"]).start();
     launcher.send("toggle");
-    launcher.wait_for("the suggestions", |s| s.visible && s.expanded && s.titles() == ["Calendar"]);
+    let opened = launcher.wait_for("the suggestions", |s| s.visible && !s.searching && s.titles() == ["Calendar"]);
+    assert!(!opened.expanded);
     launcher.type_text("calc");
-    launcher.wait_for("the typed search", |s| s.titles().contains(&"Calculator"));
-    launcher.send("toggle");
-    launcher.send("toggle");
-    // It opens at the size the last empty search left it, before this one is done.
-    assert!(launcher.snapshot().expanded);
+    let grown = launcher.wait_for("the full list", |s| s.expanded && s.titles().contains(&"Calculator"));
+    assert_eq!(grown.position, opened.position, "the bar keeps its place as the list opens under it");
+    launcher.type_text("");
+    launcher.wait_for("just the search field again", |s| s.query.is_empty() && !s.searching && !s.expanded);
+    launcher.send("key down");
+    let listed = launcher.wait_for("the suggestions listed", |s| s.expanded);
+    assert_eq!((listed.titles(), listed.selected), (vec!["Calendar"], 0), "down shows the list from its first row");
 }
 
 #[test]
@@ -259,6 +250,32 @@ fn a_run_hotkey_performs_the_top_row_without_showing_the_launcher() {
     launcher.send("hotkey ctrl+alt+shift+7");
     wait_until("the row's run callback to run", || marker.exists());
     assert!(!launcher.snapshot().visible);
+}
+
+#[test]
+fn a_run_hotkey_on_a_bare_keyword_asks_only_the_extensions_that_declare_it() {
+    let mut launcher = Launcher::builder()
+        .config(r#"{ "hotkeys": { "ctrl+alt+shift+7": { "run": "zw" }, "ctrl+alt+shift+6": { "run": "zn" } } }"#)
+        .start();
+    let (keyword, plain) = (launcher.home.join("keyword"), launcher.home.join("plain"));
+    let touch = |marker: &std::path::Path| {
+        format!(r#"run = function() luacast.exec("/usr/bin/touch", {{ "{}" }}) end"#, marker.display())
+    };
+    for (name, fields, row) in [
+        ("zw", r#"keyword = "zw","#, format!(r#"{{ title = "zw", {} }}"#, touch(&keyword))),
+        ("zn", r#"keyword = "zn","#, String::new()),
+        ("plain", "", format!(r#"{{ title = "plain", score = 100, {} }}"#, touch(&plain))),
+    ] {
+        launcher.install(
+            &format!("{name}.lua"),
+            &format!("return {{ {fields} search = function() return {{ {row} }} end }}"),
+        );
+    }
+    launcher.wait_for("the hotkeys to register", |s| s.hotkeys.len() == 2);
+    launcher.send("hotkey ctrl+alt+shift+6");
+    launcher.send("hotkey ctrl+alt+shift+7");
+    wait_until("the keyword row's run callback to run", || keyword.exists());
+    assert!(!plain.exists());
 }
 
 #[test]
@@ -303,10 +320,10 @@ fn a_dragged_launcher_opens_where_it_was_left() {
 }
 
 #[test]
-fn a_compact_launcher_dragged_then_grown_opens_where_it_was_left() {
-    let mut launcher = Launcher::builder().config(r#"{ "window_mode": "compact", "drag_to_move": true }"#).start();
+fn a_launcher_dragged_then_grown_opens_where_it_was_left() {
+    let mut launcher = Launcher::builder().config(r#"{ "drag_to_move": true }"#).start();
     launcher.send("toggle");
-    let opened = launcher.wait_for("the compact launcher", |s| s.visible && !s.expanded);
+    let opened = launcher.wait_for("the search field alone", |s| s.visible && !s.expanded);
     assert_ne!(opened.position, Some([140., 160.]));
     launcher.send("drag 140 160");
     launcher.type_text("calc");
@@ -375,4 +392,24 @@ fn action_shortcuts_and_inline_confirm_work_from_the_keyboard() {
     launcher.send("key enter");
     launcher.wait_for("launcher to hide", |s| !s.visible);
     wait_until("confirmed copy", || clipboard() == "confirmed-one");
+}
+
+#[test]
+fn typing_keeps_the_last_rows_on_screen_until_the_new_search_finds_some() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "slow.lua",
+        r#"return { search = function(q) if q == "ab" then luacast.sleep(1500) end return { { title = "row " .. q } } end }"#,
+    );
+    launcher.send("toggle");
+    launcher.type_text("a");
+    let before = launcher.results("a").rows.len();
+    launcher.type_text("ab");
+    let typing = launcher.wait_for("the new search", |s| s.query == "ab");
+    assert!(typing.searching && typing.rows.is_empty() && typing.shown == before, "{typing:?}");
+    // The previous query's rows are only on show: Enter cannot run them.
+    launcher.send("enter");
+    assert!(launcher.snapshot().visible);
+    let after = launcher.results("ab");
+    assert_eq!(after.shown, after.rows.len());
 }

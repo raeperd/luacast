@@ -3,8 +3,9 @@
 @import "@fontsource-variable/instrument-sans";
 @import "@fontsource-variable/jetbrains-mono";
 
-/* The page is dark only and shares the app's dark palette (`view` in app/src/main.rs),
-   which is the app icon's: a ground that runs from `ground` down to `page`, and one solid `bar`. */
+/* The page is dark only and shares the app's dark palette (`view` in app/src/main.rs): a ground
+   that runs from `ground` down to `page`, and `dim` for the search bar's crescent. The solid `bar`
+   is the app icon's, which the page keeps for its buttons. */
 @theme {
   --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
@@ -16,6 +17,7 @@
   --color-ink: #f8fafc;
   --color-soft: #cbd5e1;
   --color-rule: #1e293b;
+  --color-dim: #94a3b8;
   --color-bar: #ffffff;
   --color-on-bar: #111a36;
   /* Derived for code: the ink's blue at reading lightness, and a slate-teal beside it. Both hold

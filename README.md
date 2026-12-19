@@ -9,10 +9,10 @@ A minimal launcher for macOS. Bring your own features.
 
 ## Features
 
-- Open apps
+- Open apps, also by their names in the languages you type (계산기 finds Calculator)
 - Calculate, and convert units, currencies and time zones
 - Search emoji, clipboard history and files
-- Open System Settings panes, lock the screen and uninstall apps
+- Open System Settings panes, by their English or Korean names, lock the screen and uninstall apps
 - Open a web address in the browser
 
 ## Building
@@ -37,7 +37,7 @@ scripts/verify-hotkey-focus.sh  # the real shortcut and Korean IME, on an unlock
 ## Extensions
 
 - A file `~/.luacast/extensions/<name>.lua`, or a folder with `init.lua`, returning a table with `search`
-- `keyword_only = true` beside `keyword` keeps the extension out of every search that does not start with its keyword
+- `keyword_only = true` beside `keyword` keeps the extension out of every search that does not start with its keyword, and its keyword typed alone out of the plain search
 - The `luacast` table gives HTTP, JSON, `exec`, files, a store and the clipboard
 - Example: copy `examples/extensions/stock` to `~/.luacast/extensions/` and type `stock 삼성`
 
@@ -56,11 +56,11 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 
 | Field | What it does |
 | --- | --- |
-| `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when a keyword was typed (`context.trigger` names which one), and `query` is then the text after it |
+| `search(query, context)` | Called as you type. Returns a list of rows. `context.keyword` is true when a keyword was typed (`context.trigger` names which one), and `query` is then the text after it. `context.picks` maps the identity of each row the user picked for this text (its `id` as a string, else its title) to the boost luacast will add to its score, so a cut can keep it; it is empty when nothing was learned |
 | `query(query)` | Called before every search. Returns the text to search for in place of `query`, or nil to keep it |
-| `keyword` | A first word that sends the search to this extension alone |
+| `keyword` | A first word that sends the search to this extension alone. Typed alone, it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only` |
 | `keywords` | A list of keywords (in addition to or in place of `keyword`) that route to this extension |
-| `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword` |
+| `keyword_only` | `true` keeps the extension out of every search that does not start with `keyword`, and `keyword` typed alone out of the plain search |
 | `empty` | `true` also calls `search` when nothing is typed |
 | `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
@@ -76,12 +76,14 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `title` | The row's text, and the only field a row needs |
 | `subtitle` | Smaller text under the title |
 | `icon` | The path of an image or an app, absolute or from the file's folder. A folder's `icon.svg` is the icon of its rows that name none |
+| `id` | A string or number that names the row when luacast learns which row you ran for what you typed. Set it when the title changes, repeats or is private. The title when left out |
 | `score` | Where the row ranks among every extension's rows, highest first. 50 when left out |
 | `run` | A function to call |
 | `url` | A path or URL to open, as `luacast.open` does |
 | `copy` | Text to copy |
 | `keep_open` | `true` keeps the launcher open when the row or action runs |
 | `confirm` | Prompt shown in the launcher's status bar before the row or action runs (`↵` confirms, `Esc` cancels) |
+| `learn` | `false` keeps the row out of learned picks: running it records nothing, and it gets no boost. Set it when the typed text is content, not a search, such as a URL or a sum |
 | `actions` | More actions for the ⌘K menu: a list of tables with a `title`, one of `run`, `url` and `copy`, and optionally `keep_open`, `confirm` and `key` (such as `"cmd+backspace"`) |
 
 ### The `luacast` table
@@ -112,13 +114,14 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.running()` | Lists running applications | A map of bundle path to process ID |
 | `luacast.extensions()` | Lists loaded, errored and disabled extensions | A list of `{ name, source, path, keywords, status, load_ms, error }` tables |
 | `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped | The key's value, or nil |
-| `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 40 anywhere inside, 20 its letters in order (only when `loose` is `true`), or nil |
+| `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 45 every word of a query of several words starting a word of `name`, in order, with other words allowed between (`vol up` for Turn Volume Up), 40 anywhere inside, 30 one typo (a dropped, extra or wrong letter, or two letters swapped) away from the start of the name or of a word, 20 its letters in order, or nil. 30 and 20 count only when `loose` is `true`, and 30 only for an ASCII query of 5 letters or more whose first letter is right. A last Hangul syllable still being typed matches too, one tier lower: 80, 60, 55, or 20 only when `loose` is `true`. So does a query of 2 keys or more typed in the wrong layout, 2-set Korean for QWERTY or back (`zkzk` for 카카, `ㅡ먀ㅣ` for mail), under 40 and above a typo: 39 the whole name, 38 its start, 37 the start of a word, 36 the start of a word in `phrases`, 35 the words' initials or its several words, 34 anywhere inside (only when `loose` is `true`), and never as a typo or letters in order |
 | `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |
 | `luacast.store.set(key, value)` | Atomically saves a value there. nil removes the key | Nothing |
 | `luacast.store.update(key, fn)` | Calls `fn(current)` and atomically saves its return value | The new value |
 | `luacast.url.encode(text)` | Percent-encodes text for a URL | The encoded text |
 | `luacast.confirm(message)` | Asks in a dialog with Cancel and OK | `true` for OK |
 | `luacast.open(target, how)` | Opens a path or URL as Finder would. `how` `"reveal"` shows a path in Finder and `"edit"` opens it in the text editor. `luacast://search?text=…` shows the launcher with that text, and `luacast://quit` quits | Nothing |
-| `luacast.best(rows, n)` | Picks the `n` rows the list would put first, by `score` | A list of rows |
+| `luacast.best(rows, n, picks)` | Picks the `n` rows the list would put first, by `score`, plus the boost in `picks` (a search's `context.picks`) when given; the rows' `score` stays as it was | A list of rows |
+| `luacast.forget(id)` | Forgets which texts you ran this extension's row `id` (its title when it has no `id`) for, so they no longer rank it higher | Nothing |
 
 `print` writes to luacast's error output, and `require` finds Lua files beside the extension's own. `os.exit`, `os.setlocale`, `os.execute` and `io.popen` are removed: run a program with `luacast.exec`. LuaLS type definitions (`---@meta`) are written to `~/.luacast/types/luacast.lua` on startup for editor completion and coding agents.
