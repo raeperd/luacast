@@ -23,6 +23,10 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirming: Option<String>,
     pub actions_hint: bool,
+    /// The bottom bar's text on the left.
+    pub bar: String,
+    /// What the bottom bar says Enter does.
+    pub enter_hint: Option<String>,
     pub scale: f32,
     pub expanded: bool,
     pub position: Option<[f32; 2]>,
@@ -103,7 +107,7 @@ pub struct Row {
     pub subtitle: String,
     pub icon: Option<String>,
     pub actions: Vec<String>,
-    /// The title of what Enter does, shown beside ↵ in a view's bar.
+    /// The title of what Enter does, shown beside ↵ in the bottom bar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

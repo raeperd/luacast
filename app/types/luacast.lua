@@ -34,7 +34,7 @@
 ---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
 ---@field learn? boolean `false` keeps the row out of learned picks: running it records nothing and it gets no boost.
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
----@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in a view's bottom bar.
+---@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in the bottom bar; without it the bar leaves ↵ out.
 ---@field detail? LuacastDetail What a `"detail"` view's pane shows while the row is selected.
 ---@field glyph? string A character or two, such as an emoji, drawn large in place of the icon and in a grid cell.
 ---@field section? string In a view, the header above this row and the rows after it that share it.

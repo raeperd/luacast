@@ -68,6 +68,7 @@ return {
       if score then
         results[#results + 1] = {
           title = pane[1], subtitle = "System Settings", url = "x-apple.systempreferences:" .. pane[2], score = score,
+          primary = "Open in System Settings",
         }
       end
     end

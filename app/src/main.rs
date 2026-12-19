@@ -15,9 +15,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
 use rune::{
-    Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent,
-    MacWindowOptions, Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker,
-    WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
+    App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
+    Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker, WindowOptions, WindowSpec,
+    col, el, icon, row, text, text_input,
 };
 use serde_json::Value;
 
@@ -530,6 +530,23 @@ impl Launcher {
         self.rows.get(self.selected).map(|r| r.actions.as_slice()).filter(|a| !a.is_empty())
     }
 
+    /// The bottom bar's text: what it says on the left, and what Enter does. It describes the row on
+    /// screen, the previous query's included, so it does not flash while typing.
+    fn bar(&self) -> (String, Option<&str>) {
+        let row = self.rows.get(self.selected);
+        let said = match (&self.view, row) {
+            _ if self.search_error => self.status.clone(),
+            // A grid cell shows only its glyph, so the bar names it.
+            (Some(open), Some(row)) if open.spec.layout == Layout::Grid => {
+                format!("{} – {}", open.spec.title, row.title)
+            }
+            (Some(open), _) => open.spec.title.clone(),
+            (None, Some(row)) if self.status == "Ready" => row.title.clone(),
+            (None, _) => self.status.clone(),
+        };
+        (said, row.and_then(|r| r.primary.as_deref()).filter(|p| !p.is_empty()))
+    }
+
     fn select(&mut self, index: usize, tx: &mut Tx) {
         (self.selected, self.menu) = (index, None);
         let line = self.lines().into_iter().find_map(|l| match l {
@@ -677,6 +694,8 @@ impl Launcher {
             menu: self.menu,
             confirming: self.confirming.as_ref().map(|c| c.message.clone()),
             actions_hint: !self.stale && self.actions().is_some(),
+            bar: self.bar().0,
+            enter_hint: self.bar().1.map(Into::into),
             scale: self.scale(),
             expanded: self.expanded,
             position: self.placed.as_ref().map(|p| p.at),
@@ -936,35 +955,25 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         });
         body = body.child(menu);
     }
-    let mut status = row().w_full().px(16.).py(6.).gap(12.).border_sides([1., 0., 0., 0.], rule);
+    let mut status = row().w_full().h(30.).px(16.).gap(12.).center_y().border_sides([1., 0., 0., 0.], rule);
     if let Some(confirm) = &launcher.confirming {
         status = status
-            .child(label(&confirm.message, small, fg).grow(1.).align_y(Align::Center))
+            .child(label(&confirm.message, small, fg).grow(1.))
             .child(text("↵ Confirm · Esc Cancel").font(small).color(muted));
-    } else if let Some(open) = &launcher.view {
+    } else {
         let key = |k: &str| row().h(18.).px(5.).radius(4.).center_y().fill(rule).child(label(k, small, fg));
         let mut left = row().grow(1.).min_w(0.).gap(8.).center_y();
-        if let Some(img) = open.spec.icon.as_ref().and_then(|p| launcher.icons.get(p)).filter(|i| i.size().is_some()) {
+        let view_icon = launcher.view.as_ref().and_then(|v| launcher.icons.get(v.spec.icon.as_ref()?));
+        if let Some(img) = view_icon.filter(|i| i.size().is_some()) {
             left = left.child(el().size(16., 16.).pixels_fit(img.pixels(), SurfaceFit::Fit));
         }
-        let shown = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale);
-        let said = match shown {
-            _ if launcher.search_error => launcher.status.clone(),
-            // A grid cell shows only its glyph, so the bar names it.
-            Some(r) if open.spec.layout == Layout::Grid => format!("{} – {}", open.spec.title, r.title),
-            _ => open.spec.title.clone(),
-        };
-        status = status.center_y().child(left.child(label(&said, small, muted)));
-        if let Some(primary) = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale).map(|r| &r.primary) {
-            status = status.child(label(primary.as_deref().unwrap_or_default(), small, fg)).child(key("↵"));
+        let (said, primary) = launcher.bar();
+        status = status.child(left.child(label(&said, small, muted)));
+        if let Some(primary) = primary {
+            status = status.child(label(primary, small, fg)).child(key("↵"));
         }
         if actions.is_some() {
             status = status.child(label("Actions", small, muted)).child(key("⌘")).child(key("K"));
-        }
-    } else {
-        status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
-        if actions.is_some() {
-            status = status.child(text("⌘K Actions").font(small).color(muted));
         }
     }
     let lead = if launcher.view.is_some() {
