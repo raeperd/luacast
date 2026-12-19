@@ -41,6 +41,8 @@ pub enum Event {
     Link(String),
     SetQuery(String),
     Refresh,
+    /// The extension of this name was reloaded, disabled or removed.
+    Replaced(String),
     PreloadIcons(Vec<String>),
     OpenView(String),
 }
@@ -305,7 +307,9 @@ impl Launcher {
             Event::Hide => self.hide(),
             Event::Link(url) => self.open_url(&url),
             Event::SetQuery(text) => self.show_search(&text),
-            Event::Refresh => {
+            // A search still under way may have asked the old extension.
+            Event::Replaced(source) if !self.searching && self.rows.iter().all(|r| r.source != source) => {}
+            Event::Refresh | Event::Replaced(_) => {
                 let query = self.typed();
                 self.search(query);
             }

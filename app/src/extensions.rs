@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_char, c_int, c_void};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -514,7 +515,8 @@ impl Engine {
 
     fn boot_and_watch(&self) {
         let names: BTreeSet<String> = self.dirs().flat_map(list_dir).filter(|n| !n.starts_with('.')).collect();
-        self.reload_many(names.iter().map(String::as_str));
+        let mut seen = BTreeMap::new();
+        self.reload_many(names.iter().map(String::as_str), &mut seen);
 
         let (data, (tx, rx)) = (config::data_dir(), mpsc::channel());
         let _w = match (|| -> notify::Result<_> {
@@ -555,11 +557,12 @@ impl Engine {
                 crate::emit(Event::Config);
                 let now = config::get().disabled.clone();
                 for name in now.symmetric_difference(&disabled) {
+                    seen.remove(name);
                     push_dirty(name.clone());
                 }
                 disabled = now;
             }
-            self.reload_many(dirty.iter().map(String::as_str));
+            self.reload_many(dirty.iter().map(String::as_str), &mut seen);
         }
     }
 
@@ -572,15 +575,27 @@ impl Engine {
         })
     }
 
-    fn reload_many<'a>(&self, names: impl IntoIterator<Item = &'a str>) {
+    /// `seen` holds the files each extension had last time. FSEvents can report one change twice,
+    /// further apart than a batch, so an extension whose files are still those stays as it is.
+    fn reload_many<'a>(&self, names: impl IntoIterator<Item = &'a str>, seen: &mut BTreeMap<String, BTreeSet<Stamp>>) {
         let disabled = &config::get().disabled;
         let mut loading = Vec::new();
         for name in names {
             let found = self.find_entry(name);
+            let mut files = BTreeSet::new();
+            if let Some((_, entry)) = &found {
+                let root = if entry.ends_with(name) { entry } else { entry.parent().unwrap() };
+                stamp(root.into(), root.metadata(), &mut files);
+            }
+            if seen.get(name) == Some(&files) {
+                continue;
+            }
+            seen.insert(name.into(), files);
+            // Run the outgoing VM's `unload()` before booting its replacement so flushed state is visible.
+            let prev = self.extensions.lock().unwrap().remove(name);
+            let had = prev.is_some();
+            retire(prev);
             if disabled.contains(name) {
-                let prev = self.extensions.lock().unwrap().remove(name);
-                let had = prev.is_some();
-                retire(prev);
                 if let Some((source, entry)) = found {
                     self.registry.set(ExtensionInfo {
                         name: name.into(),
@@ -595,19 +610,15 @@ impl Engine {
                     self.registry.remove(name);
                 }
                 if had {
-                    crate::emit(Event::Status(None, format!("Disabled {name}")));
+                    report(name, true, format!("Disabled {name}"));
                 }
                 continue;
             }
             let Some((source, entry)) = found else {
-                retire(self.extensions.lock().unwrap().remove(name));
                 self.registry.remove(name);
-                crate::emit(Event::Status(None, format!("Removed {name}")));
+                report(name, had, format!("Removed {name}"));
                 continue;
             };
-            // Run the outgoing VM's `unload()` before booting its replacement so flushed state is visible.
-            let prev = self.extensions.lock().unwrap().remove(name);
-            retire(prev);
             let started = Instant::now();
             let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
             let (current, registry, picks, thread_name, path_str) = (
@@ -618,9 +629,9 @@ impl Engine {
                 entry.display().to_string(),
             );
             thread::spawn(move || run_vm(thread_name, entry, current, registry, picks, loaded, queue));
-            loading.push((name.to_string(), source, path_str, started, jobs, load_result));
+            loading.push((name.to_string(), had, source, path_str, started, jobs, load_result));
         }
-        for (name, source, path, started, jobs, load_result) in loading {
+        for (name, had, source, path, started, jobs, load_result) in loading {
             match load_result.recv() {
                 Ok(Ok(declared)) => {
                     let ms = started.elapsed().as_millis() as u64;
@@ -646,7 +657,7 @@ impl Engine {
                         load_ms: Some(ms),
                         error: None,
                     });
-                    crate::emit(Event::Status(None, format!("Loaded {name} in {ms} ms")));
+                    report(&name, had, format!("Loaded {name} in {ms} ms"));
                 }
                 other => {
                     self.extensions.lock().unwrap().remove(&name);
@@ -661,12 +672,35 @@ impl Engine {
                             load_ms: None,
                             error: Some(msg),
                         });
-                        crate::emit(Event::Status(None, format!("Error in {name}: {line}")));
+                        report(&name, had, format!("Error in {name}: {line}"));
                     }
                 }
             }
         }
     }
+}
+
+/// A file's path, inode, size, modification time in seconds and nanoseconds, and mode.
+type Stamp = (PathBuf, u64, u64, i64, i64, u32);
+
+/// Adds the file at `path`, or every file in the folder there. Links inside a folder are not followed, as they may loop.
+fn stamp(path: PathBuf, meta: std::io::Result<std::fs::Metadata>, files: &mut BTreeSet<Stamp>) {
+    let Ok(meta) = meta else { return };
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+            stamp(entry.path(), entry.metadata(), files);
+        }
+    } else {
+        files.insert((path, meta.ino(), meta.size(), meta.mtime(), meta.mtime_nsec(), meta.mode()));
+    }
+}
+
+/// `replaced`: an extension of this name ran before, so a row listed from it can no longer run.
+fn report(name: &str, replaced: bool, status: String) {
+    if replaced {
+        crate::emit(Event::Replaced(name.into()));
+    }
+    crate::emit(Event::Status(None, status));
 }
 
 fn retire(prev: Option<Extension>) {
