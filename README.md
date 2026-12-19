@@ -6,6 +6,7 @@ A minimal launcher for macOS. Bring your own features.
 - Most features are Lua files you can read and change
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
 - Settings are one JSON file, `~/.luacast/config.json`
+- Option+Space opens it; `"hotkey"` in that file sets another shortcut
 
 ## Features
 
@@ -15,6 +16,10 @@ A minimal launcher for macOS. Bring your own features.
 - Open System Settings panes, by their English or Korean names, lock the screen and uninstall apps
 - Open a web address in the browser
 
+## Opening it with Command+Space
+
+Spotlight holds Command+Space. Turn off Show Spotlight search in System Settings > Keyboard > Keyboard Shortcuts > Spotlight, then set `"hotkey": "cmd+space"` in `~/.luacast/config.json`. If the shortcut is taken, the line at the bottom of the launcher names it.
+
 ## Building
 
 - Needs macOS on Apple silicon, Rust and the Xcode command line tools
@@ -23,7 +28,7 @@ A minimal launcher for macOS. Bring your own features.
 - Run the Release workflow by hand to sign and notarize the DMG without publishing it
 
 ```sh
-make run                        # builds and opens app/dist/luacast.app; then press Control+Option+Space
+make run                        # builds and opens app/dist/luacast.app; then press Option+Space
 make dev                        # debug build, run straight from cargo
 make lint                       # cargo fmt --check and clippy, as CI runs them
 make test                       # end-to-end tests against the real app; NAME=calculator for one file
@@ -65,6 +70,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
 | `settings()` | Called when ⌘, is pressed in the launcher |
+| `loaded()` | Called in the background (5 s limit) once the extension has loaded, for slow work the first search should not wait for. It may return `{ icons = paths }`, icons named as a row's `icon`, which then load before a row shows them |
 | `unload()` | Called (1 s limit) before the extension's Lua state closes on reload, disable or removal |
 
 ### Rows

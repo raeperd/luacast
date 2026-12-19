@@ -14,16 +14,23 @@ fn the_default_scopes_find_finder_core_services_apps_and_safari_once() {
         ("Keychain Access", "/System/Library/CoreServices/Applications/Keychain Access.app"),
     ] {
         launcher.type_text(query);
-        let rows = launcher.results(query).rows;
-        assert!(rows.iter().any(|row| row.title == query && row.subtitle == path), "{query}: {rows:?}");
+        // A row shows its icon, the app's path, only once loaded, and right after launch that waits behind
+        // every app's preloaded icon.
+        launcher.wait_for(&format!("{query} at {path}"), |s| {
+            s.query == query && s.rows.iter().any(|row| row.title == query && row.icon.as_deref() == Some(path))
+        });
     }
     launcher.type_text("Safari");
     let safari: Vec<String> = launcher
-        .results("Safari")
+        .wait_for("every Safari row's icon", |s| {
+            s.query == "Safari"
+                && !s.searching
+                && s.rows.iter().filter(|r| r.title == "Safari").all(|r| r.icon.is_some())
+        })
         .rows
         .into_iter()
         .filter(|row| row.title == "Safari")
-        .map(|row| row.subtitle)
+        .filter_map(|row| row.icon)
         .collect();
     assert_eq!(safari, ["/Applications/Safari.app"]);
 }
@@ -62,6 +69,7 @@ fn opening_from_an_empty_search_teaches_no_text() {
     launcher.results("x");
     launcher.type_text("");
     assert_eq!(launcher.results("").titles(), ["Calculator"]);
+    launcher.send("key down");
     open_selected(&mut launcher, "Calculator");
     let usage = launcher.home.join("usage.json");
     launcher.wait_for("the open to be counted", |_| {
@@ -311,7 +319,7 @@ fn an_alias_finds_its_app_first_and_shows_in_the_subtitle() {
     launcher.type_text("ca");
     let rows = launcher.results("ca").rows;
     assert_eq!(rows[0].title, "Calculator", "the whole alias beats Calendar's prefix and usage");
-    assert_eq!(rows[0].subtitle, format!("ca · {}", launcher.home.join("apps/Calculator.app").display()));
+    assert_eq!(rows[0].subtitle, "ca");
     launcher.type_text("cal");
     assert_eq!(launcher.results("cal").titles(), ["Calendar", "Activity Monitor", "Calculator"]);
     launcher.type_text("clm");
@@ -467,7 +475,7 @@ fn an_app_added_in_the_last_minutes_is_suggested_on_an_empty_search() {
 }
 
 #[test]
-fn two_copies_with_the_same_name_are_both_listed_with_their_versions() {
+fn two_copies_with_the_same_name_are_both_listed_with_their_versions_and_paths() {
     let mut launcher = Launcher::start();
     let apps = launcher.home.join("apps");
     write_bundle(&apps.join("Twin.app"), "com.example.twin", "Twin", "1.0");
@@ -483,5 +491,16 @@ fn two_copies_with_the_same_name_are_both_listed_with_their_versions() {
         ]
     );
     launcher.type_text("calcu");
-    assert_eq!(launcher.results("calcu").rows[0].subtitle, apps.join("Calculator.app").display().to_string());
+    assert_eq!(launcher.results("calcu").rows[0].subtitle, "", "a single copy is its name alone, without its path");
+}
+
+#[test]
+fn every_apps_icon_loads_at_launch_so_the_first_search_shows_it() {
+    // Books names its icon in an asset catalog, the kind seen staying blank longest.
+    let books = "/System/Applications/Books.app";
+    let mut launcher = Launcher::builder().command(|command| _ = command.env("LUACAST_APP_DIRS", books)).start();
+    launcher.wait_for("Books' icon to load before any search", |s| s.icons_loaded == 1);
+    launcher.type_text("Books");
+    let first = launcher.wait_for("the first rows for Books", |s| !s.rows.is_empty());
+    assert_eq!(first.rows[0].icon.as_deref(), Some(books), "{first:?}");
 }

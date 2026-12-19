@@ -4,6 +4,8 @@
 ---@field keyword boolean `true` when the search matched one of this extension's keywords.
 ---@field trigger? string The matched keyword when `keyword` is `true`.
 ---@field picks table<string, number> The boost luacast adds to each row the user picked for this text, by the row's `id` as a string, else its title; empty when nothing was learned.
+---@field view boolean `true` when the search comes from this extension's open view; `keyword` is then `true` too.
+---@field filter? string In a view with `filters`, the chosen one.
 
 ---@class LuacastCopy
 ---@field kind "text" | "file" | "image"
@@ -23,7 +25,7 @@
 ---@field title string
 ---@field subtitle? string
 ---@field id? string | number Names the row for learned picks in place of `title`.
----@field icon? string Path to an image or `.app` bundle, absolute or relative to the extension folder.
+---@field icon? string Path to an image, or to any other file or folder for its Finder icon, absolute or relative to the extension folder.
 ---@field score? number Ranking score (highest first; defaults to `50`).
 ---@field run? fun()
 ---@field url? string Path or URL opened as `luacast.open` does.
@@ -32,6 +34,21 @@
 ---@field confirm? string Prompt shown in the launcher status bar before running (`Enter` confirms, `Esc` cancels).
 ---@field learn? boolean `false` keeps the row out of learned picks: running it records nothing and it gets no boost.
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
+---@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in a view's bottom bar.
+---@field detail? LuacastDetail What a `"detail"` view's pane shows while the row is selected.
+---@field glyph? string A character or two, such as an emoji, drawn large in place of the icon and in a grid cell.
+---@field section? string In a view, the header above this row and the rows after it that share it.
+
+---@class LuacastDetail
+---@field image? string An image file, shown as it is, or any other path, shown by its Finder icon.
+---@field text? string Text shown in place of the image, such as a copied note.
+---@field metadata? string[][] `{ label, value }` lines under the image.
+
+---@class LuacastView
+---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view.
+---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
+---@field filters? string[] Choices of a dropdown beside the search field, opened with `⌘P`; the first, chosen when the view opens, should list everything. The search gets the chosen one as `context.filter`.
+---@field layout? "list" | "detail" | "grid" `"detail"` puts a pane beside the list that shows the selected row's `detail`; `"grid"` shows rows as square cells of their `glyph`, 8 to a line, with each section's size beside its header (default `"list"`).
 
 ---@class LuacastExtension
 ---@field keyword? string Single keyword that routes matching searches exclusively to this extension; typed alone it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only`.
@@ -40,10 +57,15 @@
 ---@field empty? boolean Also call `search("")` when the search field is empty.
 ---@field debounce? number Milliseconds to wait before calling `search`; cancelled when a newer search starts.
 ---@field search? fun(query: string, context: LuacastSearchContext): LuacastRow[]
+---@field view? LuacastView A view of its own inside the launcher, searched by `search` alone; Esc or Backspace on an empty query goes back.
 ---@field query? fun(query: string): string?
 ---@field copied? fun(copy: LuacastCopy)
 ---@field settings? fun()
+---@field loaded? fun(): LuacastLoaded? Called in the background once the extension has loaded.
 ---@field unload? fun()
+
+---@class LuacastLoaded
+---@field icons? string[] Icon paths, as a row's `icon`, to load before a row shows them.
 
 ---@class LuacastExecOpts
 ---@field cwd? string Working directory (`~` is expanded).

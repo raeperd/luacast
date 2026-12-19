@@ -327,9 +327,12 @@ local function actions(app, pid)
 end
 
 local function row(app, pid)
-  local subtitle = { app.path }
-  if app.duplicate and app.bundle.version then table.insert(subtitle, 1, app.bundle.version) end
-  if app.alias then table.insert(subtitle, 1, app.alias) end
+  -- A row is the app's name alone; only two copies of one app need their version and path to tell them apart.
+  local subtitle = { app.alias }
+  if app.duplicate then
+    if app.bundle.version then subtitle[#subtitle + 1] = app.bundle.version end
+    subtitle[#subtitle + 1] = app.path
+  end
   return {
     id = app.path, title = app.name, subtitle = table.concat(subtitle, " · "), icon = app.path,
     score = app.score, actions = actions(app, pid),
@@ -343,6 +346,13 @@ end
 
 return {
   empty = true,
+  -- macOS takes a while to draw an app's icon, so every app's icon starts loading now rather than when
+  -- its row first shows, which left the first search's rows blank.
+  loaded = function()
+    local icons = {}
+    for at, app in ipairs(list()) do icons[at] = app.path end
+    return { icons = icons }
+  end,
   search = function(q, context)
     local needle, apps = q:lower(), {}
     if q == "" then

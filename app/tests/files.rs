@@ -38,6 +38,29 @@ fn enter_opens_the_file() {
 }
 
 #[test]
+fn the_view_shows_the_selected_file_beside_the_list_and_enter_opens_it() {
+    let mut launcher = Launcher::start();
+    launcher.install_bundled("files");
+    launcher.send("toggle");
+    launcher.type_text("search files");
+    assert_eq!(launcher.results("search files").titles().first(), Some(&"Search Files"));
+    launcher.send("enter");
+    let snapshot = launcher.wait_for("the files view", |s| s.view.is_some() && !s.searching);
+    assert_eq!(snapshot.view.as_ref().unwrap().layout, Layout::Detail);
+
+    launcher.type_text("Downloads");
+    let snapshot = launcher.results("Downloads");
+    let downloads = &snapshot.rows[0];
+    assert_eq!((downloads.title.as_str(), downloads.primary.as_deref()), ("Downloads", Some("Open")));
+    let metadata = &downloads.detail.as_ref().unwrap().metadata;
+    let line = |label: &str| metadata.iter().find(|(l, _)| l == label).map(|(_, v)| v.as_str());
+    assert_eq!((line("Name"), line("Where"), line("Type")), (Some("Downloads"), Some("~"), Some("Folder")));
+
+    launcher.send("enter");
+    assert_eq!(launcher.opened(), [format!("{}/Downloads", std::env::var("HOME").unwrap())]);
+}
+
+#[test]
 fn a_folder_in_the_home_folder_ranks_above_a_newer_one_of_the_same_name_deeper() {
     let home = Home::with("top-folder", &["Reports/a.txt", "work/reports/b.txt"]);
     let old = std::fs::File::open(home.0.join("Reports")).unwrap();
