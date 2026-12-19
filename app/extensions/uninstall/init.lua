@@ -153,6 +153,7 @@ local function row(app, found, score)
     title = "Uninstall " .. app.name,
     id = app.path,
     subtitle = items,
+    primary = "Uninstall Application",
     score = score,
     run = function()
       local prompt = string.format("Move %s and %s to the Trash?\n\n%s\n%s", app.name, items, table.concat(found, "\n"), app.path)

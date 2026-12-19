@@ -78,6 +78,7 @@ return {
         rows[#rows + 1] = {
           title = cmd.title,
           subtitle = cmd.current and cmd.current() and "luacast, current" or "luacast",
+          primary = cmd.current and "Apply Setting" or "Run Command",
           run = cmd.run,
           score = score,
         }

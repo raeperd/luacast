@@ -336,6 +336,7 @@ local function row(app, pid)
   return {
     id = app.path, title = app.name, subtitle = table.concat(subtitle, " · "), icon = app.path,
     score = app.score, actions = actions(app, pid),
+    primary = "Open Application",
     run = function()
       luacast.open(app.path)
       usage[app.path] = { count = decayed(app.path) + 1, at = os.time() * 1000 }

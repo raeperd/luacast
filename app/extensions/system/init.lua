@@ -74,7 +74,7 @@ return {
       if score then
         local name, _, command, ask = table.unpack(action)
         rows[#rows + 1] = {
-          title = name, subtitle = "System Action", score = score,
+          title = name, subtitle = "System Action", primary = "Run System Action", score = score,
           run = function()
             if ask and not luacast.confirm(name .. "?") then return end
             if type(command) == "function" then return command() end
