@@ -3,27 +3,34 @@
 mod config;
 mod extensions;
 mod mac;
+mod picks;
 mod snapshot;
 
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::BufRead;
+use std::ops::Range;
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
 use rune::{
-    Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
-    Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker, WindowOptions, WindowSpec,
-    col, el, row, text, text_input,
+    Align, App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent,
+    MacWindowOptions, Mods, RunOptions, ScrollSpec, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker,
+    WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 use serde_json::Value;
 
 use config::Theme;
 use extensions::Engine;
 use mac::Placement;
-use snapshot::{Row, Snapshot};
+use snapshot::{Layout, Row, Snapshot};
 
 const ICON: f32 = 28.;
+const PREVIEW: f32 = 96.;
+const COLUMNS: usize = 8;
+/// The side of a grid cell: 8 of them and the gaps between fill the 640 pt window.
+const CELL: f32 = 71.;
 
 pub enum Event {
     Status(Option<u64>, String),
@@ -34,6 +41,8 @@ pub enum Event {
     Link(String),
     SetQuery(String),
     Refresh,
+    PreloadIcons(Vec<String>),
+    OpenView(String),
 }
 
 /// What became of the live search with that sequence number. The rows are all it has found so
@@ -59,12 +68,21 @@ struct PendingConfirm {
     keep_open: bool,
 }
 
+/// An extension's view, open in place of the root search.
+struct OpenView {
+    spec: snapshot::View,
+    /// What the root search held when the view opened, typed again when it closes.
+    root_query: String,
+}
+
 struct Launcher {
     me: AppHandle<Launcher>,
     engine: Arc<Engine>,
     input: TextEdit,
     images: Option<ImageCache>,
     icons: HashMap<String, Image>,
+    /// Detail panes' images, by path: larger than `icons`.
+    previews: HashMap<String, Image>,
     status: String,
     status_events: u64,
     search_error: bool,
@@ -72,8 +90,14 @@ struct Launcher {
     /// The query the engine was last asked for, which trails what the input shows.
     searched: String,
     searching: bool,
+    /// When `search` last started, and how long its first rows and its settled list took, for `snapshot`.
+    searched_at: Instant,
+    first_row_ms: Option<f64>,
+    settled_ms: Option<f64>,
     rows: Vec<Row>,
-    empty_rows: bool,
+    /// `rows` are the previous query's, left on screen until the new search finds its first rows,
+    /// so typing does not flash an empty list. They cannot be run.
+    stale: bool,
     selected: usize,
     menu: Option<usize>,
     confirming: Option<PendingConfirm>,
@@ -90,6 +114,12 @@ struct Launcher {
     shortcuts: Vec<ShortcutId>,
     hotkey: Option<String>,
     hotkeys: Vec<String>,
+    // A shortcut that failed to register, kept for the status line: the "Ready" that ends loading
+    // the extensions comes after the first registration and would hide it.
+    hotkey_error: Option<String>,
+    view: Option<OpenView>,
+    /// The highlighted choice while the view's filter dropdown is open.
+    filter_menu: Option<usize>,
 }
 
 fn main() {
@@ -113,21 +143,25 @@ fn main() {
             input: TextEdit::new(""),
             images: None,
             icons: HashMap::new(),
+            previews: HashMap::new(),
             status: "Loading extensions…".into(),
             status_events: 0,
             search_error: false,
             runs_finished: 0,
             searched: String::new(),
             searching: false,
+            searched_at: Instant::now(),
+            first_row_ms: None,
+            settled_ms: None,
             rows: Vec::new(),
-            empty_rows: false,
+            stale: false,
             selected: 0,
             menu: None,
             confirming: None,
             visible: false,
             active: false,
             hidden_at: None,
-            expanded: true,
+            expanded: false,
             placed: None,
             welcome: false,
             dark: Cell::new(true),
@@ -135,6 +169,9 @@ fn main() {
             shortcuts: Vec::new(),
             hotkey: None,
             hotkeys: Vec::new(),
+            hotkey_error: None,
+            view: None,
+            filter_menu: None,
         };
         if controlled {
             let control = me.clone();
@@ -165,10 +202,13 @@ impl Launcher {
 
     fn bind(&mut self, acc: &str, f: impl Fn(&mut Launcher, &mut Tx) + Send + Sync + 'static) -> bool {
         acc.parse()
-            .map_err(|e| format!("{e:?}"))
-            .and_then(|s| self.me.register_shortcut(s, f).map_err(|e| format!("{e:?}")))
+            .and_then(|s| self.me.register_shortcut(s, f))
             .map(|id| self.shortcuts.push(id))
-            .map_err(|e| self.set_status(format!("Error in config: hotkey {acc:?}: {e}"), false))
+            .map_err(|e| {
+                let message = format!("Error in config: hotkey {acc:?}: {e}");
+                self.hotkey_error = Some(message.clone());
+                self.set_status(message, false)
+            })
             .is_ok()
     }
 
@@ -179,6 +219,7 @@ impl Launcher {
         }
         if prev.is_none_or(|p| p.hotkey != cfg.hotkey || p.hotkeys != cfg.hotkeys) {
             self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
+            self.hotkey_error = None;
             let bound = self.bind(&cfg.hotkey, |l, _| l.toggle());
             (self.hotkey, self.hotkeys) = (bound.then(|| cfg.hotkey.clone()), Vec::new());
             for (acc, val) in &cfg.hotkeys {
@@ -227,32 +268,36 @@ impl Launcher {
                     Search::Partial(rows) => (rows, true),
                     Search::Finished(rows) => (rows, false),
                 };
+                let ms = Some(self.searched_at.elapsed().as_secs_f64() * 1000.);
+                if !rows.is_empty() && self.first_row_ms.is_none() {
+                    self.first_row_ms = ms;
+                }
+                if !searching {
+                    self.settled_ms = ms;
+                }
                 let pinned = (self.selected > 0 || self.menu.is_some())
                     .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
                     .flatten();
+                self.load_icons(rows.iter().filter_map(|r| r.icon.as_deref()));
                 if let Some(images) = &self.images {
-                    let load =
-                        |p: &str| if p.ends_with(".app") { images.app_icon(p, ICON) } else { images.file(p, ICON, 2.) };
-                    for icon in rows.iter().filter_map(|r| r.icon.as_deref()) {
-                        self.icons.entry(icon.into()).or_insert_with(|| load(icon));
+                    for p in rows.iter().filter_map(|r| r.detail.as_ref()?.image.as_deref()) {
+                        self.previews.entry(p.into()).or_insert_with(|| load_image(images, p, PREVIEW));
                     }
                 }
-                let auto = !config::get().compact;
-                if !rows.is_empty() && auto {
-                    self.set_expanded(true);
+                // The list keeps the key at its top in place, and a section header put above row 0 would stay out of sight.
+                if std::mem::take(&mut self.stale) && self.view.is_some() {
+                    self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
                 }
                 (self.rows, self.searching) = (rows, searching);
                 if let Some((src, id)) = pinned {
                     self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
                 }
-                if !searching && self.searched.is_empty() {
-                    self.empty_rows = !self.rows.is_empty();
-                    if !self.empty_rows && auto {
-                        self.set_expanded(false);
-                    }
-                }
             }
             Event::Status(seq, msg) if seq.is_none_or(|s| self.engine.is_current(s)) => {
+                let msg = match &self.hotkey_error {
+                    Some(error) if msg == "Ready" => error.clone(),
+                    _ => msg,
+                };
                 self.set_status(msg, seq.is_some());
             }
             Event::RunFinished => self.runs_finished += 1,
@@ -264,7 +309,17 @@ impl Launcher {
                 let query = self.typed();
                 self.search(query);
             }
+            Event::PreloadIcons(paths) => self.load_icons(paths.iter().map(String::as_str)),
+            Event::OpenView(source) => self.open_view(&source),
             Event::Search(..) | Event::Status(..) => {}
+        }
+    }
+
+    /// Each icon is loaded once and kept for the life of the app, keyed by the path a row's `icon` names.
+    fn load_icons<'a>(&mut self, paths: impl Iterator<Item = &'a str>) {
+        let Some(images) = &self.images else { return };
+        for p in paths {
+            self.icons.entry(p.into()).or_insert_with(|| load_image(images, p, ICON));
         }
     }
 
@@ -281,24 +336,51 @@ impl Launcher {
         if typed == self.searched {
             return false;
         }
+        // A view keeps its list open while empty; the root search opens as the bar alone.
+        self.set_expanded(self.view.is_some() || !typed.is_empty());
         self.search(typed);
         true
     }
 
     fn search(&mut self, query: String) {
-        if !query.is_empty() {
-            self.set_expanded(true);
-        }
-        let had_rows = !self.rows.is_empty();
-        (self.rows, self.selected, self.menu, self.confirming, self.searched, self.searching) =
-            (Vec::new(), 0, None, None, query, true);
-        if had_rows {
+        (self.selected, self.menu, self.confirming, self.searched, self.searching, self.stale) =
+            (0, None, None, query, true, true);
+        (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
+        if !self.rows.is_empty() {
             self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
         }
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
         }
-        self.engine.search(self.searched.clone());
+        self.engine.search(self.searched.clone(), self.view.as_ref().map(|v| v.spec.clone()));
+    }
+
+    fn open_view(&mut self, source: &str) {
+        let Some(spec) = self.engine.view(source) else { return };
+        self.load_icons(spec.icon.as_deref().into_iter());
+        self.view = Some(OpenView { spec, root_query: self.typed() });
+        self.set_expanded(true);
+        self.input.replace_text("");
+        self.rows.clear();
+        self.search(String::new());
+    }
+
+    fn choose_filter(&mut self, filter: usize) {
+        if let Some(view) = &mut self.view {
+            (view.spec.filter, self.filter_menu) = (filter, None);
+            let query = self.typed();
+            self.search(query);
+        }
+    }
+
+    fn close_view(&mut self) {
+        self.filter_menu = None;
+        if let Some(view) = self.view.take() {
+            self.input.replace_text(&view.root_query);
+            self.rows.clear();
+            self.set_expanded(!view.root_query.is_empty());
+            self.search(view.root_query);
+        }
     }
 
     fn scale(&self) -> f32 {
@@ -318,12 +400,14 @@ impl Launcher {
     fn show(&mut self) {
         let cfg = config::get();
         if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
+            self.view = None;
+            self.rows.clear();
             self.input.replace_text("");
             self.search(String::new());
         }
         (self.input.focused, self.visible) = (true, true);
         self.placed = Placement::choose(&cfg);
-        self.expanded = !self.input.text.is_empty() || (!cfg.compact && self.empty_rows);
+        self.expanded = !self.input.text.is_empty();
         self.place();
         self.me.show();
         self.me.focus();
@@ -343,8 +427,8 @@ impl Launcher {
         if let Some(p) = &self.placed {
             p.hidden();
         }
-        (self.menu, self.confirming, self.hidden_at, self.visible, self.welcome) =
-            (None, None, Some(Instant::now()), false, false);
+        (self.menu, self.filter_menu, self.confirming, self.hidden_at, self.visible, self.welcome) =
+            (None, None, None, Some(Instant::now()), false, false);
         self.me.hide();
     }
 
@@ -363,6 +447,17 @@ impl Launcher {
         }
         let ctrl = |c| ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt && matches!(&ev.key, Key::Text(t) if t == c);
         let (down, up) = (ev.key == Key::Down || ctrl("n"), ev.key == Key::Up || ctrl("p"));
+        let filters = self.view.as_ref().map_or(0, |v| v.spec.filters.len());
+        if let Some(i) = self.filter_menu {
+            match () {
+                _ if down => self.filter_menu = Some((i + 1).min(filters - 1)),
+                _ if up => self.filter_menu = Some(i.saturating_sub(1)),
+                _ if ev.key == Key::Enter => self.choose_filter(i),
+                _ if ev.key == Key::Escape || ev.is_command('p') => self.filter_menu = None,
+                _ => return false,
+            }
+            return true;
+        }
         if let Some(i) = self.menu {
             match () {
                 _ if down => self.menu = Some((i + 1).min(self.actions().map_or(0, |a| a.len() - 1))),
@@ -380,17 +475,38 @@ impl Launcher {
             self.perform(i + 1);
             return true;
         }
+        let grid = self.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid);
+        let bare = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.shift);
         match () {
+            _ if down && !self.expanded => self.set_expanded(true),
             _ if down => {
-                self.set_expanded(true);
+                let next = if grid { self.grid_step(1) } else { Some(self.selected + 1) };
+                if let Some(next) = next.filter(|&n| n < self.rows.len()) {
+                    self.select(next, tx);
+                }
+            }
+            _ if up => {
+                let prev = if grid { self.grid_step(-1) } else { Some(self.selected.saturating_sub(1)) };
+                if let Some(prev) = prev {
+                    self.select(prev, tx);
+                }
+            }
+            _ if grid && bare && ev.key == Key::Left => self.select(self.selected.saturating_sub(1), tx),
+            _ if grid && bare && ev.key == Key::Right => {
                 if self.selected + 1 < self.rows.len() {
                     self.select(self.selected + 1, tx);
                 }
             }
-            _ if up => self.select(self.selected.saturating_sub(1), tx),
-            _ if ev.key == Key::Escape && self.input.text.is_empty() => self.hide(),
-            _ if ev.key == Key::Escape => self.input.replace_text(""),
+            _ if self.view.is_some()
+                && (ev.key == Key::Escape || ev.key == Key::Backspace && self.typed().is_empty()) =>
+            {
+                self.close_view()
+            }
+            _ if ev.key == Key::Escape => self.hide(),
             _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),
+            _ if ev.is_command('p') && filters > 0 => {
+                (self.menu, self.filter_menu) = (None, self.view.as_ref().map(|v| v.spec.filter));
+            }
             _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
                 self.hide();
@@ -416,11 +532,51 @@ impl Launcher {
 
     fn select(&mut self, index: usize, tx: &mut Tx) {
         (self.selected, self.menu) = (index, None);
-        tx.scroll_into_view(format!("row-{index}"));
+        let line = self.lines().into_iter().find_map(|l| match l {
+            Line::Rows(r) if r.contains(&index) => Some(r.start),
+            _ => None,
+        });
+        // The first row's section header sits above it, and only scrolling to the top shows it.
+        match line {
+            Some(0) | None => tx.scroll_to("results", 0., 0.),
+            Some(start) => tx.scroll_into_view(format!("row-{start}")),
+        }
+    }
+
+    /// The row `step` lines of the grid away from the selected one, in its column, or the line's
+    /// last when that line is shorter.
+    fn grid_step(&self, step: isize) -> Option<usize> {
+        let rows: Vec<Range<usize>> =
+            self.lines().into_iter().filter_map(|l| if let Line::Rows(r) = l { Some(r) } else { None }).collect();
+        let at = rows.iter().position(|r| r.contains(&self.selected))?;
+        let to = rows.get(at.checked_add_signed(step)?)?;
+        Some((to.start + self.selected - rows[at].start).min(to.end - 1))
+    }
+
+    /// The result list's lines. In a view a header goes above each run of rows sharing a
+    /// section, and a grid puts up to `COLUMNS` of a section's rows on a line.
+    fn lines(&self) -> Vec<Line> {
+        let (sectioned, rows) = (self.view.is_some(), &self.rows);
+        let columns = if self.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid) { COLUMNS } else { 1 };
+        let (mut lines, mut start) = (Vec::new(), 0);
+        while start < rows.len() {
+            let section = &rows[start].section;
+            let count =
+                if sectioned { rows[start..].iter().take_while(|r| &r.section == section).count() } else { rows.len() };
+            if sectioned && section.is_some() {
+                lines.push(Line::Header { first: start, count });
+            }
+            let end = start + count;
+            lines.extend((start..end).step_by(columns).map(|s| Line::Rows(s..(s + columns).min(end))));
+            start = end;
+        }
+        lines
     }
 
     fn perform(&mut self, extra: usize) {
-        let Some(row) = self.rows.get(self.selected).filter(|r| self.expanded && extra <= r.actions.len()) else {
+        let Some(row) =
+            self.rows.get(self.selected).filter(|r| self.expanded && !self.stale && extra <= r.actions.len())
+        else {
             return;
         };
         let (keep_open, confirm) = if extra == 0 {
@@ -440,6 +596,9 @@ impl Launcher {
     }
 
     fn execute(&mut self, source: &str, id: usize, extra: usize, keep_open: bool) {
+        if let Some(row) = self.rows.iter().find(|r| extra == 0 && r.source == source && r.id == id) {
+            self.engine.picked(&self.searched, row);
+        }
         self.engine.run(source, id, extra);
         if keep_open {
             self.menu = None;
@@ -508,11 +667,16 @@ impl Launcher {
             searching: self.searching,
             visible: self.visible,
             active: self.visible.then_some(self.active),
-            rows: self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect(),
+            rows: if self.stale {
+                Vec::new()
+            } else {
+                self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect()
+            },
+            shown: self.rows.len(),
             selected: self.selected,
             menu: self.menu,
             confirming: self.confirming.as_ref().map(|c| c.message.clone()),
-            actions_hint: self.actions().is_some(),
+            actions_hint: !self.stale && self.actions().is_some(),
             scale: self.scale(),
             expanded: self.expanded,
             position: self.placed.as_ref().map(|p| p.at),
@@ -521,8 +685,20 @@ impl Launcher {
             hotkey: self.hotkey.clone(),
             hotkeys: self.hotkeys.clone(),
             config: (*config::raw()).clone(),
+            // Until `poll` starts the search for newly typed text, the times are the last query's.
+            first_row_ms: self.first_row_ms.filter(|_| self.searched == self.typed()),
+            settled_ms: self.settled_ms.filter(|_| self.searched == self.typed()),
+            icons_loaded: self.icons.values().filter(|i| i.size().is_some()).count(),
+            view: self.view.as_ref().map(|v| v.spec.clone()),
         }
     }
+}
+
+/// An image file as it is, or any other path's Finder icon, `pt` points wide.
+fn load_image(images: &ImageCache, path: &str, pt: f32) -> Image {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let picture = ["svg", "png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(&ext.as_str());
+    if picture { images.file(path, pt, 2.) } else { images.app_icon(path, pt) }
 }
 
 fn key_event(name: &str) -> Option<KeyEvent> {
@@ -535,6 +711,8 @@ fn key_event(name: &str) -> Option<KeyEvent> {
     let mods = Mods { cmd, ctrl, alt, shift, logo: cmd };
     let key = match key {
         "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
         "up" => Key::Up,
         "escape" | "esc" => Key::Escape,
         "enter" | "return" => Key::Enter,
@@ -590,12 +768,26 @@ fn format_chord(chord: &str) -> String {
     out
 }
 
-static DARK_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0xcbd5e1, 0x64748b, 0xffffff, 0x111a36]
+/// A line of the result list: a header naming the section of the `count` rows from `first`, or
+/// the rows side by side on it, one in a list.
+enum Line {
+    Header { first: usize, count: usize },
+    Rows(Range<usize>),
+}
+
+// The disc of radius 10 at (10, 10) less the one of radius 8.45 at (13.85, 7.95), cut where they cross.
+static CRESCENT: Icon = Icon {
+    name: "luacast-crescent",
+    view: 20.,
+    body: r#"<path d="M10.881 0.039A10 10 0 1 0 18.757 14.829A8.45 8.45 0 1 1 10.881 0.039Z" fill="currentColor"/>"#,
+};
+
+static DARK_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0x94a3b8, 0x64748b]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
-static LIGHT_PALETTE: LazyLock<[Color; 8]> = LazyLock::new(|| {
-    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x475569, 0xcbd5e1, 0x111a36, 0xffffff]
+static LIGHT_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
+    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x64748b, 0x94a3b8]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
 
@@ -608,15 +800,18 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
-    let [bg, deep, rule, fg, muted, placeholder, bar_fill, on_bar] =
-        *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    let [bg, deep, rule, fg, muted, placeholder] = *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    // A tint of the text colour, so the highlight lifts off either theme's background.
+    let highlight = fg.alpha(if dark { 0.1 } else { 0.06 });
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
     let box_ = |r| col().fill(bg).border(1., rule).radius(r);
     let item_row = move |h, r, on| {
-        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { rule } else { Color::TRANSPARENT })
+        row().w_full().h(h).px(12.).radius(r).center_y().fill(if on { highlight } else { Color::TRANSPARENT })
     };
-    let hint = if launcher.welcome {
+    let hint = if let Some(open) = &launcher.view {
+        open.spec.placeholder.clone()
+    } else if launcher.welcome {
         format!("Press {} to open luacast", cfg.hotkey)
     } else {
         "Search applications and extensions…".into()
@@ -626,40 +821,114 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .label("Search")
         .single_line()
         .grow(1.)
-        .color(on_bar)
-        .caret(on_bar, on_bar.alpha(0.3))
+        .color(fg)
+        .caret(fg, fg.alpha(0.3))
         .placeholder(hint, placeholder)
         .on_edit(|l: &mut Launcher| &mut l.input)
         .on_input_key(Launcher::on_key)
         .on_input_change(|l: &mut Launcher, _| _ = l.search_typed())
         .on_submit(|l: &mut Launcher, _| l.perform(0));
+    let grid = launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid);
+    let glyph = move |g: &str, size: f32| text(g.to_owned()).font(TextStyle::new(size, 400.).lh(size * 1.2)).color(fg);
+    let cell = move |l: &Launcher, i: usize| {
+        let (item, on) = (&l.rows[i], i == l.selected);
+        col()
+            .size(CELL, CELL)
+            .radius(12.)
+            .center()
+            .fill(if on { rule } else { rule.alpha(0.4) })
+            .border(2., if on { fg.alpha(0.7) } else { Color::TRANSPARENT })
+            .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
+            .child(glyph(item.glyph.as_deref().unwrap_or(&item.title), 34.))
+    };
+    let lines = Rc::new(launcher.lines());
+    let keys = lines.clone();
     let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-        launcher.rows.len(),
-        44.,
-        |_: &Launcher, i| format!("row-{i}").into(),
-        move |l, i| {
+        lines.len(),
+        if grid { CELL + 8. } else { 44. },
+        move |_: &Launcher, n| match &keys[n] {
+            Line::Header { first, .. } => format!("head-{first}").into(),
+            Line::Rows(r) => format!("row-{}", r.start).into(),
+        },
+        move |l, n| {
+            let i = match &lines[n] {
+                Line::Header { first, count } => {
+                    let title = l.rows[*first].section.as_deref().unwrap_or_default();
+                    let header =
+                        row().w_full().h(32.).px(12.).pt(8.).gap(12.).center_y().child(label(title, small, muted));
+                    return if grid { header.child(label(&count.to_string(), small, muted)) } else { header };
+                }
+                Line::Rows(r) if grid => {
+                    return r.clone().fold(row().w_full().gap(8.).pb(8.), |line, i| line.child(cell(l, i)));
+                }
+                Line::Rows(r) => r.start,
+            };
             let item = &l.rows[i];
             let mut icon = el().size(ICON, ICON);
-            if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {
+            if let Some(g) = &item.glyph {
+                icon = row().size(ICON, ICON).center().child(glyph(g, 22.));
+            } else if let Some((_, img)) = l.icon(item).filter(|(_, img)| img.size().is_some()) {
                 icon = icon.pixels_fit(img.pixels(), SurfaceFit::Fit);
             }
-            let titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
-            item_row(44., 22., i == l.selected)
+            let mut titles = col().grow(1.).min_w(0.).child(label(&item.title, normal, fg));
+            // An empty subtitle still takes a line's height and would push the title above the row's middle.
+            if !item.subtitle.is_empty() {
+                titles = titles.child(label(&item.subtitle, small, muted));
+            }
+            let item_el = item_row(44., 8., i == l.selected)
                 .gap(12.)
                 .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
                 .child(icon)
-                .child(titles.child(label(&item.subtitle, small, muted)))
-                .child(text(item.source.clone()).font(small).color(muted))
+                .child(titles);
+            // A view's rows all come from its extension, which its bar already names.
+            if l.view.is_some() { item_el } else { item_el.child(text(item.source.clone()).font(small).color(muted)) }
         },
     );
-    let results = col().key("results").w_full().grow(1.).px(8.).scroll(ScrollSpec::default()).child(rows);
-    let mut body = col().w_full().grow(1.).min_h(0.).py(8.).child(results);
+    let results = col().key("results").px(8.).scroll(ScrollSpec::default()).child(rows);
+    let mut body = col().w_full().grow(1.).min_h(0.).py(8.);
+    if launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Detail) {
+        let mut pane =
+            col().key("detail").grow(1.).min_w(0.).h_full().px(16.).gap(4.).border_sides([0., 0., 0., 1.], rule);
+        let shown = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale);
+        if let Some(detail) = shown.and_then(|r| r.detail.as_ref()) {
+            if let Some(note) = &detail.text {
+                let note = text(note.clone()).font(small).color(fg).wrap().max_lines(7);
+                pane = pane.child(col().w_full().h(PREVIEW + 24.).py(8.).child(note));
+            } else {
+                let preview =
+                    detail.image.as_ref().and_then(|p| launcher.previews.get(p)).filter(|i| i.size().is_some());
+                let mut picture = el().size(PREVIEW, PREVIEW);
+                if let Some(img) = preview {
+                    picture = picture.pixels_fit(img.pixels(), SurfaceFit::Fit);
+                }
+                pane = pane.child(row().w_full().h(PREVIEW + 24.).center().child(picture));
+            }
+            pane = pane.child(row().h(24.).center_y().child(label("Metadata", small, muted)));
+            for (i, (key, value)) in detail.metadata.iter().enumerate() {
+                let line = row().w_full().h(26.).px(8.).gap(12.).radius(6.).center_y().justify_between();
+                let line = line.fill(if i % 2 == 0 { rule.alpha(0.5) } else { Color::TRANSPARENT });
+                pane = pane.child(line.child(label(key, small, muted)).child(label(value, small, fg).min_w(0.)));
+            }
+        }
+        body = body.child(row().w_full().grow(1.).min_h(0.).child(results.w(260.).h_full()).child(pane));
+    } else {
+        body = body.child(results.w_full().grow(1.));
+    }
+    if let (Some(chosen), Some(open)) = (launcher.filter_menu, &launcher.view) {
+        let menu = box_(16.).key("filters").pin(None, Some(0.), Some(16.), None).w(220.).px(4.).py(4.);
+        let menu = open.spec.filters.iter().enumerate().fold(menu, |m, (i, f)| {
+            let check = if i == open.spec.filter { "✓" } else { "" };
+            let item = item_row(26., 13., i == chosen).gap(8.).on_press(move |l: &mut Launcher| l.choose_filter(i));
+            m.child(item.child(label(f, small, fg).grow(1.)).child(label(check, small, muted)))
+        });
+        body = body.child(menu);
+    }
     let actions = launcher.actions();
     if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
         let meta = launcher.rows.get(launcher.selected).map(|r| r.action_meta.as_slice()).unwrap_or(&[]);
-        let menu = box_(20.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
+        let menu = box_(12.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
         let menu = actions.iter().enumerate().fold(menu, |m, (i, a)| {
-            let mut item = item_row(32., 16., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
+            let mut item = item_row(32., 8., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
             if let Some(key) = meta.get(i).and_then(|am| am.key.as_deref()) {
                 item = item.child(text(format_chord(key)).font(small).color(muted));
             }
@@ -672,24 +941,53 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         status = status
             .child(label(&confirm.message, small, fg).grow(1.).align_y(Align::Center))
             .child(text("↵ Confirm · Esc Cancel").font(small).color(muted));
+    } else if let Some(open) = &launcher.view {
+        let key = |k: &str| row().h(18.).px(5.).radius(4.).center_y().fill(rule).child(label(k, small, fg));
+        let mut left = row().grow(1.).min_w(0.).gap(8.).center_y();
+        if let Some(img) = open.spec.icon.as_ref().and_then(|p| launcher.icons.get(p)).filter(|i| i.size().is_some()) {
+            left = left.child(el().size(16., 16.).pixels_fit(img.pixels(), SurfaceFit::Fit));
+        }
+        let shown = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale);
+        let said = match shown {
+            _ if launcher.search_error => launcher.status.clone(),
+            // A grid cell shows only its glyph, so the bar names it.
+            Some(r) if open.spec.layout == Layout::Grid => format!("{} – {}", open.spec.title, r.title),
+            _ => open.spec.title.clone(),
+        };
+        status = status.center_y().child(left.child(label(&said, small, muted)));
+        if let Some(primary) = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale).map(|r| &r.primary) {
+            status = status.child(label(primary.as_deref().unwrap_or_default(), small, fg)).child(key("↵"));
+        }
+        if actions.is_some() {
+            status = status.child(label("Actions", small, muted)).child(key("⌘")).child(key("K"));
+        }
     } else {
         status = status.child(label(&launcher.status, small, muted).grow(1.).align_y(Align::Center));
         if actions.is_some() {
             status = status.child(text("⌘K Actions").font(small).color(muted));
         }
     }
-    let crescent = el()
-        .size(20., 20.)
-        .mx(4.)
-        .radius(10.)
-        .fill(on_bar)
-        .child(el().absolute(5.4, -0.5).size(16.9, 16.9).radius(8.45).fill(bar_fill));
-    let pill =
-        row().grow(1.).h(40.).px(12.).gap(12.).radius(20.).center_y().fill(bar_fill).child(crescent).child(field);
-    let mut bar = row().w_full().px(8.).py(6.).child(pill);
+    let lead = if launcher.view.is_some() {
+        let back = text("‹").font(TextStyle::new(26., 300.).lh(28.)).color(muted);
+        row().size(28., 28.).center().on_press(|l: &mut Launcher| l.close_view()).child(back)
+    } else {
+        icon(&CRESCENT, 20.).mx(4.).color(muted)
+    };
+    let mut bar = row().w_full().h(52.).px(20.).gap(12.).center_y().child(lead).child(field);
+    if let Some(chosen) = launcher.view.as_ref().and_then(|v| v.spec.filters.get(v.spec.filter)) {
+        let open = |l: &mut Launcher| l.filter_menu = l.view.as_ref().map(|v| v.spec.filter);
+        let dropdown = row().h(28.).px(10.).gap(6.).radius(8.).border(1., rule).center_y().on_press(open);
+        bar = bar.child(dropdown.child(label(chosen, normal, fg)).child(label("⌄", normal, muted)));
+    }
     if cfg.drag_to_move {
         bar = bar.window_drag();
     }
-    let window = box_(12.).w_full().h_full().gradient(bg, deep);
-    if launcher.expanded { window.child(bar).child(body).child(status) } else { window.child(bar) }
+    // No border or radius: the panel's corner_radius clips the window, and the system shadow
+    // already draws its edge; a border of our own showed as a second ring inside it.
+    let window = col().w_full().h_full().gradient(bg, deep);
+    if launcher.expanded {
+        window.child(bar.border_sides([0., 0., 1., 0.], rule)).child(body).child(status)
+    } else {
+        window.child(bar)
+    }
 }

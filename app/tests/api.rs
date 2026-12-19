@@ -363,6 +363,37 @@ fn search_is_told_whether_its_keyword_was_typed() {
 }
 
 #[test]
+fn a_keyword_typed_alone_lists_its_extension_rows_above_the_plain_search_unless_it_is_keyword_only() {
+    let mut launcher = Launcher::start();
+    for (name, fields, rows) in [
+        (
+            "qwk",
+            r#"keyword = "qwk","#,
+            r#"{ title = "qwk [" .. q .. "] " .. tostring(ctx.keyword) }, { title = "qwk second" }"#,
+        ),
+        (
+            "qcmd",
+            r#"keyword = "qcmd", keyword_only = true,"#,
+            r#"{ title = "qcmd [" .. q .. "] " .. tostring(ctx.keyword) }"#,
+        ),
+        ("plain", "", r#"{ title = "plain [" .. q .. "] " .. tostring(ctx.keyword), score = 100 }"#),
+    ] {
+        launcher.install(
+            &format!("{name}.lua"),
+            &format!("return {{ {fields} search = function(q, ctx) return {{ {rows} }} end }}"),
+        );
+    }
+    launcher.type_text("qwk");
+    assert_eq!(launcher.results("qwk").titles(), ["qwk [] true", "qwk second", "plain [qwk] false"]);
+    launcher.type_text("qcmd");
+    assert_eq!(launcher.results("qcmd").titles(), ["qcmd [] true"]);
+    launcher.type_text("qwk ");
+    assert_eq!(launcher.results("qwk ").titles(), ["qwk [] true", "qwk second"]);
+    launcher.type_text("qwk x");
+    assert_eq!(launcher.results("qwk x").titles(), ["qwk [x] true", "qwk second"]);
+}
+
+#[test]
 fn config_is_the_config_file_as_it_is_now() {
     let mut launcher = Launcher::builder().config(r#"{ "greeting": "hello" }"#).start();
     launcher.install(
@@ -559,6 +590,27 @@ fn an_extension_that_asks_for_it_searches_an_empty_text() {
     assert_eq!(typed, ["[x]", "typed x"]);
     launcher.type_text("");
     assert_eq!(launcher.results("").titles(), ["[]"]);
+}
+
+#[test]
+fn loaded_runs_once_an_extension_has_loaded_and_the_icons_it_returns_load_before_any_search() {
+    let mut launcher = Launcher::start();
+    // The three apps of the harness, which the apps extension's own `loaded` names.
+    launcher.wait_for("the apps' icons", |s| s.icons_loaded == 3);
+    let staged = launcher.home.join("iconic");
+    std::fs::create_dir(&staged).unwrap();
+    std::fs::write(
+        staged.join("badge.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        staged.join("init.lua"),
+        r#"return { search = function() return {} end, loaded = function() return { icons = { "badge.svg" } } end }"#,
+    )
+    .unwrap();
+    launcher.move_in(&staged, "iconic");
+    launcher.wait_for("the icon in the extension's folder", |s| s.icons_loaded == 4);
 }
 
 #[test]

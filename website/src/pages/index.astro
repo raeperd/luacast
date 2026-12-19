@@ -52,10 +52,9 @@ const leftOut = [
 ];
 // An example config.json.
 const config = `{
-  "hotkey": "ctrl+alt+space",
+  "hotkey": "alt+space",
   "theme": "system",
   "size": "large",
-  "window_mode": "compact",
   "favorites": ["Safari"],
   "disabled": ["emoji"]
 }`;
@@ -68,18 +67,17 @@ const config = `{
 const settings: [string, string[], string?][] = [
   [
     "hotkey",
-    [`"ctrl+alt+space"`],
-    `The shortcut that opens the launcher: <code>ctrl</code>, <code>alt</code> or <code>cmd</code>, with or without <code>shift</code>, then a letter, a digit, <code>f1</code> to <code>f24</code> or a name such as <code>space</code>, joined by <code>+</code>. Two more: <code>"cmd+shift+k"</code>, <code>"alt+f1"</code>.`,
+    [`"alt+space"`],
+    `The shortcut that opens the launcher: <code>ctrl</code>, <code>alt</code> or <code>cmd</code>, with or without <code>shift</code>, then a letter, a digit, <code>f1</code> to <code>f24</code> or a name such as <code>space</code>, joined by <code>+</code>. Two more: <code>"cmd+shift+k"</code>, <code>"alt+f1"</code>. <code>"cmd+space"</code> needs Spotlight's own shortcut off: <a href="#cmd-space">see Help</a>.`,
   ],
   ["theme", [`"dark"`, `"light"`, `"system"`]],
   ["size", [`"default"`, `"large"`, `"larger"`]],
-  ["window_mode", [`"expanded"`, `"compact"`]],
   ["keep_query_seconds", ["0"], "Seconds a hidden launcher keeps its search."],
   ["launch_at_login", ["false", "true"]],
   ["drag_to_move", ["false", "true"]],
   ["app_dirs", ["[]"], "More folders to look for apps in."],
   ["hidden", ["[]"], "Names of apps to leave out."],
-  ["favorites", ["[]"], "Names of apps an empty search lists first."],
+  ["favorites", ["[]"], "Names of apps ↓ in an empty search lists first."],
   ["disabled", ["[]"], "Names of extensions to turn off."],
   ["aliases", ["{}"], `An app's name, and another name to find it by: <code class="whitespace-normal">{ "Safari": "sf" }</code>.`],
   [
@@ -88,6 +86,7 @@ const settings: [string, string[], string?][] = [
     `A shortcut, and the search it opens: <code class="whitespace-normal">{ "ctrl+alt+c": "clip " }</code>. With <code>run</code> it does that search's first row instead: <code class="whitespace-normal">{ "ctrl+alt+l": { "run": "lock screen" } }</code>.`,
   ],
   ["clipboard_history", ["true", "false"], "Records what you copy, for <code>clip</code>."],
+  ["learn_picks", ["true", "false"], "Ranks the row you ran for a search higher the next time you type it."],
   ["skin_tone", [`"light"`, `"medium-light"`, `"medium"`, `"medium-dark"`, `"dark"`], "For emoji. It has no default."],
   ["files_in_launcher", ["false", "true"], "Lists files in every search, not only after <code>file</code>."],
   ["number_format", [`"1,234.56"`, `"1.234,56"`], "How the calculator writes a result."],
@@ -203,13 +202,13 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
         <!-- The folder comes second in the source, so a phone shows it under the sentence about it. The
              columns are even, so a key's meaning has a line to itself beside the folder. -->
         <div class="mt-4 grid gap-x-12 gap-y-10 lg:grid-cols-2">
-          <p class="max-w-[46ch] text-soft"><code>~/.luacast/config.json</code> holds every setting. Changes apply when you save. Type <code>theme</code>, <code>size</code>, <code>window</code>, <code>drag</code> or <code>login</code> in the launcher to set those: the rows write the same file.</p>
+          <p class="max-w-[46ch] text-soft"><code>~/.luacast/config.json</code> holds every setting. Changes apply when you save. Type <code>theme</code>, <code>size</code>, <code>drag</code> or <code>login</code> in the launcher to set those: the rows write the same file.</p>
           <figure aria-labelledby="folder" class="min-w-0 overflow-hidden rounded-xl border border-rule bg-ground shadow-xl shadow-black/10 lg:row-span-2 lg:self-start">
             <figcaption id="folder" class="border-b border-rule bg-page px-4 py-2.5 font-mono text-[0.8125rem] text-soft">~/.luacast</figcaption>
             <dl>
               <div class={entry}>
                 <dt class="font-mono text-sm/6">config.json</dt>
-                <dd class="text-soft">Every setting. This one sets the shortcut, theme, size, window mode, favorites and which extensions are off.</dd>
+                <dd class="text-soft">Every setting. This one sets the shortcut, theme, size, favorites and which extensions are off.</dd>
                 <dd class="sm:col-start-2">
                   <Code code={config} lang="json" theme="css-variables" wrap tabindex="-1" class="text-[0.8125rem]/5 sm:leading-6" />
                 </dd>
@@ -256,12 +255,12 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
             id="keys"
             title="Keys"
             pairs={[
-              ["⌃⌥Space", "Opens the launcher, or hides it. Set another shortcut in <code>config.json</code>."],
-              ["↑ ↓ or ⌃N ⌃P", "Move the selection."],
+              ["⌥Space", "Opens the launcher, or hides it. Set another shortcut in <code>config.json</code>."],
+              ["↑ ↓ or ⌃N ⌃P", "Move the selection. In an empty search, ↓ first lists your favorites and the apps you open most."],
               ["↵", "Does the selected row's action."],
               ["⌘K", "Opens the row's action menu."],
               ["⌘↵", "Does the first action in that menu."],
-              ["⌘1 to ⌘9", "Does the action of row 1 to 9, in an empty search."],
+              ["⌘1 to ⌘9", "Does the action of row 1 to 9 of that list."],
               ["⌘,", "Opens <code>config.json</code> in your text editor."],
               ["Esc", "Clears the search, or hides the launcher when the search is empty."],
             ]}
@@ -303,7 +302,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
                phone. -->
           <div class="flex flex-col gap-2 border-t border-rule pt-8 lg:col-span-2 lg:pt-12">
             <p class="font-display text-[clamp(1.25rem,3.45vw,1.875rem)] font-semibold tracking-tight">
-              Then press <Keys chord="⌃⌥Space" named class="inline-block max-w-full whitespace-normal!" />
+              Then press <Keys chord="⌥Space" named class="inline-block max-w-full whitespace-normal!" />
             </p>
             <p class="max-w-[46ch] text-soft">
               <!-- Under sm the keys are folded away, for a screen that cannot press them, and a link would
@@ -332,7 +331,16 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
               <div class={help}>
                 <dt class="font-medium">If the keys open nothing</dt>
                 <dd class="max-w-[46ch] text-soft">
-                  luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher. This does: <code class="mt-1 block">open "luacast://search?text="</code>
+                  luacast may not have the shortcut: macOS can refuse one that another app holds. Set another <code>"hotkey"</code> in <code>~/.luacast/config.json</code>, and it applies when you save. Opening the app again does not show the launcher. This does, and its bottom line names the shortcut it could not get: <code class="mt-1 block">open "luacast://search?text="</code>
+                </dd>
+              </div>
+              <!-- Carbon refuses ⌘Space exclusively even with Spotlight's shortcut off, and Rune then
+                   registers it shared (register_with_fallback in Rune's shortcuts/macos.rs). With
+                   Spotlight's shortcut on, the refusal stands. -->
+              <div id="cmd-space" class:list={[help, "target:-mx-3 target:rounded-md target:bg-rule target:px-3 forced-colors:target:outline forced-colors:target:outline-[Highlight]"]}>
+                <dt class="font-medium">To open it with <Keys chord="⌘Space" /></dt>
+                <dd class="max-w-[46ch] text-soft">
+                  Spotlight holds <Keys chord="⌘Space" />. Turn off Show Spotlight search in System Settings &gt; Keyboard &gt; Keyboard Shortcuts &gt; Spotlight, then set <code>"hotkey": "cmd+space"</code> in <code>~/.luacast/config.json</code>.
                 </dd>
               </div>
               <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),

@@ -22,6 +22,63 @@ fn clip_lists_copies_newest_first() {
 }
 
 #[test]
+fn a_typo_or_words_apart_find_an_entry_listed_below_exact_matches() {
+    let _clipboard = SavedClipboard::save();
+    let mut launcher = with_clipboard();
+    copy(&launcher, "luacast roadmp sketch");
+    copy(&launcher, "Meeting notes: roadmap review on Friday");
+    launcher.type_text("clip roadmp");
+    let results = launcher.results("clip roadmp");
+    assert_eq!(results.titles(), ["luacast roadmp sketch", "Meeting notes: roadmap review on Friday"]);
+    launcher.type_text("clip meeting friday");
+    let results = launcher.results("clip meeting friday");
+    assert_eq!(results.titles(), ["Meeting notes: roadmap review on Friday"]);
+}
+
+#[test]
+fn initials_letters_or_one_letter_words_find_no_entry_but_a_half_typed_or_wrong_layout_start_does() {
+    let _clipboard = SavedClipboard::save();
+    let mut launcher = with_clipboard();
+    let seeded = [
+        "회의 자동 저장 설정을 확인해 주세요",
+        "here is the link",
+        "I sent the invoice to accounting yesterday",
+        "Meeting notes: roadmap review on Friday",
+        "안녕하세요 회의 내용",
+    ];
+    let entries: Vec<_> = seeded.iter().map(|text| serde_json::json!({ "text": text, "at": 0 })).collect();
+    std::fs::write(launcher.home.join("clipboard.json"), serde_json::to_vec(&entries).unwrap()).unwrap();
+    for query in ["clip we", "clip hi", "clip i a", "clip rk"] {
+        launcher.type_text(query);
+        let results = launcher.results(query);
+        let titles = results.titles();
+        assert!(seeded.iter().all(|text| !titles.contains(text)), "{query}: {titles:?}");
+    }
+    for (query, text) in [
+        ("clip roadmp", seeded[3]),
+        ("clip meeting friday", seeded[3]),
+        ("clip 회ㅇ", seeded[0]),
+        ("clip dkssud", seeded[4]),
+    ] {
+        launcher.type_text(query);
+        let results = launcher.results(query);
+        assert!(results.titles().contains(&text), "{query}: {results:?}");
+    }
+}
+
+#[test]
+fn a_typo_past_the_first_2000_bytes_is_not_found_but_the_exact_word_is() {
+    let _clipboard = SavedClipboard::save();
+    let mut launcher = with_clipboard();
+    let text = format!("{}roadmap", "luacast ".repeat(300));
+    copy(&launcher, &text);
+    launcher.type_text("clip roadmp");
+    assert_eq!(launcher.results("clip roadmp").rows.len(), 0);
+    launcher.type_text("clip roadmap");
+    assert_eq!(launcher.results("clip roadmap").titles(), [text.as_str()]);
+}
+
+#[test]
 fn copying_an_entry_again_moves_it_to_the_top() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();
@@ -241,7 +298,8 @@ fn a_copied_colour_shows_its_other_notations_and_a_swatch() {
     copy(&launcher, "hsl(210, 100%, 50%)");
     launcher.type_text("clip");
     let results = launcher.results("clip");
-    let subtitles: Vec<&str> = results.rows.iter().map(|row| row.subtitle.split_once(" · ").unwrap().1).collect();
+    let entries = results.rows.iter().filter(|row| row.title != "Clipboard History");
+    let subtitles: Vec<&str> = entries.map(|row| row.subtitle.split_once(" · ").unwrap().1).collect();
     assert_eq!(
         subtitles,
         [
@@ -299,6 +357,36 @@ fn without_the_keyword_no_entries_are_listed() {
     launcher.type_text("luacast clip");
     let results = launcher.results("luacast clip");
     assert!(results.rows.iter().all(|row| row.source != "clipboard"), "{results:?}");
+}
+
+#[test]
+fn the_history_view_shows_the_entry_beside_the_list_and_filters_by_kind() {
+    let mut launcher = with_clipboard();
+    let (file, _) = make_files(&launcher);
+    let entries = serde_json::json!([
+        { "text": "first line\nsecond line", "at": 0 },
+        { "text": file, "kind": "file", "at": 0 },
+    ]);
+    std::fs::write(launcher.home.join("clipboard.json"), entries.to_string()).unwrap();
+    launcher.send("toggle");
+    launcher.type_text("clipboard history");
+    let command = launcher.listed("Clipboard History").titles().iter().position(|t| *t == "Clipboard History");
+    (0..command.unwrap()).for_each(|_| launcher.send("next"));
+    launcher.send("enter");
+    let snapshot = launcher.wait_for("the history view", |s| s.view.is_some() && s.rows.len() == 2);
+    let view = snapshot.view.as_ref().unwrap();
+    assert_eq!(view.filters, ["All Types", "Text", "Files", "Images"]);
+    let detail = snapshot.rows[0].detail.as_ref().unwrap();
+    assert_eq!(detail.text.as_deref(), Some("first line\nsecond line"));
+    assert!(detail.metadata.contains(&("Lines".into(), "2".into())), "{detail:?}");
+
+    for key in ["key cmd+p", "next", "next", "key enter"] {
+        launcher.send(key);
+    }
+    let snapshot = launcher.wait_for("the files filter", |s| s.view.as_ref().is_some_and(|v| v.filter == 2));
+    let snapshot = if snapshot.searching { launcher.results("") } else { snapshot };
+    assert_eq!(snapshot.titles(), ["a.txt"]);
+    assert_eq!(snapshot.rows[0].detail.as_ref().unwrap().image.as_deref(), Some(file.as_str()));
 }
 
 fn with_clipboard() -> Launcher {
