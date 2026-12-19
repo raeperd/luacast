@@ -160,6 +160,30 @@ fn awkward_characters_are_searched_for_as_themselves() {
     }
 }
 
+#[test]
+fn a_learned_pick_lists_a_file_the_cut_would_drop_first_among_the_files() {
+    let names =
+        ["notes 1.txt", "notes 2.txt", "notes 3.txt", "notes 4.txt", "notes 5.txt", "node_modules/meeting notes.txt"];
+    let home = Home::with("picked", &names);
+    let picked = home.0.join(names[5]).to_str().unwrap().to_string();
+    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+    let learned = format!(r#"{{ "notes": {{ "files": {{ "{picked}": {{ "count": 1, "at": {now} }} }} }} }}"#);
+    let mut launcher = Launcher::builder()
+        .config(r#"{ "files_in_launcher": true }"#)
+        .command(|command| {
+            let data = command.get_envs().find(|(key, _)| *key == "LUACAST_DATA_DIR").unwrap().1.unwrap();
+            std::fs::write(PathBuf::from(data).join("learned.json"), learned).unwrap();
+            command.env("HOME", &home.0);
+        })
+        .start();
+    launcher.install_bundled("files");
+    launcher.type_text("notes");
+    let results = launcher.results("notes");
+    let titles: Vec<&str> = results.rows_from("files").iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(titles.len(), 5, "{titles:?}");
+    assert_eq!(titles.first(), Some(&"meeting notes.txt"), "{titles:?}");
+}
+
 /// A folder in the real home, as Spotlight skips temporary folders, holding empty `files`. Removed on drop.
 struct Home(PathBuf);
 

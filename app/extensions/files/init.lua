@@ -35,7 +35,7 @@ local function details(found)
   end
 end
 
-local function find(text, limit, loose_too, view)
+local function find(text, limit, loose_too, picks, view)
   local found = {}
   local function spotlight(loose, ...)
     local out, status, _, truncated =
@@ -91,6 +91,10 @@ local function find(text, limit, loose_too, view)
   -- Most files have no last-used date, which is set only when an app opens one through LaunchServices,
   -- so a file edited today must not lose to one opened once years ago.
   table.sort(found, function(a, b)
+    -- Rows are listed at one flat score, so the engine's learned boost ranks a picked file first among the
+    -- files: the cut must keep it whatever its match score.
+    local pa, pb = picks[a.path] or 0, picks[b.path] or 0
+    if pa ~= pb then return pa > pb end
     if a.score ~= b.score then return a.score > b.score end
     if a.junk ~= b.junk then return b.junk end
     if a.top ~= b.top then return a.top end
@@ -102,7 +106,7 @@ local function find(text, limit, loose_too, view)
   if view and #found > 0 then details(found) end
   for i, f in ipairs(found) do
     results[i] = {
-      title = f.name, subtitle = (f.folder:gsub(home_pattern, "~", 1)), primary = "Open",
+      id = f.path, title = f.name, subtitle = (f.folder:gsub(home_pattern, "~", 1)), primary = "Open",
       icon = view and f.path or nil, detail = f.detail, run = function() luacast.open(f.path) end,
     }
   end
@@ -113,9 +117,9 @@ return {
   keyword = "file",
   view = { title = "Search Files", layout = "detail" },
   search = function(q, ctx)
-    if ctx.keyword then return q == "" and {} or find(q, 20, true, ctx.view) end
+    if ctx.keyword then return q == "" and {} or find(q, 20, true, ctx.picks, ctx.view) end
     if utf8.len(q) < 3 or luacast.config.files_in_launcher ~= true then return {} end
-    local rows = find(q, 5)
+    local rows = find(q, 5, false, ctx.picks)
     for _, row in ipairs(rows) do row.score = 30 end
     return rows
   end,
