@@ -50,6 +50,8 @@ pub struct View {
     pub icon: Option<String>,
     #[serde(default)]
     pub layout: Layout,
+    /// How many rows share a line: 1 outside a grid.
+    pub columns: usize,
     /// The filter dropdown's choices; the first lists everything.
     #[serde(default)]
     pub filters: Vec<String>,
@@ -125,7 +127,7 @@ pub struct Row {
     pub action_meta: Vec<ActionMeta>,
     pub score: f64,
     /// From an extension whose keyword was typed: listed above the plain search's rows, whatever their scores.
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub keyword: bool,
     /// What `score` gained from the user's picks.
     #[serde(default, skip_serializing)]

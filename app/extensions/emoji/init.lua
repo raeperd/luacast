@@ -63,11 +63,12 @@ local function row(entry, tone, pinned_set, section)
 end
 
 local match, find = luacast.match, string.find
+local columns = 8
 
 return {
   keyword = "emoji",
   keyword_only = true,
-  view = { title = "Search Emoji & Symbols", layout = "grid", filters = groups },
+  view = { title = "Search Emoji & Symbols", layout = "grid", columns = columns, filters = groups },
   search = function(q, context)
     local view = context.view
     -- A chosen category lists only its emoji, without pins or the most used.
@@ -94,7 +95,7 @@ return {
       end
       table.sort(used, function(a, b) return a.count > b.count or a.count == b.count and a.char < b.char end)
       -- Two lines of the grid.
-      for i = 1, math.min(#used, view and 16 or 30) do
+      for i = 1, math.min(#used, view and 2 * columns or 30) do
         results[#results + 1] = row(by_char[used[i].char], tone, pinned_set, view and "Frequently Used")
       end
       if view then

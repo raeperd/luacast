@@ -28,9 +28,6 @@ use snapshot::{Layout, Row, Snapshot};
 
 const ICON: f32 = 28.;
 const PREVIEW: f32 = 96.;
-const COLUMNS: usize = 8;
-/// The side of a grid cell: 8 of them and the gaps between fill the 640 pt window.
-const CELL: f32 = 71.;
 
 pub enum Event {
     Status(Option<u64>, String),
@@ -554,10 +551,10 @@ impl Launcher {
     }
 
     /// The result list's lines. In a view a header goes above each run of rows sharing a
-    /// section, and a grid puts up to `COLUMNS` of a section's rows on a line.
+    /// section, and a grid puts up to `columns` of a section's rows on a line.
     fn lines(&self) -> Vec<Line> {
         let (sectioned, rows) = (self.view.is_some(), &self.rows);
-        let columns = if self.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid) { COLUMNS } else { 1 };
+        let columns = self.view.as_ref().map_or(1, |v| v.spec.columns);
         let (mut lines, mut start) = (Vec::new(), 0);
         while start < rows.len() {
             let section = &rows[start].section;
@@ -829,11 +826,13 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .on_input_change(|l: &mut Launcher, _| _ = l.search_typed())
         .on_submit(|l: &mut Launcher, _| l.perform(0));
     let grid = launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid);
+    // A line's cells, each with a gap of 8, fill the 624 pt between the list's margins.
+    let side = 632. / launcher.view.as_ref().map_or(1, |v| v.spec.columns) as f32 - 8.;
     let glyph = move |g: &str, size: f32| text(g.to_owned()).font(TextStyle::new(size, 400.).lh(size * 1.2)).color(fg);
     let cell = move |l: &Launcher, i: usize| {
         let (item, on) = (&l.rows[i], i == l.selected);
         col()
-            .size(CELL, CELL)
+            .size(side, side)
             .radius(12.)
             .center()
             .fill(if on { rule } else { rule.alpha(0.4) })
@@ -845,7 +844,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let keys = lines.clone();
     let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
         lines.len(),
-        if grid { CELL + 8. } else { 44. },
+        if grid { side + 8. } else { 44. },
         move |_: &Launcher, n| match &keys[n] {
             Line::Header { first, .. } => format!("head-{first}").into(),
             Line::Rows(r) => format!("row-{}", r.start).into(),

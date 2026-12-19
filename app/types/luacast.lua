@@ -48,7 +48,8 @@
 ---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view.
 ---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
 ---@field filters? string[] Choices of a dropdown beside the search field, opened with `⌘P`; the first, chosen when the view opens, should list everything. The search gets the chosen one as `context.filter`.
----@field layout? "list" | "detail" | "grid" `"detail"` puts a pane beside the list that shows the selected row's `detail`; `"grid"` shows rows as square cells of their `glyph`, 8 to a line, with each section's size beside its header (default `"list"`).
+---@field layout? "list" | "detail" | "grid" `"detail"` puts a pane beside the list that shows the selected row's `detail`; `"grid"` shows rows as square cells of their `glyph`, `columns` to a line, with each section's size beside its header (default `"list"`).
+---@field columns? integer How many cells a `"grid"` puts on a line, 1 to 12 (default `8`); they grow or shrink to fill it.
 
 ---@class LuacastExtension
 ---@field keyword? string Single keyword that routes matching searches exclusively to this extension; typed alone it is also searched as a plain word, whose rows are listed below this extension's, unless `keyword_only`.
