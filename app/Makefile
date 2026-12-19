@@ -11,12 +11,12 @@ TARGET := $(or $(CARGO_TARGET_DIR),target)
 
 .PHONY: build release run dev lint fmt test
 
-# A fresh worktree clones the newest worktree's target/ instead of compiling every dependency.
-# luacast's fingerprints go: cargo trusts file times, so the clone's luacast would pass as built.
+# A fresh worktree clones the newest worktree's target/ instead of compiling every dependency, then
+# cleans luacast in both profiles: cargo trusts file times, so the clone's luacast would pass as built.
 $(TARGET):
 	src=$$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r w; do \
 	  stat -f '%m %N' "$$w/app/target/debug" 2>/dev/null; done | sort -rn | head -n 1 | cut -d ' ' -f 2-); \
-	[ -z "$$src" ] || { cp -c -R "$${src%/debug}" $(TARGET) && rm -rf $(TARGET)/*/.fingerprint/luacast-*; }
+	[ -z "$$src" ] || { cp -c -R "$${src%/debug}" $(TARGET) && cargo clean -p luacast && cargo clean -p luacast --release; }
 
 build: | $(TARGET)
 	cargo build --release
