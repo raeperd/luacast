@@ -126,3 +126,31 @@ fn a_row_run_in_the_view_ranks_higher_for_its_query_next_time() {
     assert_eq!(snapshot.titles(), ["Beta", "Alpha"]);
     assert_ne!(snapshot.rows[0].subtitle, "0", "the extension gets the boosts");
 }
+
+#[test]
+fn a_grid_puts_as_many_cells_on_a_line_as_its_view_declares() {
+    let mut launcher = Launcher::start();
+    launcher.install(
+        "squares.lua",
+        r#"return {
+  keyword = "square",
+  keyword_only = true,
+  view = { title = "Search Squares", layout = "grid", columns = 3 },
+  search = function()
+    local rows = {}
+    for i = 1, 9 do rows[i] = { title = tostring(i), section = i <= 4 and "Low" or "High", copy = "" } end
+    return rows
+  end,
+}"#,
+    );
+    launcher.send("toggle");
+    launcher.type_text("search sq");
+    launcher.results("search sq");
+    launcher.send("enter");
+    launcher.wait_for("the squares", |s| s.view.is_some() && s.rows.len() == 9);
+    // Low is 1 2 3 / 4 and High is 5 6 7 / 8 9.
+    for (key, selected) in [("right", 1), ("down", 3), ("down", 4), ("down", 7), ("up", 4)] {
+        launcher.send(&format!("key {key}"));
+        launcher.wait_for(&format!("cell {selected}"), |s| s.selected == selected);
+    }
+}

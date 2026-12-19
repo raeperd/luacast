@@ -624,6 +624,7 @@ local function search(query, ctx, found)
       keep_open = item.keep_open == true,
       confirm = type(item.confirm) == "string" and item.confirm or nil,
       no_learn = item.learn == false,
+      keyword = ctx and ctx.trigger ~= nil or nil,
       action_meta = action_meta,
       score = item.score or 50,
     }
@@ -694,6 +695,9 @@ local declared = {
     placeholder = type(view.placeholder) == "string" and view.placeholder or view.title .. "…",
     icon = default_icon,
     layout = (view.layout == "detail" or view.layout == "grid") and view.layout or "list",
+    -- Past 12, a cell is too small for its glyph.
+    columns = view.layout ~= "grid" and 1
+      or math_type(view.columns) == "integer" and math.max(1, math.min(view.columns, 12)) or 8,
     filters = type(view.filters) == "table" and view.filters or {},
   } or nil,
 }

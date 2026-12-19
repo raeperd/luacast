@@ -49,6 +49,19 @@ impl Extension {
     fn send(&self, f: impl FnOnce(&Vm) + Send + 'static) {
         _ = self.jobs.send(Box::new(f));
     }
+
+    /// Asks for rows, which go to `tx`, unless a newer search starts first. `seq` is as in `Vm::call`.
+    fn ask(&self, seq: Option<u64>, req: Value, tx: &mpsc::Sender<Vec<snapshot::Row>>) {
+        let tx = tx.clone();
+        self.send(move |vm| {
+            if seq.is_some_and(|s| !vm.is_current(s)) {
+                return;
+            }
+            if let Some(found) = vm.call(seq, req) {
+                _ = tx.send(found);
+            }
+        });
+    }
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -416,15 +429,7 @@ impl Engine {
                 && !exts.iter().any(|(_, e)| declares(e) && e.declared.keyword_only));
         let (tx, rx) = mpsc::channel();
         for (_, ext) in exts.iter().filter(|(_, e)| e.declared.view.is_some() && !query.trim().is_empty()) {
-            let (q, tx) = (query.trim().to_string(), tx.clone());
-            ext.send(move |vm| {
-                if seq.is_some_and(|s| !vm.is_current(s)) {
-                    return;
-                }
-                if let Some(found) = vm.call(seq, json!({ "op": "commands", "query": q })) {
-                    _ = tx.send(found);
-                }
-            });
+            ext.ask(seq, json!({ "op": "commands", "query": query.trim() }), &tx);
         }
         for (name, ext) in &exts {
             let (text, has_kw) = if declares(ext) {
@@ -439,16 +444,7 @@ impl Engine {
             if let Some(picks) = boosts.get(name) {
                 req["picks"] = json!(picks);
             }
-            let tx = tx.clone();
-            ext.send(move |vm| {
-                if seq.is_some_and(|s| !vm.is_current(s)) {
-                    return;
-                }
-                if let Some(mut found) = vm.call::<Vec<snapshot::Row>>(seq, req) {
-                    found.iter_mut().for_each(|row| row.keyword = has_kw);
-                    _ = tx.send(found);
-                }
-            });
+            ext.ask(seq, req, &tx);
         }
         rx
     }
@@ -464,15 +460,8 @@ impl Engine {
         let picks = boosts.get(&view.source).cloned();
         let filter = view.filters.get(view.filter).cloned();
         if let Some(ext) = self.extensions.lock().unwrap().get(&view.source) {
-            ext.send(move |vm| {
-                if !vm.is_current(seq) {
-                    return;
-                }
-                let req = json!({ "op": "search", "query": query, "keyword": true, "view": true, "filter": filter, "picks": picks });
-                if let Some(found) = vm.call(Some(seq), req) {
-                    _ = tx.send(found);
-                }
-            });
+            let req = json!({ "op": "search", "query": query, "keyword": true, "view": true, "filter": filter, "picks": picks });
+            ext.ask(Some(seq), req, &tx);
         }
         rx
     }
