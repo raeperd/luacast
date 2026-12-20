@@ -84,7 +84,7 @@ const settings: [string, string[], string?][] = [
   [
     "hotkeys",
     ["{}"],
-    `A shortcut, and the search it opens: <code class="whitespace-normal">{ "ctrl+alt+c": "clip " }</code>. With <code>run</code> it does that search's first row instead: <code class="whitespace-normal">{ "ctrl+alt+l": { "run": "lock screen" } }</code>. With <code>open</code> it opens an extension, <code>clipboard</code>, <code>emoji</code>, <code>files</code>, <code>calculator</code> or your own with a <code>view</code>: <code class="whitespace-normal">{ "cmd+shift+v": { "open": "clipboard" } }</code>.`,
+    `A shortcut, and the search it opens: <code class="whitespace-normal">{ "ctrl+alt+c": "clip " }</code>. With <code>run</code> it does that search's first row instead: <code class="whitespace-normal">{ "ctrl+alt+l": { "run": "lock screen" } }</code>. With <code>open</code> it opens an extension, <code>clipboard</code>, <code>emoji</code>, <code>files</code>, <code>calculator</code> or your own with a <code>view</code>: <code class="whitespace-normal">{ "cmd+shift+v": { "open": "clipboard" } }</code>. To set that one in luacast, find Clipboard History, press ⌘K and choose Set Shortcut.`,
   ],
   ["clipboard_history", ["true", "false"], "Records what you copy, for <code>clip</code>."],
   ["learn_picks", ["true", "false"], "Ranks the row you ran for a search higher the next time you type it."],
@@ -351,7 +351,7 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
               <div id="permissions" class:list={[help, "target:-mx-3 target:rounded-md target:bg-rule target:px-3 forced-colors:target:outline forced-colors:target:outline-[Highlight]"]}>
                 <dt class="font-medium">If a row copies instead of pasting</dt>
                 <dd class="max-w-[46ch] text-soft">
-                  A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
+                  A paste, from an emoji, a clipboard entry or <code>luacast.paste</code>, sends <Keys chord="⌘V" />, which needs Accessibility. luacast does not ask for it, and without it the row only copies. Set Shortcut needs it too, for keys another app already uses. System rows such as Lock Screen and Empty Trash script System Events or Finder, which Automation covers. Both are in System Settings under Privacy & Security.
                 </dd>
               </div>
               <!-- keyword_only is on main and not in v0.2.0, which runs every extension on a search

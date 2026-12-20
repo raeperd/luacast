@@ -27,6 +27,29 @@ unsafe extern "C" {
     fn CGEventPost(tap: u32, event: &CFType);
 }
 
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn PushSymbolicHotKeyMode(options: u32) -> *mut c_void;
+    fn PopSymbolicHotKeyMode(token: *mut c_void);
+}
+
+/// While it lives, macOS's and other apps' hotkeys reach the launcher as plain keys. macOS allows
+/// it only with Accessibility; without it they keep firing. Holds macOS's token for the mode.
+pub struct HotkeysOff(usize);
+
+impl HotkeysOff {
+    pub fn new() -> Self {
+        // kHIHotKeyModeAllDisabled
+        Self(unsafe { PushSymbolicHotKeyMode(1) } as usize)
+    }
+}
+
+impl Drop for HotkeysOff {
+    fn drop(&mut self) {
+        unsafe { PopSymbolicHotKeyMode(self.0 as *mut c_void) };
+    }
+}
+
 pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
     autoreleasepool(|_| {
         let pb = NSPasteboard::generalPasteboard();
