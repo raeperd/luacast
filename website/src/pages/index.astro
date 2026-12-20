@@ -62,8 +62,9 @@ const config = `{
 // clipboard, emoji, files and calculator extensions: its default, followed by its other values where
 // there are only a few, each as JSON writes it, and what it is for where the name does not say, as HTML. A shortcut's
 // names are the ones Rune's parser takes (shortcuts/parse.rs), and Rune registers no shortcut
-// without ctrl, alt or cmd but a function key. A hotkey's value is a search to open, or in
-// `{ "run": … }` one whose top row is done with the launcher hidden (`press` in main.rs).
+// without ctrl, alt or cmd but a function key. A hotkey's value is a search to open, in
+// `{ "run": … }` one whose top row is done with the launcher hidden, or in `{ "open": … }` an
+// extension whose view to open (`press` in main.rs).
 const settings: [string, string[], string?][] = [
   [
     "hotkey",
@@ -83,7 +84,7 @@ const settings: [string, string[], string?][] = [
   [
     "hotkeys",
     ["{}"],
-    `A shortcut, and the search it opens: <code class="whitespace-normal">{ "ctrl+alt+c": "clip " }</code>. With <code>run</code> it does that search's first row instead: <code class="whitespace-normal">{ "ctrl+alt+l": { "run": "lock screen" } }</code>.`,
+    `A shortcut, and the search it opens: <code class="whitespace-normal">{ "ctrl+alt+c": "clip " }</code>. With <code>run</code> it does that search's first row instead: <code class="whitespace-normal">{ "ctrl+alt+l": { "run": "lock screen" } }</code>. With <code>open</code> it opens an extension, <code>clipboard</code>, <code>emoji</code>, <code>files</code>, <code>calculator</code> or your own with a <code>view</code>: <code class="whitespace-normal">{ "cmd+shift+v": { "open": "clipboard" } }</code>.`,
   ],
   ["clipboard_history", ["true", "false"], "Records what you copy, for <code>clip</code>."],
   ["learn_picks", ["true", "false"], "Ranks the row you ran for a search higher the next time you type it."],
