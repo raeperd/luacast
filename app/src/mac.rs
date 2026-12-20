@@ -25,6 +25,7 @@ unsafe extern "C" {
     fn CGEventCreateKeyboardEvent(source: *const c_void, key: u16, down: bool) -> *mut CFType;
     fn CGEventSetFlags(event: &CFType, flags: u64);
     fn CGEventPost(tap: u32, event: &CFType);
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
 }
 
 #[link(name = "Carbon", kind = "framework")]
@@ -48,6 +49,12 @@ impl Drop for HotkeysOff {
     fn drop(&mut self) {
         unsafe { PopSymbolicHotKeyMode(self.0 as *mut c_void) };
     }
+}
+
+/// How long ago a key other than a modifier was pressed, in any app. It needs no permission.
+pub fn since_key_down() -> Duration {
+    // kCGEventSourceStateCombinedSessionState, kCGEventKeyDown
+    Duration::try_from_secs_f64(unsafe { CGEventSourceSecondsSinceLastEventType(0, 10) }).unwrap_or(Duration::MAX)
 }
 
 pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
@@ -143,6 +150,12 @@ fn read_pasteboard(pb: &NSPasteboard) -> Option<Value> {
     Some(json!({ "text": file.display().to_string(), "kind": "image", "size": size }))
 }
 
+pub fn open_keyboard_shortcuts() {
+    let open = std::env::var_os("LUACAST_OPEN").unwrap_or_else(|| "/usr/bin/open".into());
+    let sheet = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts";
+    thread::spawn(move || std::process::Command::new(open).arg(sheet).status());
+}
+
 pub fn launch_at_login(on: bool) {
     let dir = std::env::var_os("LUACAST_LAUNCH_AGENTS_DIR")
         .map(PathBuf::from)
@@ -209,6 +222,18 @@ impl Placement {
             height: if expanded { 420. } else { 54. } * self.scale,
         };
         (DisplayTarget::Id(self.display.clone()), rect)
+    }
+
+    /// The bar alone, under the menu bar, off the windows in the middle. A launcher that can be
+    /// dragged stays where it is, as its window's place is what `dragged` reads.
+    pub fn aside(&self) -> (DisplayTarget, OverlayPlacement) {
+        let (display, bar) = self.target(false);
+        match bar {
+            OverlayPlacement::Rect { x, width, height, .. } if !self.drag_to_move => {
+                (display, OverlayPlacement::Rect { x, y: 48., width, height })
+            }
+            bar => (display, bar),
+        }
     }
 
     pub fn resized(&mut self) {
