@@ -22,9 +22,15 @@ pub struct Snapshot {
     pub menu: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirming: Option<String>,
-    /// What the bottom bar says while it waits for an extension's new shortcut.
+    /// What the page that waits for a new shortcut says: its heading, or why it refused the last keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recording: Option<String>,
+    /// The keycaps that page lights.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressed: Option<String>,
+    /// The launcher's new shortcut, while the launcher asks to press it once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trying: Option<String>,
     pub actions_hint: bool,
     /// The bottom bar's text on the left.
     pub bar: String,

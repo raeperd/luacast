@@ -4,7 +4,7 @@ mod support;
 
 use support::*;
 
-const PROMPT: &str = "Press the keys to open luacast, with ⌘, ⌃ or ⌥";
+const PROMPT: &str = "Press the keys to open luacast";
 
 /// A launcher opened as the app is, not by the test harness, which starts it hidden.
 fn opened(config: Option<&str>) -> Launcher {
@@ -28,12 +28,47 @@ fn the_first_launch_asks_for_the_shortcut_and_sets_none_by_itself() {
     launcher.send("key ctrl+alt+shift+space");
     let snapshot = launcher.wait_for("the shortcut", |s| s.hotkey.is_some());
     assert_eq!(snapshot.hotkey.as_deref(), Some("ctrl+alt+shift+space"));
-    // The launcher names the new keys until it hides.
     assert!(snapshot.visible && snapshot.welcome && snapshot.recording.is_none(), "{snapshot:?}");
     assert_eq!(saved(&launcher), serde_json::json!({ "hotkey": "ctrl+alt+shift+space" }));
+}
+
+#[test]
+fn the_page_lights_the_keys_held_and_keeps_refused_ones() {
+    let mut launcher = opened(None);
+    launcher.wait_for("the page", |s| s.recording.is_some() && s.expanded && s.active == Some(true));
+    launcher.send("hold alt+shift");
+    assert_eq!(launcher.snapshot().pressed.as_deref(), Some("⌥⇧"));
+    launcher.send("hold ");
+    assert_eq!(launcher.snapshot().pressed.as_deref(), Some(""));
+
+    launcher.send("key shift+space");
+    launcher.send("hold ");
+    let snapshot = launcher.snapshot();
+    assert_eq!(snapshot.pressed.as_deref(), Some("⇧Space"));
+    assert_eq!(snapshot.recording.as_deref(), Some("⇧Space: a shortcut needs ⌘, ⌃ or ⌥. Press other keys"));
+    launcher.send("hold alt");
+    let snapshot = launcher.snapshot();
+    assert_eq!((snapshot.pressed.as_deref(), snapshot.recording.as_deref()), (Some("⌥"), Some(PROMPT)));
+}
+
+#[test]
+fn the_new_shortcut_is_tried_once_before_it_hides_the_launcher() {
+    let mut launcher = opened(None);
+    launcher.wait_for("the page", |s| s.recording.is_some());
+    launcher.send("key ctrl+alt+shift+9");
+    launcher.wait_for("the try", |s| s.trying.as_deref() == Some("⌃⌥⇧9") && s.expanded);
+    launcher.send("key backspace");
+    launcher.wait_for("the page again", |s| s.recording.is_some() && s.trying.is_none());
+    launcher.send("key ctrl+alt+shift+8");
+    launcher.wait_for("the other keys", |s| s.trying.as_deref() == Some("⌃⌥⇧8"));
     launcher.send("toggle");
+    let snapshot = launcher.snapshot();
+    assert!(snapshot.visible && snapshot.trying.is_none() && !snapshot.expanded, "{snapshot:?}");
     launcher.send("toggle");
-    launcher.wait_for("the launcher without the welcome", |s| s.visible && !s.welcome);
+    assert!(!launcher.snapshot().visible);
+    launcher.send("toggle");
+    let snapshot = launcher.snapshot();
+    assert!(snapshot.visible && !snapshot.welcome && snapshot.trying.is_none(), "{snapshot:?}");
 }
 
 #[test]
@@ -43,6 +78,7 @@ fn escape_leaves_the_launcher_without_a_shortcut() {
     launcher.send("key escape");
     let snapshot = launcher.snapshot();
     assert!(snapshot.visible && snapshot.recording.is_none() && snapshot.hotkey.is_none(), "{snapshot:?}");
+    assert!(!snapshot.expanded, "{snapshot:?}");
 }
 
 #[test]
