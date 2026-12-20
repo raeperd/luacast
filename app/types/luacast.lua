@@ -37,6 +37,7 @@
 ---@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in the bottom bar; without it the bar leaves ↵ out.
 ---@field detail? LuacastDetail What a `"detail"` view's pane shows while the row is selected.
 ---@field glyph? string A character or two, such as an emoji, drawn large in place of the icon and in a grid cell.
+---@field shortcut? string Keys shown at the row's end, written as the config writes a hotkey (e.g. `"cmd+shift+v"`). Only shown: the row does not bind them.
 ---@field section? string In a view, the header above this row and the rows after it that share it.
 
 ---@class LuacastDetail
@@ -92,6 +93,7 @@
 ---@field source "user" | "bundled"
 ---@field path string
 ---@field keywords string[]
+---@field view? string Its view's title.
 ---@field status "ready" | "error" | "disabled"
 ---@field load_ms? integer
 ---@field error? string

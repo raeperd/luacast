@@ -92,6 +92,8 @@ struct ExtensionInfo {
     source: &'static str,
     path: String,
     keywords: Vec<String>,
+    /// Its view's title.
+    view: Option<String>,
     status: &'static str,
     load_ms: Option<u64>,
     error: Option<String>,
@@ -592,6 +594,7 @@ impl Engine {
                         source,
                         path: entry.display().to_string(),
                         keywords: Vec::new(),
+                        view: None,
                         status: "disabled",
                         load_ms: None,
                         error: None,
@@ -626,6 +629,7 @@ impl Engine {
                 Ok(Ok(declared)) => {
                     let ms = started.elapsed().as_millis() as u64;
                     let keywords = declared.keywords.clone();
+                    let view = declared.view.as_ref().map(|v| v.title.clone());
                     let ext = Extension { jobs, declared };
                     if ext.declared.loaded {
                         ext.send(|vm| match vm.invoke(None, TIMEOUT, json!({ "op": "loaded" })) {
@@ -643,6 +647,7 @@ impl Engine {
                         source,
                         path,
                         keywords,
+                        view,
                         status: "ready",
                         load_ms: Some(ms),
                         error: None,
@@ -658,6 +663,7 @@ impl Engine {
                             source,
                             path,
                             keywords: Vec::new(),
+                            view: None,
                             status: "error",
                             load_ms: None,
                             error: Some(msg),

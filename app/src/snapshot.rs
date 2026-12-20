@@ -121,7 +121,7 @@ pub struct Row {
     /// The title of what Enter does, shown beside ↵ in the bottom bar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
-    /// The hotkey that opens the view this row opens, as the config writes it.
+    /// Keys shown at the row's end, written as the config writes a hotkey.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shortcut: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

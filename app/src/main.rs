@@ -324,7 +324,7 @@ impl Launcher {
         // Keys that were not saved or bound have nothing to try.
         self.trying.take_if(|_| self.hotkey.as_ref() != Some(&accelerator));
         // The row shows its new keys, and the search it takes would clear the message.
-        self.search(self.searched.clone());
+        self.refresh();
         self.set_status(
             if self.hotkeys.iter().chain(&self.hotkey).any(|k| *k == accelerator) {
                 format!("{keys} opens {title}")
@@ -370,16 +370,18 @@ impl Launcher {
             self.hide();
             return self.me.quit();
         }
-        if url == "luacast://set-shortcut" {
+        let decode =
+            |raw: &str| percent_encoding::percent_decode_str(&raw.replace('+', " ")).decode_utf8_lossy().into_owned();
+        if let Some(rest) = url.strip_prefix("luacast://set-shortcut") {
             if !self.visible {
                 self.show();
             }
-            return self.start_recording(None);
+            return self.start_recording(rest.strip_prefix("?open=").map(decode));
         }
         let raw =
             url.strip_prefix("luacast://search?").and_then(|q| q.split('&').find_map(|p| p.strip_prefix("text=")));
         if let Some(raw) = raw {
-            self.show_search(&percent_encoding::percent_decode_str(&raw.replace('+', " ")).decode_utf8_lossy());
+            self.show_search(&decode(raw));
         }
     }
 
@@ -398,7 +400,7 @@ impl Launcher {
                     self.settled_ms = ms;
                 }
                 let pinned = (self.selected > 0 || self.menu.is_some())
-                    .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id)))
+                    .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id, r.title.clone())))
                     .flatten();
                 self.load_icons(rows.iter().filter_map(|r| r.icon.as_deref()));
                 if let Some(images) = &self.images {
@@ -407,12 +409,15 @@ impl Launcher {
                     }
                 }
                 // The list keeps the key at its top in place, and a section header put above row 0 would stay out of sight.
-                if std::mem::take(&mut self.stale) && self.view.is_some() {
-                    self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
+                let stale = std::mem::take(&mut self.stale);
+                if stale {
+                    self.show_top();
                 }
                 (self.rows, self.searching) = (rows, searching);
-                if let Some((src, id)) = pinned {
-                    self.selected = self.rows.iter().position(|r| r.source == src && r.id == id).unwrap_or(0);
+                if let Some((src, id, title)) = pinned {
+                    // A new search gives its rows new ids.
+                    let same = |r: &Row| r.source == src && if stale { r.title == title } else { r.id == id };
+                    self.selected = self.rows.iter().position(same).unwrap_or(0);
                 }
             }
             Event::Status(seq, msg) if seq.is_none_or(|s| self.engine.is_current(s)) => {
@@ -429,10 +434,7 @@ impl Launcher {
             Event::SetQuery(text) => self.show_search(&text),
             // A search still under way may have asked the old extension.
             Event::Replaced(source) if !self.searching && self.rows.iter().all(|r| r.source != source) => {}
-            Event::Refresh | Event::Replaced(_) => {
-                let query = self.typed();
-                self.search(query);
-            }
+            Event::Refresh | Event::Replaced(_) => self.refresh(),
             Event::PreloadIcons(paths) => self.load_icons(paths.iter().map(String::as_str)),
             Event::OpenView(source) => self.open_view(&source),
             Event::RecordHotkey(source) => self.start_recording(Some(source)),
@@ -477,12 +479,28 @@ impl Launcher {
             (0, None, None, query, true, true);
         (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
         if !self.rows.is_empty() {
-            self.me.update(|_, tx| tx.scroll_to("results", 0., 0.));
+            self.show_top();
         }
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
         }
         self.engine.search(self.searched.clone(), self.view.as_ref().map(|v| v.spec.clone()));
+    }
+
+    /// Scrolls up, unless by the time it runs the selection was kept further down, by `refresh`.
+    fn show_top(&self) {
+        self.me.update(|l, tx| {
+            if l.selected == 0 {
+                tx.scroll_to("results", 0., 0.)
+            }
+        });
+    }
+
+    /// Searches for the same text again, and keeps the selected row selected.
+    fn refresh(&mut self) {
+        let selected = self.selected;
+        self.search(self.typed());
+        self.selected = selected;
     }
 
     fn open_view(&mut self, source: &str) {
@@ -535,6 +553,9 @@ impl Launcher {
     fn stop_trying(&mut self) {
         self.trying = None;
         self.fit();
+        if self.welcome {
+            self.open_view("app");
+        }
     }
 
     fn place(&self) {

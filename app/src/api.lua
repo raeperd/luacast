@@ -616,6 +616,7 @@ local function search(query, ctx, found)
       actions = actions,
       primary = type(item.primary) == "string" and item.primary or nil,
       section = type(item.section) == "string" and item.section or nil,
+      shortcut = type(item.shortcut) == "string" and item.shortcut or nil,
       glyph = type(item.glyph) == "string" and item.glyph or nil,
       detail = type(item.detail) == "table" and {
         image = type(item.detail.image) == "string" and item.detail.image or nil,
@@ -660,9 +661,8 @@ local function commands(query)
       api.ui.refresh()
     end }
   end
-  local rows = search(query, nil, { open })
-  rows[1].shortcut = keys[1]
-  return rows
+  open.shortcut = keys[1]
+  return search(query, nil, { open })
 end
 
 local ops = {

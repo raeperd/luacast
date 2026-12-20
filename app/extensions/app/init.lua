@@ -41,36 +41,109 @@ local commands = {
     local decoded, release = pcall(luacast.json.decode, ok and status == 200 and body or "")
     luacast.open(decoded and release.html_url or repo .. "/releases")
   end },
-  { title = "luacast Settings", run = open_config },
   { title = "Set luacast Shortcut…", run = function() luacast.open("luacast://set-shortcut") end, keep_open = true },
   { title = "About luacast", run = function() luacast.open(repo) end },
   { title = "Quit luacast", run = function() luacast.open("luacast://quit") end },
 }
 
-for _, setting in ipairs({
-  { "Theme", "theme", { "dark", "light", "system" } },
-  { "Interface Size", "size", { "default", "large", "larger" } },
-  { "Drag to Move", "drag_to_move", { false, true } },
-  { "Launch at Login", "launch_at_login", { false, true } },
-}) do
-  local title, field, values = table.unpack(setting)
-  for _, value in ipairs(values) do
-    local name = value == true and "On" or value == false and "Off" or value:gsub("^%l", string.upper)
+-- Title, config key, values from the default on, and what it does.
+local settings = {
+  { "Launch at Login", "launch_at_login", { false, true }, "Starts luacast when you log in" },
+  { "Theme", "theme", { "dark", "light", "system" }, "The launcher's colours" },
+  { "Interface Size", "size", { "default", "large", "larger" }, "How large the launcher is" },
+  { "Drag to Move", "drag_to_move", { false, true }, "Drag the launcher by its search field" },
+}
+-- Left out of the root search, where they would come up beside Clipboard History itself.
+local view_only = {
+  { "Record Clipboard", "clipboard_history", { true, false }, "Keeps what you copy for Clipboard History" },
+  { "Learn from Picks", "learn_picks", { true, false }, "Ranks the rows you run higher" },
+}
+
+local function value_name(value)
+  return value == true and "On" or value == false and "Off" or (value:gsub("^%l", string.upper))
+end
+
+local function current(setting)
+  local now = luacast.config[setting[2]]
+  if now == nil then now = setting[3][1] end
+  return now
+end
+
+for _, setting in ipairs(settings) do
+  for _, value in ipairs(setting[3]) do
     commands[#commands + 1] = {
-      title = title .. ": " .. name,
-      run = function() luacast.config[field] = value end,
-      current = function()
-        local now = luacast.config[field]
-        if now == nil then now = values[1] end
-        return now == value
-      end,
+      title = setting[1] .. ": " .. value_name(value),
+      run = function() luacast.config[setting[2]] = value end,
+      current = function() return current(setting) == value end,
     }
   end
 end
 
+local function shortcut_row(title, keys, url, icon)
+  return {
+    icon = icon,
+    section = "Shortcuts",
+    title = title,
+    subtitle = keys and "Opens it from any app" or "No shortcut",
+    shortcut = keys,
+    primary = keys and "Change Shortcut" or "Set Shortcut",
+    run = function() luacast.open(url) end,
+  }
+end
+
+local function setting_row(setting)
+  local title, field, values, about = table.unpack(setting)
+  local now, following = current(setting), values[1]
+  for at, value in ipairs(values) do
+    if value == now then following = values[at % #values + 1] end
+  end
+  return {
+    section = "General",
+    title = title,
+    subtitle = value_name(now) .. " · " .. about,
+    primary = type(now) == "boolean" and "Turn " .. value_name(following) or "Switch to " .. value_name(following),
+    run = function()
+      luacast.config[field] = following
+      luacast.ui.refresh()
+    end,
+  }
+end
+
+local function settings_rows(q)
+  local rows = { shortcut_row("luacast", luacast.config.hotkey, "luacast://set-shortcut") }
+  local opened_by = {}
+  for keys, action in pairs(luacast.config.hotkeys or {}) do
+    if type(action) == "table" and action.open then opened_by[action.open] = keys end
+  end
+  for _, ext in ipairs(luacast.extensions()) do
+    if ext.view and ext.view ~= "luacast Settings" then
+      local icon = ext.path:gsub("/init%.lua$", "") .. "/icon.svg"
+      local url = "luacast://set-shortcut?open=" .. luacast.url.encode(ext.name)
+      rows[#rows + 1] = shortcut_row(ext.view, opened_by[ext.name], url, icon)
+    end
+  end
+  for _, list in ipairs({ settings, view_only }) do
+    for _, setting in ipairs(list) do rows[#rows + 1] = setting_row(setting) end
+  end
+  rows[#rows + 1] = {
+    section = "General", title = "Open Config File", subtitle = "Every setting, in config.json", primary = "Open",
+    run = open_config, keep_open = false,
+  }
+  local found = {}
+  for _, row in ipairs(rows) do
+    if q == "" or luacast.match(q, row.title) then
+      row.learn, row.keep_open = false, row.keep_open == nil
+      found[#found + 1] = row
+    end
+  end
+  return found
+end
+
 return {
   settings = open_config,
-  search = function(q)
+  view = { title = "luacast Settings", placeholder = "Search settings…" },
+  search = function(q, ctx)
+    if ctx.view then return settings_rows(q) end
     if (utf8.len(q) or 0) < 2 then return {} end
     local rows = {}
     for _, cmd in ipairs(commands) do
