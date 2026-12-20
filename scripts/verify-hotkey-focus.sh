@@ -11,6 +11,7 @@ mkdir "$work/extensions"
 cat > "$work/extensions/echo.lua" <<'LUA'
 return { search = function(q) return { { title = "echo " .. q, copy = q } } end }
 LUA
+echo '{ "hotkey": "alt+space" }' > "$work/config.json"
 mkfifo "$work/control"
 LUACAST_CONTROL=1 LUACAST_DATA_DIR=$work \
   app/target/debug/luacast < "$work/control" > "$work/state" 2>/dev/null &

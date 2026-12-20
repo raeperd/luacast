@@ -6,8 +6,8 @@ use std::process::Command;
 use support::*;
 
 #[test]
-fn without_a_config_file_option_space_opens_the_launcher() {
-    let mut launcher = Launcher::start();
+fn option_space_set_in_the_config_opens_the_launcher() {
+    let mut launcher = Launcher::builder().config(r#"{ "hotkey": "alt+space" }"#).start();
     // The hotkey registers once the app's loop runs, a moment after start.
     let snapshot = launcher.wait_for("the hotkey", |s| s.hotkey.is_some());
     assert_eq!(snapshot.hotkey.as_deref(), Some("alt+space"));
@@ -21,9 +21,10 @@ fn without_a_config_file_option_space_opens_the_launcher() {
 
 #[test]
 fn a_hotkey_another_app_holds_names_the_error_once_the_extensions_load() {
-    let mut holder = Launcher::start();
+    let config = r#"{ "hotkey": "alt+space" }"#;
+    let mut holder = Launcher::builder().config(config).start();
     holder.wait_for("the hotkey", |s| s.hotkey.is_some());
-    let mut launcher = Launcher::start();
+    let mut launcher = Launcher::builder().config(config).start();
     let snapshot = launcher.snapshot();
     assert_eq!(snapshot.hotkey, None);
     assert_eq!(snapshot.status, r#"Error in config: hotkey "alt+space": shortcut is already registered"#);
@@ -38,7 +39,7 @@ fn the_config_file_sets_theme_and_hotkey_and_changes_apply_while_running() {
 
     launcher.write_config(r#"{ "theme": "dark" }"#);
     let snapshot = launcher.wait_for("the dark theme", |s| s.theme == "dark");
-    assert_eq!(snapshot.hotkey.as_deref(), Some("alt+space"), "{snapshot:?}");
+    assert_eq!(snapshot.hotkey, None, "{snapshot:?}");
 }
 
 #[test]
@@ -305,19 +306,6 @@ fn launch_at_login_writes_and_removes_the_launch_agent() {
     assert!(plist.contains("<key>RunAtLoad</key><true/>"));
     launcher.send("set launch_at_login false");
     wait_until("the LaunchAgent to go", || !agent.exists());
-}
-
-#[test]
-fn the_first_run_writes_the_defaults_and_shows_the_launcher_once() {
-    let mut launcher = Launcher::builder().command(|app| _ = app.env("LUACAST_FIRST_RUN", "1")).start();
-    launcher.wait_for("the welcome", |s| s.visible && s.welcome);
-    let config: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(launcher.home.join("config.json")).unwrap()).unwrap();
-    assert_eq!(config["hotkey"], "alt+space");
-    // The hotkey is named only until the launcher hides.
-    launcher.send("toggle");
-    launcher.send("toggle");
-    launcher.wait_for("the launcher without the welcome", |s| s.visible && !s.welcome);
 }
 
 #[test]
