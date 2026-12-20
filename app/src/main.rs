@@ -709,8 +709,8 @@ impl Launcher {
             }
             _ if ev.is_command('k') => self.menu = (self.expanded && self.actions().is_some()).then_some(0),
             _ if ev.is_command(',') => {
-                self.hide();
                 self.engine.open_settings();
+                self.open_view("app");
             }
             _ if self.input.text.is_empty()
                 && let Key::Command(c) = ev.key

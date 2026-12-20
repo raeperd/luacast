@@ -6,7 +6,7 @@ A minimal launcher for macOS. Bring your own features.
 - Most features are Lua files you can read and change
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
 - Settings are one JSON file, `~/.luacast/config.json`
-- The first launch asks for the keys that open it and has you try them once, then lists the settings. luacast Settings shows that list later, with every shortcut. The keys are `"hotkey"` in that file
+- The first launch asks for the keys that open it and has you try them once, then lists the settings. ⌘, opens that list later, with every shortcut. The keys are `"hotkey"` in that file
 - Open an extension from any app with keys of your own: find it, such as Clipboard History, press ⌘K and choose Set Shortcut. They are saved as `"hotkeys": { "cmd+shift+v": { "open": "clipboard" } }` in that file
 
 ## Features
@@ -70,7 +70,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `empty` | `true` also calls `search` when nothing is typed |
 | `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
-| `settings()` | Called when ⌘, is pressed in the launcher |
+| `settings()` | Called when ⌘, is pressed in the launcher, which also opens luacast Settings |
 | `loaded()` | Called in the background (5 s limit) once the extension has loaded, for slow work the first search should not wait for. It may return `{ icons = paths }`, icons named as a row's `icon`, which then load before a row shows them |
 | `unload()` | Called (1 s limit) before the extension's Lua state closes on reload, disable or removal |
 

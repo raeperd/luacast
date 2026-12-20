@@ -140,7 +140,6 @@ local function settings_rows(q)
 end
 
 return {
-  settings = open_config,
   view = { title = "luacast Settings", placeholder = "Search settings…" },
   search = function(q, ctx)
     if ctx.view then return settings_rows(q) end
