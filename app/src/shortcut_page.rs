@@ -59,9 +59,8 @@ pub fn build(launcher: &Launcher, palette: &[Color; 7]) -> Option<El> {
             row().w_full().h(28.).gap(10.).center_y().child(number).child(what)
         };
         let steps = col().w(460.).mt(20.).gap(2.);
-        let steps = steps.child(step("1", "Open Keyboard Shortcuts in System Settings".into()).child(open));
-        let steps = steps.child(step("2", "Choose Spotlight in the list".into()));
-        let steps = steps.child(step("3", format!("Turn off {item}, or double-click its keys to move it")));
+        let steps = steps.child(step("1", "Open Spotlight's shortcuts in System Settings".into()).child(open));
+        let steps = steps.child(step("2", format!("Turn off {item}, or double-click its keys to move it")));
         return Some(page(heading, "Free the keys in System Settings, and luacast takes them.", caps).child(steps));
     }
     let about = "Hold ⌘, ⌃ or ⌥, then press another key. It works from any app.";
@@ -98,7 +97,7 @@ pub fn aside(launcher: &Launcher, palette: &[Color; 7]) -> El {
     let item = guide(launcher).map_or("its keys", |(_, item)| item);
     let line = |s: String, size, color| text(s).font(TextStyle::new(size, 500.).lh(20.)).color(color);
     let bar = row().w_full().h(54.).px(20.).gap(12.).center_y().justify_between();
-    bar.child(line(format!("Choose Spotlight, then turn off {item}"), 15., fg)).child(line(
+    bar.child(line(format!("Under Spotlight, turn off {item}"), 15., fg)).child(line(
         format!("luacast then takes {keys}"),
         12.,
         muted,

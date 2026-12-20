@@ -19,7 +19,7 @@ A minimal launcher for macOS. Bring your own features.
 
 ## Opening it with Command+Space
 
-Choose ⌘Space on the first launch, or later in luacast Settings. Spotlight holds it, so luacast opens Keyboard Shortcuts in System Settings and says what to turn off or move there. It takes the keys once they are free.
+Choose ⌘Space on the first launch, or later in luacast Settings. Spotlight holds it, so luacast opens Spotlight's shortcuts in System Settings and says what to turn off or move there. It takes the keys once they are free.
 
 ## Building
 

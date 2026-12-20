@@ -150,9 +150,10 @@ fn read_pasteboard(pb: &NSPasteboard) -> Option<Value> {
     Some(json!({ "text": file.display().to_string(), "kind": "image", "size": size }))
 }
 
-pub fn open_keyboard_shortcuts() {
+pub fn open_spotlight_shortcuts() {
     let open = std::env::var_os("LUACAST_OPEN").unwrap_or_else(|| "/usr/bin/open".into());
-    let sheet = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts";
+    // `?Shortcuts` opens the same sheet at Modifier Keys, and `?spotlight` opens no sheet.
+    let sheet = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight";
     thread::spawn(move || std::process::Command::new(open).arg(sheet).status());
 }
 

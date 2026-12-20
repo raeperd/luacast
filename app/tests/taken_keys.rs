@@ -23,7 +23,7 @@ fn keys_of_spotlight_lead_to_their_place_in_system_settings() {
         Some("⌥⌘Space: Finder search already uses it. Free it there, or press other keys")
     );
     launcher.send("key return");
-    assert_eq!(launcher.opened(), ["x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts"]);
+    assert_eq!(launcher.opened(), ["x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight"]);
     let snapshot = launcher.snapshot();
     assert!(snapshot.recording.is_some() && snapshot.hotkey.is_none(), "{snapshot:?}");
     launcher.send("key ctrl+alt+shift+8");

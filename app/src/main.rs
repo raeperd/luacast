@@ -417,7 +417,7 @@ impl Launcher {
     fn free_keys(&mut self) {
         if let Some(taken) = self.recording.as_mut().and_then(|r| r.taken.as_mut()) {
             taken.freeing = true;
-            mac::open_keyboard_shortcuts();
+            mac::open_spotlight_shortcuts();
         }
     }
 
