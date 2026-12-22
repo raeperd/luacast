@@ -10,8 +10,6 @@ use serde_json::{Map, Value, json};
 
 pub type Raw = Map<String, Value>;
 
-const HOTKEY: &str = "alt+space";
-
 // `config_valid` in api.lua matches these names as serialized; `string` and `boolean` are also Lua's type names.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -50,7 +48,7 @@ pub enum Theme {
 }
 
 pub struct Settings {
-    pub hotkey: String,
+    pub hotkey: Option<String>,
     pub hotkeys: Raw,
     pub theme: Theme,
     pub scale: f32,
@@ -90,7 +88,7 @@ fn parse(raw: Raw) -> Settings {
     let flag = |k: &str, default| raw.get(k).and_then(Value::as_bool).unwrap_or(default);
     let disabled = raw.get("disabled").and_then(Value::as_array).into_iter().flatten();
     Settings {
-        hotkey: str("hotkey").unwrap_or(HOTKEY).into(),
+        hotkey: str("hotkey").map(Into::into),
         hotkeys: raw.get("hotkeys").and_then(Value::as_object).cloned().unwrap_or_default(),
         theme: match str("theme") {
             Some("light") => Theme::Light,
@@ -141,16 +139,6 @@ pub fn set(field: &str, value: Value) {
     _ = std::fs::write(&path, serde_json::to_string_pretty(&file).unwrap() + "\n");
     *CURRENT.write().unwrap() = Arc::new(parse(file));
     VERSION.fetch_add(1, Ordering::Release);
-}
-
-pub fn create() -> bool {
-    let path = data_dir().join("config.json");
-    if path.exists() {
-        return false;
-    }
-    _ = std::fs::create_dir_all(path.parent().unwrap());
-    _ = std::fs::write(&path, format!("{{\n  \"hotkey\": \"{HOTKEY}\"\n}}\n"));
-    true
 }
 
 fn load() -> Arc<Settings> {

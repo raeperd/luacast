@@ -83,9 +83,9 @@ struct OpenView {
     alone: bool,
 }
 
-/// The bottom bar waits for the keys that will open `source`'s view.
+/// The launcher waits for the keys that will open `source`'s view, or itself without one.
 struct Recording {
-    source: String,
+    source: Option<String>,
     title: String,
     /// Why the last keys pressed cannot be used.
     refused: Option<String>,
@@ -151,7 +151,7 @@ fn main() {
         let me = app.handle();
         _ = APP.set(me.clone());
         let controlled = std::env::var_os("LUACAST_CONTROL").is_some();
-        let first_run = (!controlled || std::env::var_os("LUACAST_FIRST_RUN").is_some()) && config::create();
+        let asks = !controlled || std::env::var_os("LUACAST_FIRST_RUN").is_some();
         let engine = Engine::start();
         let clip = engine.clone();
         mac::watch_clipboard(move |read| clip.copied(read));
@@ -202,12 +202,15 @@ fn main() {
         }
         me.update(move |l, _| {
             l.apply_config();
-            if first_run {
-                l.welcome = true;
-                l.show();
+            if asks && config::get().hotkey.is_none() {
+                l.open();
             }
         });
         let app = app.init(move || state).on_focus(Launcher::on_focus).on_open_url(|l, u, _| l.open_url(u));
+        let app = app.on_reopen(|l, _, _| {
+            l.open();
+            true
+        });
         let panel = WindowOptions::launcher_panel().macos(|n: MacWindowOptions| n.corner_radius(12.).level(101));
         vec![WindowSpec::from_app("launcher", app).configured_options(panel).into()] as Vec<rune::AnyWindowSpec>
     });
@@ -240,8 +243,8 @@ impl Launcher {
         if self.recording.is_none() && (changed || self.shortcuts.is_empty()) {
             self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
             self.hotkey_error = None;
-            let bound = self.bind(&cfg.hotkey, |l, _| l.toggle());
-            (self.hotkey, self.hotkeys) = (bound.then(|| cfg.hotkey.clone()), Vec::new());
+            let hotkey = cfg.hotkey.clone().filter(|h| self.bind(h, |l, _| l.toggle()));
+            (self.hotkey, self.hotkeys) = (hotkey, Vec::new());
             for (acc, val) in &cfg.hotkeys {
                 let val = val.clone();
                 if self.bind(acc, move |l, _| l.press(&val)) {
@@ -254,8 +257,9 @@ impl Launcher {
     }
 
     /// Releases every shortcut first: macOS would keep the keys of a registered one from the launcher.
-    fn start_recording(&mut self, source: String) {
-        let Some(title) = self.engine.view(&source).map(|v| v.title).filter(|_| self.visible) else { return };
+    fn start_recording(&mut self, source: Option<String>) {
+        let title = source.as_ref().map_or(Some("luacast".into()), |s| self.engine.view(s).map(|v| v.title));
+        let Some(title) = title.filter(|_| self.visible) else { return };
         self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
         self.recording = Some(Recording { source, title, refused: None, _others: mac::HotkeysOff::new() });
     }
@@ -270,8 +274,11 @@ impl Launcher {
         let Some(recording) = self.recording.as_mut().filter(|_| shortcut.require_modifier().is_ok()) else { return };
         let cfg = config::get();
         let mut hotkeys = cfg.hotkeys.clone();
-        hotkeys.retain(|_, action| action["open"] != recording.source.as_str());
-        let taken = hotkeys.keys().chain([&cfg.hotkey]).any(|k| k.parse().is_ok_and(|k: Shortcut| k == shortcut));
+        if let Some(source) = &recording.source {
+            hotkeys.retain(|_, action| action["open"] != source.as_str());
+        }
+        let others = hotkeys.keys().chain(cfg.hotkey.as_ref().filter(|_| recording.source.is_some()));
+        let taken = others.into_iter().any(|k| k.parse().is_ok_and(|k: Shortcut| k == shortcut));
         let free = if taken {
             Err("luacast already uses it".into())
         } else {
@@ -284,13 +291,17 @@ impl Launcher {
             return;
         }
         let (title, accelerator) = (recording.title.clone(), shortcut.to_string().replace("super+", "cmd+"));
-        hotkeys.insert(accelerator.clone(), json!({ "open": recording.source }));
-        config::set("hotkeys", hotkeys.into());
+        if let Some(source) = &recording.source {
+            hotkeys.insert(accelerator.clone(), json!({ "open": source }));
+            config::set("hotkeys", hotkeys.into());
+        } else {
+            config::set("hotkey", accelerator.clone().into());
+        }
         self.stop_recording();
         // The row shows its new keys, and the search it takes would clear the message.
         self.search(self.searched.clone());
         self.set_status(
-            if self.hotkeys.contains(&accelerator) {
+            if self.hotkeys.iter().chain(&self.hotkey).any(|k| *k == accelerator) {
                 format!("{keys} opens {title}")
             } else {
                 format!("Error: {keys} could not be saved to config.json")
@@ -301,6 +312,9 @@ impl Launcher {
 
     fn on_focus(&mut self, focused: bool, _: &mut Tx) {
         self.active = focused;
+        if focused && self.welcome && config::get().hotkey.is_none() {
+            self.start_recording(None);
+        }
         if !focused && self.recording.is_some() {
             self.stop_recording();
             self.set_status("No shortcut set: another app took the keyboard".into(), true);
@@ -330,6 +344,12 @@ impl Launcher {
         if url == "luacast://quit" {
             self.hide();
             return self.me.quit();
+        }
+        if url == "luacast://set-shortcut" {
+            if !self.visible {
+                self.show();
+            }
+            return self.start_recording(None);
         }
         let raw =
             url.strip_prefix("luacast://search?").and_then(|q| q.split('&').find_map(|p| p.strip_prefix("text=")));
@@ -390,7 +410,7 @@ impl Launcher {
             }
             Event::PreloadIcons(paths) => self.load_icons(paths.iter().map(String::as_str)),
             Event::OpenView(source) => self.open_view(&source),
-            Event::RecordHotkey(source) => self.start_recording(source),
+            Event::RecordHotkey(source) => self.start_recording(Some(source)),
             Event::Search(..) | Event::Status(..) => {}
         }
     }
@@ -481,6 +501,17 @@ impl Launcher {
     fn place(&self) {
         if let Some((d, r)) = self.placed.as_ref().map(|p| p.target(self.expanded)) {
             self.me.place(d, r);
+        }
+    }
+
+    /// Opened as an app, not by its shortcut: asks for one while it has none, as nothing else opens it again.
+    fn open(&mut self) {
+        if !self.visible {
+            self.show();
+        }
+        self.welcome = true;
+        if config::get().hotkey.is_none() {
+            self.start_recording(None);
         }
     }
 
@@ -936,8 +967,12 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     let hint = if let Some(open) = &launcher.view {
         open.spec.placeholder.clone()
-    } else if launcher.welcome {
-        format!("Press {} to open luacast", cfg.hotkey)
+    } else if let Some(recording) = &launcher.recording {
+        recording.prompt()
+    } else if let Some(hotkey) =
+        launcher.hotkey.as_ref().filter(|_| launcher.welcome).and_then(|h| h.parse::<Shortcut>().ok())
+    {
+        format!("Press {} to open luacast", hotkey.keycaps().concat())
     } else {
         "Search applications and extensions…".into()
     };

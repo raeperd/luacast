@@ -89,9 +89,10 @@ fn a_search_error_takes_the_rows_name_until_the_next_search() {
 
 #[test]
 fn a_shortcut_macos_refused_stays_named_beside_a_selected_row() {
-    let mut holder = Launcher::start();
+    let config = r#"{ "hotkey": "alt+space" }"#;
+    let mut holder = Launcher::builder().config(config).start();
     holder.wait_for("the hotkey", |s| s.hotkey.is_some());
-    let mut launcher = Launcher::start();
+    let mut launcher = Launcher::builder().config(config).start();
     launcher.send("toggle");
     launcher.type_text("calc");
     let snapshot = launcher.results("calc");

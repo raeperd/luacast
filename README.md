@@ -6,7 +6,7 @@ A minimal launcher for macOS. Bring your own features.
 - Most features are Lua files you can read and change
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
 - Settings are one JSON file, `~/.luacast/config.json`
-- Option+Space opens it; `"hotkey"` in that file sets another shortcut
+- The first launch asks for the keys that open it; Set luacast Shortcut changes them, as does `"hotkey"` in that file
 - Open an extension from any app with keys of your own: find it, such as Clipboard History, press ⌘K and choose Set Shortcut. They are saved as `"hotkeys": { "cmd+shift+v": { "open": "clipboard" } }` in that file
 
 ## Features
@@ -29,7 +29,7 @@ Spotlight holds Command+Space. Turn off Show Spotlight search in System Settings
 - Run the Release workflow by hand to sign and notarize the DMG without publishing it
 
 ```sh
-make run                        # builds and opens app/dist/luacast.app; then press Option+Space
+make run                        # builds and opens app/dist/luacast.app, which asks for its shortcut
 make dev                        # debug build, run straight from cargo
 make lint                       # cargo fmt --check and clippy, as CI runs them
 make test                       # end-to-end tests against the real app; NAME=calculator for one file

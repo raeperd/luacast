@@ -42,6 +42,7 @@ local commands = {
     luacast.open(decoded and release.html_url or repo .. "/releases")
   end },
   { title = "luacast Settings", run = open_config },
+  { title = "Set luacast Shortcut…", run = function() luacast.open("luacast://set-shortcut") end, keep_open = true },
   { title = "About luacast", run = function() luacast.open(repo) end },
   { title = "Quit luacast", run = function() luacast.open("luacast://quit") end },
 }
@@ -80,6 +81,7 @@ return {
           subtitle = cmd.current and cmd.current() and "luacast, current" or "luacast",
           primary = cmd.current and "Apply Setting" or "Run Command",
           run = cmd.run,
+          keep_open = cmd.keep_open,
           score = score,
         }
       end
