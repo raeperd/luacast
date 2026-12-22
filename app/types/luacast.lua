@@ -45,7 +45,7 @@
 ---@field metadata? string[][] `{ label, value }` lines under the image.
 
 ---@class LuacastView
----@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view.
+---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view. Its `⌘K` menu sets a shortcut that opens the view from any app.
 ---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
 ---@field filters? string[] Choices of a dropdown beside the search field, opened with `⌘P`; the first, chosen when the view opens, should list everything. The search gets the chosen one as `context.filter`.
 ---@field layout? "list" | "detail" | "grid" `"detail"` puts a pane beside the list that shows the selected row's `detail`; `"grid"` shows rows as square cells of their `glyph`, `columns` to a line, with each section's size beside its header (default `"list"`).

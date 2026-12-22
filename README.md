@@ -7,7 +7,7 @@ A minimal launcher for macOS. Bring your own features.
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
 - Settings are one JSON file, `~/.luacast/config.json`
 - Option+Space opens it; `"hotkey"` in that file sets another shortcut
-- `"hotkeys": { "cmd+shift+v": { "open": "clipboard" } }` there opens an extension from any app
+- Open an extension from any app with keys of your own: find it, such as Clipboard History, press ⌘K and choose Set Shortcut. They are saved as `"hotkeys": { "cmd+shift+v": { "open": "clipboard" } }` in that file
 
 ## Features
 

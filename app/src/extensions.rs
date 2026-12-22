@@ -139,6 +139,7 @@ enum Effect {
     Refresh,
     Forget { id: String },
     OpenView { source: String },
+    RecordHotkey { source: String },
 }
 
 #[derive(serde::Deserialize)]
@@ -753,6 +754,7 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
             Effect::Refresh => crate::emit(Event::Refresh),
             Effect::Forget { id } => picks.forget(source, &id),
             Effect::OpenView { source } => crate::emit(Event::OpenView(source)),
+            Effect::RecordHotkey { source } => crate::emit(Event::RecordHotkey(source)),
         }
     }
 }

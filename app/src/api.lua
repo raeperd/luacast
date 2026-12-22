@@ -635,13 +635,34 @@ end
 
 -- The row that opens the view, listed when the root search matches the view's title.
 local view = type(module.view) == "table" and module.view or nil
+local function opens_view(action) return type(action) == "table" and action.open == name end
 local function commands(query)
   local score = view and query ~= "" and api.match(query, view.title)
   if not score then return {} end
   local open = { title = view.title, primary = "Open Command", score = score, keep_open = true, run = function()
     effects[#effects + 1] = { kind = "open_view", source = name }
   end }
-  return search(query, nil, { open })
+  local keys = {}
+  for key, action in pairs(type(current_config.hotkeys) == "table" and current_config.hotkeys or {}) do
+    if opens_view(action) then keys[#keys + 1] = key end
+  end
+  table.sort(keys)
+  open.actions = { { title = keys[1] and "Change Shortcut…" or "Set Shortcut…", keep_open = true, run = function()
+    effects[#effects + 1] = { kind = "record_hotkey", source = name }
+  end } }
+  if keys[1] then
+    open.actions[2] = { title = "Remove Shortcut", keep_open = true, run = function()
+      local rest = {}
+      for key, action in pairs(current_config.hotkeys) do
+        if not opens_view(action) then rest[key] = action end
+      end
+      api.config.hotkeys = rest
+      api.ui.refresh()
+    end }
+  end
+  local rows = search(query, nil, { open })
+  rows[1].shortcut = keys[1]
+  return rows
 end
 
 local ops = {

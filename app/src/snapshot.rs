@@ -22,6 +22,9 @@ pub struct Snapshot {
     pub menu: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirming: Option<String>,
+    /// What the bottom bar says while it waits for an extension's new shortcut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording: Option<String>,
     pub actions_hint: bool,
     /// The bottom bar's text on the left.
     pub bar: String,
@@ -112,6 +115,9 @@ pub struct Row {
     /// The title of what Enter does, shown beside ↵ in the bottom bar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
+    /// The hotkey that opens the view this row opens, as the config writes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Detail>,
     /// A character or two drawn large in place of the icon.
