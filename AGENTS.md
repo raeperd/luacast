@@ -7,7 +7,7 @@ Run make from the root or `app/`; `app/Makefile` puts `~/.cargo/bin`, which is n
 A change is ready when these pass:
 
 - `make lint`: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
-- `make test NAME=<name>`, for each test file `app/tests/<name>.rs` you touched. `FILTER=<filter>` goes to cargo test. It waits for a machine-wide lock, because each test starts the real app with its global shortcut and the system clipboard.
+- `make test NAME=<name>`, for each test file `app/tests/<name>.rs` you touched. `FILTER=<filter>` goes to cargo test. It waits for a machine-wide lock, because each test starts the real app with its global shortcut and the system clipboard. Every run holds that lock while other checkouts wait, so run a file once, and again only after you change the code it covers.
 
 ## Comments
 
@@ -15,7 +15,7 @@ A comment says what the code cannot: why it is written this way, a constraint fr
 
 ## Tests
 
-Tests are integration tests against the real app, driven through the harness in `app/tests/support` (`mod support; use support::*;`). Each feature gets its own file `app/tests/<feature>.rs`; leave other features' test files alone. Run only the file you touched. Test real behaviour end to end: real extension files, real system apps, real HTTP servers on localhost, never mocks.
+Tests are integration tests against the real app, driven through the harness in `app/tests/support` (`mod support; use support::*;`). Each feature gets its own file `app/tests/<feature>.rs`; leave other features' test files alone. Test real behaviour end to end: real extension files, real system apps, real HTTP servers on localhost, never mocks.
 
 ## Features
 
