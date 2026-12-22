@@ -80,14 +80,12 @@ fn import_backup_restores_only_when_confirmed() {
 }
 
 #[test]
-fn settings_opens_the_config_file_in_the_editor() {
+fn settings_finds_the_settings_view_alone() {
     let (mut launcher, _) = start("yes");
-    launcher.type_text("settings");
-    assert_eq!(launcher.results("settings").titles(), ["luacast Settings"]);
-    launcher.type_text("luacast settings");
-    assert_eq!(launcher.results("luacast settings").titles(), ["luacast Settings"]);
-    launcher.send("enter");
-    assert_eq!(launcher.opened(), ["-t", launcher.home.join("config.json").to_str().unwrap()]);
+    for query in ["settings", "luacast settings"] {
+        launcher.type_text(query);
+        assert_eq!(launcher.results(query).titles(), ["luacast Settings"]);
+    }
 }
 
 #[test]

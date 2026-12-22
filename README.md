@@ -6,7 +6,7 @@ A minimal launcher for macOS. Bring your own features.
 - Most features are Lua files you can read and change
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
 - Settings are one JSON file, `~/.luacast/config.json`
-- The first launch asks for the keys that open it and has you try them once; Set luacast Shortcut changes them, as does `"hotkey"` in that file
+- The first launch asks for the keys that open it and has you try them once, then lists the settings. ⌘, opens that list later, with every shortcut. The keys are `"hotkey"` in that file
 - Open an extension from any app with keys of your own: find it, such as Clipboard History, press ⌘K and choose Set Shortcut. They are saved as `"hotkeys": { "cmd+shift+v": { "open": "clipboard" } }` in that file
 
 ## Features
@@ -70,7 +70,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `empty` | `true` also calls `search` when nothing is typed |
 | `debounce` | Milliseconds to wait before running `search`; cancelled automatically when a newer search starts |
 | `copied(copy)` | Called when the clipboard changes, unless `clipboard_history` is off. `copy.kind` is `"text"`, `"file"` or `"image"`, and `copy.text` the text, the paths one a line, or the path of a PNG |
-| `settings()` | Called when ⌘, is pressed in the launcher |
+| `settings()` | Called when ⌘, is pressed in the launcher, which also opens luacast Settings |
 | `loaded()` | Called in the background (5 s limit) once the extension has loaded, for slow work the first search should not wait for. It may return `{ icons = paths }`, icons named as a row's `icon`, which then load before a row shows them |
 | `unload()` | Called (1 s limit) before the extension's Lua state closes on reload, disable or removal |
 
@@ -92,6 +92,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `confirm` | Prompt shown in the launcher's status bar before the row or action runs (`↵` confirms, `Esc` cancels) |
 | `learn` | `false` keeps the row out of learned picks: running it records nothing, and it gets no boost. Set it when the typed text is content, not a search, such as a URL or a sum |
 | `primary` | What Return does, such as `"Open Article"`, shown beside ↵ in the launcher's bottom bar. Without it the bar leaves ↵ out |
+| `shortcut` | Keys shown at the row's end, such as `"cmd+shift+v"`. Only shown: the row does not bind them |
 | `actions` | More actions for the ⌘K menu: a list of tables with a `title`, one of `run`, `url` and `copy`, and optionally `keep_open`, `confirm` and `key` (such as `"cmd+backspace"`) |
 
 ### The `luacast` table
@@ -120,7 +121,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
 | `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
 | `luacast.running()` | Lists running applications | A map of bundle path to process ID |
-| `luacast.extensions()` | Lists loaded, errored and disabled extensions | A list of `{ name, source, path, keywords, status, load_ms, error }` tables |
+| `luacast.extensions()` | Lists loaded, errored and disabled extensions | A list of `{ name, source, path, keywords, view, status, load_ms, error }` tables |
 | `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped | The key's value, or nil |
 | `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 45 every word of a query of several words starting a word of `name`, in order, with other words allowed between (`vol up` for Turn Volume Up), 40 anywhere inside, 30 one typo (a dropped, extra or wrong letter, or two letters swapped) away from the start of the name or of a word, 20 its letters in order, or nil. 30 and 20 count only when `loose` is `true`, and 30 only for an ASCII query of 5 letters or more whose first letter is right. A last Hangul syllable still being typed matches too, one tier lower: 80, 60, 55, or 20 only when `loose` is `true`. So does a query of 2 keys or more typed in the wrong layout, 2-set Korean for QWERTY or back (`zkzk` for 카카, `ㅡ먀ㅣ` for mail), under 40 and above a typo: 39 the whole name, 38 its start, 37 the start of a word, 36 the start of a word in `phrases`, 35 the words' initials or its several words, 34 anywhere inside (only when `loose` is `true`), and never as a typo or letters in order |
 | `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |

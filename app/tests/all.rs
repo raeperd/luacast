@@ -125,7 +125,7 @@ fn extension_rows_draw_their_extension_icon() {
 fn a_run_hotkey_performs_a_bundled_command_without_showing_the_launcher() {
     let mut launcher = Launcher::builder()
         .every_bundled()
-        .config(r#"{ "hotkeys": { "ctrl+alt+shift+f12": { "run": "luacast settings" } } }"#)
+        .config(r#"{ "hotkeys": { "ctrl+alt+shift+f12": { "run": "open config file" } } }"#)
         .start();
     launcher.send("hotkey ctrl+alt+shift+f12");
     assert_eq!(launcher.opened(), ["-t", launcher.home.join("config.json").to_str().unwrap()]);

@@ -70,13 +70,22 @@ fn escape_closes_the_launcher_with_a_search_typed() {
 }
 
 #[test]
-fn cmd_comma_opens_the_config_file_in_the_editor() {
+fn cmd_comma_opens_the_settings_and_calls_the_extensions_hooks() {
     let mut launcher = Launcher::start();
     launcher.install_bundled("app");
+    launcher.install(
+        "hook.lua",
+        r#"return { search = function() return {} end, settings = function() luacast.open("/hook") end }"#,
+    );
     launcher.send("toggle");
+    launcher.type_text("theme");
+    launcher.results("theme");
     launcher.send("key cmd+,");
-    assert_eq!(launcher.opened(), ["-t", launcher.home.join("config.json").to_str().unwrap()]);
-    assert!(!launcher.snapshot().visible);
+    let snapshot = launcher.wait_for("the settings", |s| s.view.is_some() && !s.searching && !s.rows.is_empty());
+    assert_eq!(snapshot.view.unwrap().title, "luacast Settings");
+    assert_eq!(launcher.opened(), ["/hook"]);
+    launcher.send("key escape");
+    launcher.wait_for("the search typed before", |s| s.visible && s.view.is_none() && s.query == "theme");
 }
 
 #[test]
