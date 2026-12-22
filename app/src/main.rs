@@ -72,6 +72,8 @@ struct OpenView {
     spec: snapshot::View,
     /// What the root search held when the view opened, typed again when it closes.
     root_query: String,
+    /// Opened while the launcher was hidden, so Esc hides it again instead of going to the root search.
+    alone: bool,
 }
 
 struct Launcher {
@@ -245,6 +247,9 @@ impl Launcher {
             if self.visible && self.typed() == text { self.hide() } else { self.show_search(text) }
         } else if let Some(run) = hotkey.get("run").and_then(Value::as_str) {
             self.engine.run_top(run.into());
+        } else if let Some(source) = hotkey.get("open").and_then(Value::as_str) {
+            let open = self.view.as_ref().is_some_and(|v| v.spec.source == source);
+            if self.visible && open { self.hide() } else { self.open_view(source) }
         }
     }
 
@@ -357,9 +362,16 @@ impl Launcher {
     }
 
     fn open_view(&mut self, source: &str) {
-        let Some(spec) = self.engine.view(source) else { return };
+        let alone = !self.visible;
+        if alone {
+            self.show();
+        }
+        let Some(spec) = self.engine.view(source) else {
+            return self.set_status(format!("Error: no extension {source:?} with a view to open"), true);
+        };
         self.load_icons(spec.icon.as_deref().into_iter());
-        self.view = Some(OpenView { spec, root_query: self.typed() });
+        let root_query = self.view.take().map_or_else(|| self.typed(), |v| v.root_query);
+        (self.view, self.filter_menu) = (Some(OpenView { spec, root_query, alone }), None);
         self.set_expanded(true);
         self.input.replace_text("");
         self.rows.clear();
@@ -501,7 +513,11 @@ impl Launcher {
             _ if self.view.is_some()
                 && (ev.key == Key::Escape || ev.key == Key::Backspace && self.typed().is_empty()) =>
             {
-                self.close_view()
+                let alone = self.view.as_ref().is_some_and(|v| v.alone);
+                self.close_view();
+                if alone && ev.key == Key::Escape {
+                    self.hide();
+                }
             }
             _ if ev.key == Key::Escape => self.hide(),
             _ if ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift => self.perform(1),

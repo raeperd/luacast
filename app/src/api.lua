@@ -270,8 +270,9 @@ local function config_valid(field, v)
     return max_i == n
   end
   for k, val in pairs(v) do
-    local run = kind == "actions" and type(val) == "table" and val ~= JSON_NULL and type(val.run) == "string"
-    if type(k) ~= "string" or not (type(val) == "string" or run) then return false end
+    local action = kind == "actions" and type(val) == "table" and val ~= JSON_NULL
+      and (type(val.run) == "string" or type(val.open) == "string")
+    if type(k) ~= "string" or not (type(val) == "string" or action) then return false end
   end
   return true
 end

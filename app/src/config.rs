@@ -22,7 +22,7 @@ enum Kind {
     OneOf(&'static [&'static str]),
     Strings,
     StringMap,
-    // A map to what a hotkey presses: a query to type, or `{ "run": id }`.
+    // A map to what a hotkey presses: a query to type, `{ "run": query }` or `{ "open": extension }`.
     Actions,
 }
 
@@ -122,7 +122,7 @@ fn valid(field: &str, v: &Value) -> bool {
         Some(Kind::StringMap) => v.as_object().is_some_and(|o| o.values().all(Value::is_string)),
         Some(Kind::Actions) => v
             .as_object()
-            .is_some_and(|o| o.values().all(|v| v.is_string() || v.get("run").and_then(Value::as_str).is_some())),
+            .is_some_and(|o| o.values().all(|v| v.is_string() || v["run"].is_string() || v["open"].is_string())),
         None => true,
     }
 }
