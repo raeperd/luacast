@@ -73,7 +73,7 @@ fn keys_in_use_are_refused_and_escape_keeps_the_old_shortcuts() {
     record(&mut launcher);
     for (keys, why) in [
         ("shift+ctrl+option+space", "luacast already uses it. Press other keys"),
-        ("ctrl+alt+shift+6", "macOS or another app already uses it. Press other keys"),
+        ("ctrl+alt+shift+6", "another app already uses it. Free it there, or press other keys"),
     ] {
         launcher.send(&format!("key {keys}"));
         let prompt = launcher.snapshot().recording.unwrap();

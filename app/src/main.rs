@@ -13,7 +13,7 @@ use std::io::BufRead;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rune::{
     App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
@@ -82,12 +82,23 @@ struct OpenView {
 struct Recording {
     source: Option<String>,
     title: String,
-    held: Mods,
     /// The keycaps the page lights: the modifiers held, or all of the keys it refused.
     pressed: Vec<String>,
+    held_at: Instant,
     /// Why the last keys pressed cannot be used.
     refused: Option<String>,
-    _others: mac::HotkeysOff,
+    taken: Option<Taken>,
+    /// None while another app is in front: the user may be there to free the keys.
+    others_off: Option<mac::HotkeysOff>,
+}
+
+/// Keys refused because something else holds them. They are used as soon as it lets go.
+struct Taken {
+    shortcut: Shortcut,
+    /// The macOS feature that holds them, such as "Spotlight". Another app's name is not known.
+    owner: Option<String>,
+    /// The user went to System Settings to free them.
+    freeing: bool,
 }
 
 struct Launcher {
@@ -263,8 +274,9 @@ impl Launcher {
         let title = source.as_ref().map_or(Some("luacast".into()), |s| self.engine.view(s).map(|v| v.title));
         let Some(title) = title.filter(|_| self.visible) else { return };
         self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
-        let (held, pressed, _others) = (Mods::default(), Vec::new(), mac::HotkeysOff::new());
-        self.recording = Some(Recording { source, title, held, pressed, refused: None, _others });
+        let others_off = Some(mac::HotkeysOff::new());
+        let (pressed, held_at, refused, taken) = (Vec::new(), Instant::now(), None, None);
+        self.recording = Some(Recording { source, title, pressed, held_at, refused, taken, others_off });
         self.trying = None;
         self.fit();
     }
@@ -278,15 +290,37 @@ impl Launcher {
 
     fn hold(&mut self, mods: Mods) {
         let Some(recording) = &mut self.recording else { return };
-        let (before, now) = (rune::modifier_keycaps(recording.held), rune::modifier_keycaps(mods));
-        recording.held = mods;
-        // Refused keys stay on the page while they are let go, until a new modifier is pressed.
-        if recording.refused.is_none() || now.len() > before.len() {
-            (recording.pressed, recording.refused) = (now, None);
+        let now = rune::modifier_keycaps(mods);
+        if recording.refused.is_some() {
+            // Refused keys stay on the page while they are let go, until another modifier is pressed.
+            if now.iter().all(|k| recording.pressed.contains(k)) {
+                return;
+            }
+            (recording.refused, recording.taken) = (None, None);
+        } else if now.len() < recording.pressed.len() && mac::since_key_down() < recording.held_at.elapsed() {
+            return self.stolen();
+        }
+        (recording.pressed, recording.held_at) = (now, Instant::now());
+    }
+
+    /// A key was pressed with the modifiers now let go, and the page did not get it: macOS lets
+    /// `HotkeysOff` hold other hotkeys back only with Accessibility, which a first launch lacks.
+    /// Which key it was is not known, so one that would open Spotlight is taken to be Space.
+    fn stolen(&mut self) {
+        let Some(recording) = &mut self.recording else { return };
+        let mut spotlights = ["cmd+space", "cmd+alt+space"].iter().filter_map(|k| k.parse::<Shortcut>().ok());
+        let space = spotlights.find(|k| k.keycaps().split_last().is_some_and(|(_, mods)| mods == recording.pressed));
+        match space.filter(|k| self.me.shortcut_owner(k).is_some()) {
+            Some(shortcut) => {
+                self.record(shortcut);
+                self.me.focus();
+            }
+            None => recording.refused = Some("Another app took those keys. Press other keys".into()),
         }
     }
 
     fn record(&mut self, shortcut: Shortcut) {
+        let free = self.claim(&shortcut);
         let Some(recording) = &mut self.recording else { return };
         let cfg = config::get();
         let mut hotkeys = cfg.hotkeys.clone();
@@ -295,21 +329,32 @@ impl Launcher {
         }
         let others = hotkeys.keys().chain(cfg.hotkey.as_ref().filter(|_| recording.source.is_some()));
         let taken = others.into_iter().any(|k| k.parse().is_ok_and(|k: Shortcut| k == shortcut));
+        let mut held = None;
         let free = if shortcut.require_modifier().is_err() {
-            Err("a shortcut needs ⌘, ⌃ or ⌥".into())
+            Err("a shortcut needs ⌘, ⌃ or ⌥. Press other keys".into())
         } else if taken {
-            Err("luacast already uses it".into())
+            Err("luacast already uses it. Press other keys".into())
         } else {
-            let registered = self.me.register_shortcut(shortcut.clone(), |_, _| {});
-            registered.and_then(|id| self.me.unregister_shortcut(id)).map_err(|e| match e {
-                ShortcutError::Conflict => "macOS or another app already uses it".into(),
-                e => e.to_string(),
+            free.map_err(|e| match e {
+                ShortcutError::Conflict => {
+                    let owner = self.me.shortcut_owner(&shortcut);
+                    let why = format!(
+                        "{} already uses it. Free it there, or press other keys",
+                        owner.as_deref().unwrap_or("another app")
+                    );
+                    held = Some(Taken { shortcut: shortcut.clone(), owner, freeing: false });
+                    why
+                }
+                e => format!("{e}. Press other keys"),
             })
         };
         let keys = shortcut.keycaps().concat();
         if let Err(why) = free {
-            recording.pressed = shortcut.keycaps();
-            recording.refused = Some(format!("{keys}: {why}. Press other keys"));
+            (recording.pressed, recording.refused) = (shortcut.keycaps(), Some(format!("{keys}: {why}")));
+            let before = std::mem::replace(&mut recording.taken, held);
+            if recording.taken.is_some() && before.is_none_or(|t| t.shortcut != shortcut) {
+                self.wait_for(shortcut);
+            }
             return;
         }
         let (title, accelerator) = (recording.title.clone(), shortcut.to_string().replace("super+", "cmd+"));
@@ -335,12 +380,61 @@ impl Launcher {
         );
     }
 
+    /// Whether the keys could be registered now.
+    fn claim(&self, shortcut: &Shortcut) -> Result<(), ShortcutError> {
+        self.me.register_shortcut(shortcut.clone(), |_, _| {}).and_then(|id| self.me.unregister_shortcut(id))
+    }
+
+    /// Looks every half second, as nothing reports that keys came free.
+    fn wait_for(&self, shortcut: Shortcut) {
+        let me = self.me.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            me.update(move |l, _| {
+                let taken = l.recording.as_mut().map(|r| &mut r.taken);
+                let Some(taken) = taken.filter(|t| t.as_ref().is_some_and(|t| t.shortcut == shortcut)) else { return };
+                let held = taken.take();
+                if l.claim(&shortcut).is_err() {
+                    if let Some(recording) = &mut l.recording {
+                        recording.taken = held;
+                    }
+                    return l.wait_for(shortcut);
+                }
+                l.place();
+                l.me.focus();
+                l.record(shortcut);
+            });
+        });
+    }
+
+    /// While the user frees keys in System Settings, the launcher keeps to a bar at the top of the
+    /// screen that says what to do there.
+    fn aside(&self) -> bool {
+        let taken = self.recording.as_ref().and_then(|r| r.taken.as_ref());
+        !self.active && taken.is_some_and(|t| t.freeing)
+    }
+
+    fn free_keys(&mut self) {
+        if let Some(taken) = self.recording.as_mut().and_then(|r| r.taken.as_mut()) {
+            taken.freeing = true;
+            mac::open_spotlight_shortcuts();
+        }
+    }
+
     fn on_focus(&mut self, focused: bool, _: &mut Tx) {
         self.active = focused;
         if focused && self.welcome && self.recording.is_none() && config::get().hotkey.is_none() {
             self.start_recording(None);
         }
-        if !focused && self.recording.is_some() {
+        if !focused {
+            self.hold(Mods::default());
+        }
+        let Some(recording) = &mut self.recording else { return };
+        recording.others_off = focused.then(mac::HotkeysOff::new);
+        if recording.taken.is_some() {
+            return self.place();
+        }
+        if !focused && !self.welcome {
             self.stop_recording();
             self.set_status("No shortcut set: another app took the keyboard".into(), true);
         }
@@ -559,7 +653,9 @@ impl Launcher {
     }
 
     fn place(&self) {
-        if let Some((d, r)) = self.placed.as_ref().map(|p| p.target(self.expanded)) {
+        if let Some((d, r)) =
+            self.placed.as_ref().map(|p| if self.aside() { p.aside() } else { p.target(self.expanded) })
+        {
             self.me.place(d, r);
         }
     }
@@ -570,7 +666,7 @@ impl Launcher {
             self.show();
         }
         self.welcome = true;
-        if config::get().hotkey.is_none() {
+        if self.recording.is_none() && config::get().hotkey.is_none() {
             self.start_recording(None);
         }
     }
@@ -616,6 +712,8 @@ impl Launcher {
         if self.recording.is_some() {
             if ev.key == Key::Escape && ev.mods == Mods::default() {
                 self.stop_recording();
+            } else if ev.key == Key::Enter && ev.mods == Mods::default() && shortcut_page::guide(self).is_some() {
+                self.free_keys();
             } else if let Some(Ok(shortcut)) = tx.physical_key().map(|k| Shortcut::from_physical_key(k, ev.mods)) {
                 self.record(shortcut);
             }
@@ -854,7 +952,7 @@ impl Launcher {
                 config::set(k, serde_json::from_str::<Value>(v).unwrap_or_else(|_| Value::String(v.into())));
             }
             // A key sent here has no place on the keyboard, which `on_key` records.
-            "key" if self.recording.is_some() && arg != "escape" => match arg.parse() {
+            "key" if self.recording.is_some() && arg != "escape" && arg != "return" => match arg.parse() {
                 Ok(shortcut) => self.record(shortcut),
                 Err(_) => bad(),
             },
@@ -1218,6 +1316,9 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     // No border or radius: the panel's corner_radius clips the window, and the system shadow
     // already draws its edge; a border of our own showed as a second ring inside it.
     let window = col().w_full().h_full().gradient(bg, deep);
+    if launcher.aside() {
+        return window.child(shortcut_page::aside(launcher, palette));
+    }
     if launcher.expanded {
         window.child(bar.border_sides([0., 0., 1., 0.], rule)).child(page.unwrap_or(body)).child(status)
     } else {
