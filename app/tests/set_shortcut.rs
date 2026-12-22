@@ -20,7 +20,7 @@ fn row(snapshot: &Snapshot) -> &Row {
 fn record(launcher: &mut Launcher) {
     launcher.send("action 1");
     let snapshot = launcher.wait_for("the prompt", |s| s.recording.is_some());
-    assert_eq!(snapshot.recording.unwrap(), "Press the keys to open Clipboard History, with ⌘, ⌃ or ⌥");
+    assert_eq!(snapshot.recording.unwrap(), "Press the keys to open Clipboard History");
 }
 
 fn saved(launcher: &Launcher) -> serde_json::Value {
@@ -73,7 +73,7 @@ fn keys_in_use_are_refused_and_escape_keeps_the_old_shortcuts() {
     record(&mut launcher);
     for (keys, why) in [
         ("shift+ctrl+option+space", "luacast already uses it. Press other keys"),
-        ("ctrl+alt+shift+6", "shortcut is already registered. Press other keys"),
+        ("ctrl+alt+shift+6", "macOS or another app already uses it. Press other keys"),
     ] {
         launcher.send(&format!("key {keys}"));
         let prompt = launcher.snapshot().recording.unwrap();

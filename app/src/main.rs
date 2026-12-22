@@ -4,6 +4,7 @@ mod config;
 mod extensions;
 mod mac;
 mod picks;
+mod shortcut_page;
 mod snapshot;
 
 use std::cell::Cell;
@@ -16,8 +17,8 @@ use std::time::Instant;
 
 use rune::{
     App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
-    Mods, RunOptions, ScrollSpec, Shortcut, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker, WindowOptions,
-    WindowSpec, col, el, icon, row, text, text_input,
+    Mods, RunOptions, ScrollSpec, Shortcut, ShortcutError, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker,
+    WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 use serde_json::{Value, json};
 
@@ -58,12 +59,6 @@ pub fn emit(event: Event) {
     }
 }
 
-impl Recording {
-    fn prompt(&self) -> String {
-        self.refused.clone().unwrap_or_else(|| format!("Press the keys to open {}, with ⌘, ⌃ or ⌥", self.title))
-    }
-}
-
 static APP: OnceLock<AppHandle<Launcher>> = OnceLock::new();
 
 struct PendingConfirm {
@@ -87,6 +82,9 @@ struct OpenView {
 struct Recording {
     source: Option<String>,
     title: String,
+    held: Mods,
+    /// The keycaps the page lights: the modifiers held, or all of the keys it refused.
+    pressed: Vec<String>,
     /// Why the last keys pressed cannot be used.
     refused: Option<String>,
     _others: mac::HotkeysOff,
@@ -119,6 +117,9 @@ struct Launcher {
     menu: Option<usize>,
     confirming: Option<PendingConfirm>,
     recording: Option<Recording>,
+    /// The launcher's new shortcut, until it is pressed once: registering one does not prove that
+    /// it arrives, as another app may take the keys first.
+    trying: Option<Shortcut>,
     visible: bool,
     active: bool,
     hidden_at: Option<Instant>,
@@ -177,6 +178,7 @@ fn main() {
             menu: None,
             confirming: None,
             recording: None,
+            trying: None,
             visible: false,
             active: false,
             hidden_at: None,
@@ -206,8 +208,8 @@ fn main() {
                 l.open();
             }
         });
-        let app = app.init(move || state).on_focus(Launcher::on_focus).on_open_url(|l, u, _| l.open_url(u));
-        let app = app.on_reopen(|l, _, _| {
+        let app = app.init(move || state).on_focus(Launcher::on_focus).on_modifiers(|l, mods, _| l.hold(mods));
+        let app = app.on_open_url(|l, u, _| l.open_url(u)).on_reopen(|l, _, _| {
             l.open();
             true
         });
@@ -261,17 +263,31 @@ impl Launcher {
         let title = source.as_ref().map_or(Some("luacast".into()), |s| self.engine.view(s).map(|v| v.title));
         let Some(title) = title.filter(|_| self.visible) else { return };
         self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
-        self.recording = Some(Recording { source, title, refused: None, _others: mac::HotkeysOff::new() });
+        let (held, pressed, _others) = (Mods::default(), Vec::new(), mac::HotkeysOff::new());
+        self.recording = Some(Recording { source, title, held, pressed, refused: None, _others });
+        self.trying = None;
+        self.fit();
     }
 
     fn stop_recording(&mut self) {
         if self.recording.take().is_some() {
             self.apply_config();
+            self.fit();
+        }
+    }
+
+    fn hold(&mut self, mods: Mods) {
+        let Some(recording) = &mut self.recording else { return };
+        let (before, now) = (rune::modifier_keycaps(recording.held), rune::modifier_keycaps(mods));
+        recording.held = mods;
+        // Refused keys stay on the page while they are let go, until a new modifier is pressed.
+        if recording.refused.is_none() || now.len() > before.len() {
+            (recording.pressed, recording.refused) = (now, None);
         }
     }
 
     fn record(&mut self, shortcut: Shortcut) {
-        let Some(recording) = self.recording.as_mut().filter(|_| shortcut.require_modifier().is_ok()) else { return };
+        let Some(recording) = &mut self.recording else { return };
         let cfg = config::get();
         let mut hotkeys = cfg.hotkeys.clone();
         if let Some(source) = &recording.source {
@@ -279,14 +295,20 @@ impl Launcher {
         }
         let others = hotkeys.keys().chain(cfg.hotkey.as_ref().filter(|_| recording.source.is_some()));
         let taken = others.into_iter().any(|k| k.parse().is_ok_and(|k: Shortcut| k == shortcut));
-        let free = if taken {
+        let free = if shortcut.require_modifier().is_err() {
+            Err("a shortcut needs ⌘, ⌃ or ⌥".into())
+        } else if taken {
             Err("luacast already uses it".into())
         } else {
             let registered = self.me.register_shortcut(shortcut.clone(), |_, _| {});
-            registered.and_then(|id| self.me.unregister_shortcut(id)).map_err(|e| e.to_string())
+            registered.and_then(|id| self.me.unregister_shortcut(id)).map_err(|e| match e {
+                ShortcutError::Conflict => "macOS or another app already uses it".into(),
+                e => e.to_string(),
+            })
         };
         let keys = shortcut.keycaps().concat();
         if let Err(why) = free {
+            recording.pressed = shortcut.keycaps();
             recording.refused = Some(format!("{keys}: {why}. Press other keys"));
             return;
         }
@@ -296,8 +318,11 @@ impl Launcher {
             config::set("hotkeys", hotkeys.into());
         } else {
             config::set("hotkey", accelerator.clone().into());
+            self.trying = Some(shortcut);
         }
         self.stop_recording();
+        // Keys that were not saved or bound have nothing to try.
+        self.trying.take_if(|_| self.hotkey.as_ref() != Some(&accelerator));
         // The row shows its new keys, and the search it takes would clear the message.
         self.search(self.searched.clone());
         self.set_status(
@@ -312,7 +337,7 @@ impl Launcher {
 
     fn on_focus(&mut self, focused: bool, _: &mut Tx) {
         self.active = focused;
-        if focused && self.welcome && config::get().hotkey.is_none() {
+        if focused && self.welcome && self.recording.is_none() && config::get().hotkey.is_none() {
             self.start_recording(None);
         }
         if !focused && self.recording.is_some() {
@@ -436,10 +461,15 @@ impl Launcher {
         if typed == self.searched {
             return false;
         }
-        // A view keeps its list open while empty; the root search opens as the bar alone.
-        self.set_expanded(self.view.is_some() || !typed.is_empty());
+        self.fit();
         self.search(typed);
         true
+    }
+
+    /// A view keeps its list open while empty; the root search opens as the bar alone.
+    fn fit(&mut self) {
+        let page = self.recording.is_some() || self.trying.is_some();
+        self.set_expanded(self.view.is_some() || page || !self.typed().is_empty());
     }
 
     fn search(&mut self, query: String) {
@@ -495,7 +525,16 @@ impl Launcher {
     }
 
     fn toggle(&mut self) {
-        if self.visible { self.hide() } else { self.show() }
+        match () {
+            _ if self.trying.is_some() => self.stop_trying(),
+            _ if self.visible => self.hide(),
+            _ => self.show(),
+        }
+    }
+
+    fn stop_trying(&mut self) {
+        self.trying = None;
+        self.fit();
     }
 
     fn place(&self) {
@@ -548,6 +587,7 @@ impl Launcher {
         (self.menu, self.filter_menu, self.confirming, self.hidden_at, self.visible, self.welcome) =
             (None, None, None, Some(Instant::now()), false, false);
         self.me.hide();
+        self.trying = None;
         self.stop_recording();
     }
 
@@ -557,6 +597,14 @@ impl Launcher {
                 self.stop_recording();
             } else if let Some(Ok(shortcut)) = tx.physical_key().map(|k| Shortcut::from_physical_key(k, ev.mods)) {
                 self.record(shortcut);
+            }
+            return true;
+        }
+        if self.trying.is_some() {
+            match ev.key {
+                Key::Enter | Key::Escape => self.stop_trying(),
+                Key::Backspace => self.start_recording(None),
+                _ => {}
             }
             return true;
         }
@@ -789,6 +837,10 @@ impl Launcher {
                 Ok(shortcut) => self.record(shortcut),
                 Err(_) => bad(),
             },
+            "hold" => match key_event(&format!("{arg}+a")) {
+                Some(ev) => self.hold(ev.mods),
+                None => bad(),
+            },
             "key" => match key_event(arg) {
                 Some(ev) => _ = self.on_key(&ev, tx),
                 None => bad(),
@@ -829,7 +881,9 @@ impl Launcher {
             selected: self.selected,
             menu: self.menu,
             confirming: self.confirming.as_ref().map(|c| c.message.clone()),
-            recording: self.recording.as_ref().map(Recording::prompt),
+            recording: self.recording.as_ref().map(|r| r.refused.clone().unwrap_or_else(|| r.heading())),
+            pressed: self.recording.as_ref().map(|r| r.pressed.concat()),
+            trying: self.trying.as_ref().map(|s| s.keycaps().concat()),
             actions_hint: !self.stale && self.actions().is_some(),
             bar: self.bar().0,
             enter_hint: self.bar().1.map(Into::into),
@@ -938,12 +992,13 @@ static CRESCENT: Icon = Icon {
     body: r#"<path d="M10.881 0.039A10 10 0 1 0 18.757 14.829A8.45 8.45 0 1 1 10.881 0.039Z" fill="currentColor"/>"#,
 };
 
-static DARK_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
-    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0x94a3b8, 0x64748b]
+/// Background, its darker end, rules, text, muted text, placeholder, refusal.
+static DARK_PALETTE: LazyLock<[Color; 7]> = LazyLock::new(|| {
+    [0x0f172a, 0x020617, 0x1e293b, 0xf8fafc, 0x94a3b8, 0x64748b, 0xf87171]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
-static LIGHT_PALETTE: LazyLock<[Color; 6]> = LazyLock::new(|| {
-    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x64748b, 0x94a3b8]
+static LIGHT_PALETTE: LazyLock<[Color; 7]> = LazyLock::new(|| {
+    [0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x111a36, 0x64748b, 0x94a3b8, 0xdc2626]
         .map(|h| rune::color::hex(&format!("#{h:06x}")).unwrap())
 });
 
@@ -956,9 +1011,11 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     launcher.dark.set(dark);
     cx.zoom(launcher.scale());
-    let [bg, deep, rule, fg, muted, placeholder] = *(if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE });
+    let palette = if dark { &*DARK_PALETTE } else { &*LIGHT_PALETTE };
+    let [bg, deep, rule, fg, muted, placeholder, _] = *palette;
     // A tint of the text colour, so the highlight lifts off either theme's background.
     let highlight = fg.alpha(if dark { 0.1 } else { 0.06 });
+    let page = shortcut_page::build(launcher, palette);
     let (small, normal) = (TextStyle::new(12., 400.).lh(16.), TextStyle::new(14., 400.).lh(20.));
     let label = |s: &str, f, c| text(s.to_owned()).font(f).color(c).truncate();
     let box_ = |r| col().fill(bg).border(1., rule).radius(r);
@@ -967,8 +1024,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     };
     let hint = if let Some(open) = &launcher.view {
         open.spec.placeholder.clone()
-    } else if let Some(recording) = &launcher.recording {
-        recording.prompt()
+    } else if page.is_some() {
+        if launcher.welcome { "Welcome to luacast".into() } else { String::new() }
     } else if let Some(hotkey) =
         launcher.hotkey.as_ref().filter(|_| launcher.welcome).and_then(|h| h.parse::<Shortcut>().ok())
     {
@@ -982,7 +1039,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .single_line()
         .grow(1.)
         .color(fg)
-        .caret(fg, fg.alpha(0.3))
+        .caret(if page.is_some() { Color::TRANSPARENT } else { fg }, fg.alpha(0.3))
         .placeholder(hint, placeholder)
         .on_edit(|l: &mut Launcher| &mut l.input)
         .on_input_key(Launcher::on_key)
@@ -1104,8 +1161,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     }
     let mut status = row().w_full().h(30.).px(16.).gap(12.).center_y().border_sides([1., 0., 0., 0.], rule);
     let confirm = launcher.confirming.as_ref().map(|c| (c.message.clone(), "↵ Confirm · Esc Cancel"));
-    let asked = confirm.or_else(|| launcher.recording.as_ref().map(|r| (r.prompt(), "Esc Cancel")));
-    if let Some((question, keys)) = asked {
+    if let Some((question, keys)) = confirm.or_else(|| shortcut_page::bar(launcher)) {
         status = status.child(label(&question, small, fg).grow(1.)).child(text(keys).font(small).color(muted));
     } else {
         let key = |k: &str| row().h(18.).px(5.).radius(4.).center_y().fill(rule).child(label(k, small, fg));
@@ -1142,7 +1198,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     // already draws its edge; a border of our own showed as a second ring inside it.
     let window = col().w_full().h_full().gradient(bg, deep);
     if launcher.expanded {
-        window.child(bar.border_sides([0., 0., 1., 0.], rule)).child(body).child(status)
+        window.child(bar.border_sides([0., 0., 1., 0.], rule)).child(page.unwrap_or(body)).child(status)
     } else {
         window.child(bar)
     }
