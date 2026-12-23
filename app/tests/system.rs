@@ -43,6 +43,31 @@ fn set_volume_changes_the_output_volume() {
 }
 
 #[test]
+fn turning_the_volume_up_and_down_moves_it_to_the_next_multiple_of_five() {
+    let _restore = RestoreVolume(output_volume());
+    let mut launcher = Launcher::start();
+    launcher.install_bundled("system");
+    for (from, query, to) in [(25, "turn volume up", 30), (50, "turn volume down", 45)] {
+        drop(RestoreVolume(from));
+        launcher.send("toggle");
+        launcher.type_text(query);
+        launcher.results(query);
+        launcher.send("enter");
+        wait_until(&format!("{query} to go from {from} to {to}"), || output_volume() == to);
+    }
+}
+
+#[test]
+fn open_trash_opens_the_trash_folder() {
+    let mut launcher = Launcher::start();
+    launcher.install_bundled("system");
+    launcher.type_text("open trash");
+    assert_eq!(launcher.results("open trash").titles(), ["Open Trash"]);
+    launcher.send("enter");
+    assert_eq!(launcher.opened(), [format!("{}/.Trash", std::env::var("HOME").unwrap())]);
+}
+
+#[test]
 fn show_screen_saver_opens_the_screen_saver_app() {
     let mut launcher = Launcher::start();
     launcher.install_bundled("system");

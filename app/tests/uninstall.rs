@@ -4,6 +4,7 @@
 mod support;
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use support::*;
@@ -62,6 +63,29 @@ fn confirming_moves_the_app_and_its_leftovers_to_the_trash() {
         OWNED.iter().all(|path| !home.join(path).exists())
     });
     assert_eq!(existing(&launcher.home, &KEPT).len(), KEPT.len());
+}
+
+#[test]
+fn a_running_app_quits_before_it_is_trashed() {
+    let mut launcher = start("yes");
+    let app = launcher.home.join("apps/Fake.app");
+    std::fs::remove_dir_all(&app).unwrap();
+    // An applet that stays open until it is told to quit, and then leaves a file.
+    let quit = launcher.home.join("quit");
+    let script = format!("on quit\ndo shell script \"touch '{}'\"\ncontinue quit\nend quit", quit.display());
+    let done = |command: &mut Command| assert!(command.output().unwrap().status.success(), "{command:?} failed");
+    done(Command::new("osacompile").args(["-s", "-e", &script, "-o"]).arg(&app));
+    let plist = app.join("Contents/Info.plist");
+    done(
+        Command::new("plutil").args(["-replace", "CFBundleIdentifier", "-string", "dev.luacast.test.fake"]).arg(&plist),
+    );
+    // Keeps it out of the Dock and from taking the focus.
+    done(Command::new("plutil").args(["-replace", "LSUIElement", "-bool", "true"]).arg(&plist));
+    done(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&app));
+    done(Command::new("open").arg("-g").arg(&app));
+    enter(&mut launcher);
+    launcher.wait_within(Duration::from_secs(10), "the app to be trashed", |_| !app.exists());
+    assert!(quit.exists(), "the app was trashed without being told to quit");
 }
 
 fn start(confirm: &str) -> Launcher {

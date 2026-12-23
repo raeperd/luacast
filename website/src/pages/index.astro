@@ -344,8 +344,8 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
                 </dd>
               </div>
               <!-- A paste is the clipboard set and then a ⌘V posted with CGEventPost (mac::clipboard),
-                   and nothing in the app checks or asks for the access macOS wants for that. The
-                   system extension's rows are osascript, and the app's Info.plist and entitlements
+                   and nothing in the app checks or asks for the access macOS wants for that. System
+                   rows such as Lock Screen are osascript, and the app's Info.plist and entitlements
                    name Apple Events for them. A link here marks the row. -->
               <div id="permissions" class:list={[help, "target:-mx-3 target:rounded-md target:bg-rule target:px-3 forced-colors:target:outline forced-colors:target:outline-[Highlight]"]}>
                 <dt class="font-medium">If a row copies instead of pasting</dt>

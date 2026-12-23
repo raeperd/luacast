@@ -23,6 +23,7 @@ Tests are integration tests against the real app, driven through the harness in 
 ## Features
 
 - Write a feature as a Lua extension when the extension API can express it; reach for Rust only when it cannot.
+- Keep scripts out of extensions: `luacast.exec` runs a program with plain arguments, never `sh -c`, and gives `osascript` one AppleScript statement at most. Write the rest in Lua, or natively as a `luacast` function.
 - Tinycast (`~/ghq/github.com/abue-ammar/tinycast`) is a behaviour reference: read its user docs under `website/content/docs/` and nothing else. It is AGPL and this repo is MIT, so its Swift source stays unread and none of its code, text or assets are copied.
 
 ## Website

@@ -57,7 +57,7 @@ local function installed()
             local st, id, lower = luacast.fs.stat(path), ids[path], name:lower()
             local s1, s2, s3 = id_segments(id)
             apps[#apps + 1] = {
-              name = name, name_lower = lower, path = path, id = id,
+              name = name, name_lower = lower, path = path, real = st and st.real, id = id,
               seg_level = s3 and 3 or s2 and 2 or 1, seg_key = s3 or s2 or s1,
               system = st ~= nil and st.real:find("^/System/") ~= nil,
             }
@@ -158,12 +158,16 @@ local function row(app, found, score)
     run = function()
       local prompt = string.format("Move %s and %s to the Trash?\n\n%s\n%s", app.name, items, table.concat(found, "\n"), app.path)
       if not luacast.confirm(prompt) then return end
-      local function running() return luacast.exec("/usr/bin/lsappinfo", { "find", "bundleid=" .. app.id }):find("ASN:") ~= nil end
-      if running() then
-        luacast.exec("/usr/bin/osascript",
-          { "-e", "on run argv", "-e", "tell application id (item 1 of argv) to quit", "-e", "end run", app.id })
-        for _ = 1, 50 do if not running() then break end luacast.sleep(100) end
-        if running() then error(app.name .. " did not quit") end
+      -- A running app is listed by its real path, but macOS drops a leading /private from it.
+      local function pid()
+        local running = luacast.running()
+        return running[app.real] or running[app.path]
+      end
+      local running_pid = pid()
+      if running_pid then
+        luacast.quit(running_pid)
+        for _ = 1, 50 do if not pid() then break end luacast.sleep(100) end
+        if pid() then error(app.name .. " did not quit") end
       end
       -- Trash the app last so a partial failure still lets the user retry.
       for _, paths in ipairs({ found, { app.path } }) do

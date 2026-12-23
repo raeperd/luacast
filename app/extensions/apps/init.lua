@@ -256,11 +256,7 @@ end
 local function quit(app)
   local pid = running(true)[app.real]
   if not pid then return false end
-  luacast.exec("/usr/bin/osascript", {
-    "-l", "JavaScript", "-e",
-    'ObjC.import("AppKit"); function run(argv) { $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0])).terminate }',
-    pid,
-  })
+  luacast.quit(pid)
   for _ = 1, 50 do
     if select(2, luacast.exec("/bin/kill", { "-0", pid })) ~= 0 then asked = nil; return true end
     luacast.sleep(100)

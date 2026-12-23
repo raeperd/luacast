@@ -145,6 +145,8 @@
 ---@field fs LuacastFs
 ---@field plist LuacastPlist
 ---@field running fun(): table<string, integer>
+---@field quit fun(pid: integer): boolean Asks a running app to quit, as `⌘Q` does, and returns at once: whether the app was asked, not whether it quit.
+---@field media_key fun(key: "play_pause" | "next" | "previous") Presses a media key.
 ---@field forget fun(id: string | number) Forgets the learned picks of this extension's row with that `id` (or title).
 ---@field extensions fun(): LuacastExtensionInfo[]
 ---@field config table<string, any>
