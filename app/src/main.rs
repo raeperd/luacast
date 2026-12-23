@@ -230,7 +230,7 @@ fn main() {
         // A headless test never sends `capture`: its app runs until killed, so this outlasts any test.
         let app = app.settle_ready(Duration::from_secs(1800), |l| l.capture);
         let panel = WindowOptions::launcher_panel().macos(|n: MacWindowOptions| n.corner_radius(12.).level(101));
-        vec![WindowSpec::from_app("launcher", app).configured_options(panel).into()] as Vec<rune::AnyWindowSpec>
+        vec![WindowSpec::from_app("launcher", app).options(panel).into()] as Vec<rune::AnyWindowSpec>
     });
 }
 
@@ -1182,7 +1182,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             .center()
             .fill(if on { rule } else { rule.alpha(0.4) })
             .border(2., if on { fg.alpha(0.7) } else { Color::TRANSPARENT })
-            .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
+            .on_press(move |l: &mut Launcher, tx: &mut Tx| l.select(i, tx))
             .child(glyph(item.glyph.as_deref().unwrap_or(&item.title), 34.))
     };
     let lines = Rc::new(launcher.lines());
@@ -1221,7 +1221,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             }
             let item_el = item_row(44., 8., i == l.selected)
                 .gap(12.)
-                .on_press_tx(move |l: &mut Launcher, tx| l.select(i, tx))
+                .on_press(move |l: &mut Launcher, tx: &mut Tx| l.select(i, tx))
                 .child(icon)
                 .child(titles);
             // A view's rows all come from its extension, which its bar already names.
