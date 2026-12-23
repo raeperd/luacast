@@ -1,4 +1,4 @@
--- luacast's own commands: settings, config/folders, backups, updates, quitting.
+-- luacast's own commands: settings, config/folders, backups, quitting.
 local repo, dir = "https://github.com/raeperd/luacast", luacast.dir
 local config_file = dir .. "/config.json"
 
@@ -35,11 +35,6 @@ local commands = {
       local _, status, err = luacast.exec("/usr/bin/unzip", { "-oq", folder .. "/" .. newest, "-d", dir })
       assert(status == 0, err)
     end
-  end },
-  { title = "Check for Updates", run = function()
-    local ok, body, status = pcall(luacast.http.get, "https://api.github.com/repos/raeperd/luacast/releases/latest")
-    local decoded, release = pcall(luacast.json.decode, ok and status == 200 and body or "")
-    luacast.open(decoded and release.html_url or repo .. "/releases")
   end },
   { title = "Set luacast Shortcut…", run = function() luacast.open("luacast://set-shortcut") end, keep_open = true },
   { title = "About luacast", run = function() luacast.open(repo) end },

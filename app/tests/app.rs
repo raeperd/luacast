@@ -1,4 +1,4 @@
-// Check for Updates does not run here: it asks GitHub.
+// Check for Updates is in updates.rs.
 
 mod support;
 

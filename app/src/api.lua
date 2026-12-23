@@ -233,6 +233,7 @@ end
 local init = json_decode((...), false)
 local name, entry = init.name, init.entry
 local current_config, config_schema, current_extensions, effects, call_timeout = init.config, init.schema, init.extensions or {}, {}, 5
+local current_update
 local home = os.getenv("HOME")
 
 local function expand(path)
@@ -379,6 +380,10 @@ local api = {
     if type(id) ~= "string" and type(id) ~= "number" then error("forget expects a string or number", 0) end
     effects[#effects + 1] = { kind = "forget", id = tostring(id) }
   end,
+  update = {
+    state = function() return clone_val(current_update) end,
+    check = function() effects[#effects + 1] = { kind = "check_update" } end,
+  },
   running = sys.running_apps,
   quit = sys.quit,
   media_key = function(key)
@@ -735,6 +740,7 @@ return reply({ ok = true, value = declared, effects = effects }), function(reque
   local req = json_decode(request, false)
   if req.config ~= nil then current_config = req.config end
   if req.extensions ~= nil then current_extensions = req.extensions end
+  current_update = req.update
   effects, call_timeout = {}, req.op == "run" and 30 or 5
   local ok, result = pcall(function() return ops[req.op] and ops[req.op](req) end)
   return reply(ok and { ok = true, value = result, effects = effects } or { ok = false, error = tostring(result), effects = effects })

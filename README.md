@@ -121,6 +121,8 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.fs.stat(path)` | Looks up a file or folder | `{ real, modified, added }`, the resolved path and two times in seconds since 1970, or nil when nothing is there |
 | `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
 | `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
+| `luacast.update.check()` | Looks for a newer release of luacast and downloads it beside the app, in the background | Nothing |
+| `luacast.update.state()` | How the last check went | A table whose `state` is `"checking"`, `"downloading"`, `"ready"` or `"latest"`, with a `version`, or `"failed"`, with an `error`. nil before the first check, and always in a build from source |
 | `luacast.running()` | Lists running applications | A map of bundle path to process ID |
 | `luacast.quit(pid)` | Asks the running app with that process ID to quit, as ⌘Q does, without waiting for it | `true` when the app was asked, not when it quit |
 | `luacast.media_key(key)` | Presses a media key: `"play_pause"`, `"next"` or `"previous"` | Nothing |

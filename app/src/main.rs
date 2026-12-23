@@ -6,6 +6,7 @@ mod mac;
 mod picks;
 mod shortcut_page;
 mod snapshot;
+mod updates;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -39,7 +40,7 @@ pub enum Event {
     Link(String),
     SetQuery(String),
     Refresh,
-    /// The extension of this name was reloaded, disabled or removed.
+    /// The extension of this name was reloaded, disabled or removed, or an update it asked about moved on.
     Replaced(String),
     PreloadIcons(Vec<String>),
     OpenView(String),
