@@ -9,7 +9,7 @@ SIGN = codesign --force $(if $(SIGN_KEYCHAIN),--timestamp --keychain "$(SIGN_KEY
 
 TARGET := $(or $(CARGO_TARGET_DIR),target)
 
-.PHONY: build release run dev lint fmt test
+.PHONY: build release run dev lint fmt test shot
 
 # A fresh worktree clones the newest worktree's target/ instead of compiling every dependency, then
 # cleans luacast in both profiles: cargo trusts file times, so the clone's luacast would pass as built.
@@ -67,3 +67,9 @@ fmt:
 test: | $(TARGET)
 	cargo test --no-run --test '$(or $(NAME),*)'
 	lockf -k /tmp/1search-e2e.lock cargo test --test '$(or $(NAME),*)' -- --test-threads=1 $(FILTER)
+
+# Opens the launcher without a window, sends it the control commands in DO, and draws it to
+# target/shot.png with its element tree in target/shot.json: make shot DO="'type cal' 'key cmd+k'"
+shot: | $(TARGET)
+	../.agents/skills/create-pr/app.py --headless .. $(TARGET)/shot.png toggle $(DO)
+	@echo $(abspath $(TARGET))/shot.png

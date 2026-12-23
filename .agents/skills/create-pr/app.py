@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Usage: app.py <checkout> <out.png|out.gif> <control command>... [-- <control command>...]
+"""Usage: app.py [--headless] <checkout> <out.png|out.gif> <control command>... [-- <control command>...]
 
 Builds the app of <checkout>, starts it on an empty data folder, sends the control commands
 (`Launcher::control` in app/src/main.rs lists them) and writes its front window to <out>.
 A .png is the window once the commands settle. A .gif starts from where the commands before
 `--` settled and records the window while the commands after it go one every 300 ms.
+With --headless the app draws the .png itself, without a window, its corners or the test lock,
+and writes its element tree beside it as .json.
 Build output goes to this checkout's app/target, so a second checkout reuses the dependencies.
 The app lists only /System/Applications, so the picture shows none of the apps installed here.
 """
@@ -24,9 +26,11 @@ const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInf
 JSON.stringify(windows.find((w) => w.kCGWindowOwnerPID === Number("%d")) || null)"""
 
 
-def main(checkout: Path, out: str, commands: list[str]) -> None:
+def main(checkout: Path, out: str, commands: list[str], headless: bool) -> None:
     cut = commands.index("--") if "--" in commands else len(commands)
     setup, recorded = commands[:cut], commands[cut + 1 :]
+    if headless and not out.endswith(".png"):
+        sys.exit("--headless writes a .png")
     if out.endswith(".gif") and not recorded:
         sys.exit("a .gif needs the commands to record after --")
     if out.endswith(".gif") and not shutil.which("ffmpeg"):
@@ -38,11 +42,12 @@ def main(checkout: Path, out: str, commands: list[str]) -> None:
     (checkout / "app/src/main.rs").touch()
     subprocess.run([cargo, "build"], cwd=checkout / "app", env={**os.environ, "CARGO_TARGET_DIR": str(target)}, check=True)
     # The lock of make test in app/Makefile: the app registers the global shortcut.
-    lock = open("/tmp/1search-e2e.lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    if not headless:
+        lock = open("/tmp/1search-e2e.lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
     home = Path(tempfile.mkdtemp())
     app = subprocess.Popen(
-        [target / "debug/luacast"],
+        [target / "debug/luacast", *(["--snap", out, "--tree", Path(out).with_suffix(".json"), "--settle"] if headless else [])],
         env={
             **os.environ,
             "LUACAST_CONTROL": "1",
@@ -64,7 +69,9 @@ def main(checkout: Path, out: str, commands: list[str]) -> None:
 
     def snapshot() -> dict:
         send("snapshot")
-        return json.loads(app.stdout.readline())
+        line = app.stdout.readline()
+        # Any other line is the app refusing a command sent since the last snapshot.
+        return json.loads(line) if line.startswith("{") else sys.exit(line.strip() or "the app quit")
 
     try:
         while snapshot()["status"] != "Ready":
@@ -77,6 +84,11 @@ def main(checkout: Path, out: str, commands: list[str]) -> None:
             while (now := snapshot())["searching"] or now != before:
                 before = now
                 time.sleep(0.5)
+        if headless:
+            send("capture")
+            if app.wait(timeout=30) != 0:
+                sys.exit(f"the app drew no picture and exited with {app.returncode}")
+            return
         window = json.loads(
             subprocess.run(
                 ["osascript", "-l", "JavaScript", "-e", WINDOW % app.pid], capture_output=True, text=True, check=True
@@ -107,4 +119,7 @@ def main(checkout: Path, out: str, commands: list[str]) -> None:
         app.kill()
 
 
-main(Path(sys.argv[1]).resolve(), sys.argv[2], sys.argv[3:])
+args = sys.argv[1:]
+headless = args[0] == "--headless"
+checkout, out, *commands = args[headless:]
+main(Path(checkout).resolve(), out, commands, headless)
