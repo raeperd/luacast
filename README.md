@@ -93,6 +93,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `learn` | `false` keeps the row out of learned picks: running it records nothing, and it gets no boost. Set it when the typed text is content, not a search, such as a URL or a sum |
 | `primary` | What Return does, such as `"Open Article"`, shown beside ↵ in the launcher's bottom bar. Without it the bar leaves ↵ out |
 | `shortcut` | Keys shown at the row's end, such as `"cmd+shift+v"`. Only shown: the row does not bind them |
+| `button` | Text of a button that runs the row, at the end of the search bar while nothing is typed. For a row that the `empty` search returns |
 | `actions` | More actions for the ⌘K menu: a list of tables with a `title`, one of `run`, `url` and `copy`, and optionally `keep_open`, `confirm` and `key` (such as `"cmd+backspace"`) |
 
 ### The `luacast` table
