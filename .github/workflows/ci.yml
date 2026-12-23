@@ -17,7 +17,8 @@ jobs:
   # Builds and lints only: the e2e suite opens windows and needs a desktop session.
   build:
     # Pull requests from forks never reach this Mac. A fork can edit this line in its own branch, so
-    # the repository setting that holds outside contributors' runs for approval is the real gate.
+    # the real gates are two repository settings: only collaborators can open a pull request, and
+    # outside contributors' runs wait for approval.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 30
