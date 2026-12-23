@@ -6,6 +6,7 @@ use std::process::Command;
 use support::*;
 
 #[test]
+#[ignore = "needs the desktop"]
 fn option_space_set_in_the_config_opens_the_launcher() {
     let mut launcher = Launcher::builder().config(r#"{ "hotkey": "alt+space" }"#).start();
     // The hotkey registers once the app's loop runs, a moment after start.
@@ -20,6 +21,7 @@ fn option_space_set_in_the_config_opens_the_launcher() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_hotkey_another_app_holds_names_the_error_once_the_extensions_load() {
     let config = r#"{ "hotkey": "alt+space" }"#;
     let mut holder = Launcher::builder().config(config).start();
@@ -159,6 +161,7 @@ fn a_search_hotkey_opens_its_search_and_closes_it_again() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn size_scales_the_launcher() {
     let mut launcher = Launcher::builder().config(r#"{ "size": "larger" }"#).start();
     launcher.send("toggle");
@@ -318,6 +321,7 @@ fn launch_at_login_writes_and_removes_the_launch_agent() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_dragged_launcher_opens_where_it_was_left() {
     let mut launcher = Launcher::builder().config(r#"{ "drag_to_move": true }"#).start();
     std::fs::write(launcher.home.join("position.json"), r#"{ "x": 100, "y": 120 }"#).unwrap();
@@ -333,6 +337,7 @@ fn a_dragged_launcher_opens_where_it_was_left() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_launcher_dragged_then_grown_opens_where_it_was_left() {
     let mut launcher = Launcher::builder().config(r#"{ "drag_to_move": true }"#).start();
     launcher.send("toggle");
@@ -351,6 +356,7 @@ fn a_launcher_dragged_then_grown_opens_where_it_was_left() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_position_no_display_shows_is_forgotten() {
     let mut launcher = Launcher::builder().config(r#"{ "drag_to_move": true }"#).start();
     let file = launcher.home.join("position.json");

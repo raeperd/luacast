@@ -349,6 +349,7 @@ fn favorites_come_first_on_an_empty_search_in_their_order() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_running_app_offers_quit_restart_and_force_quit_and_quit_ends_it() {
     let running = || Command::new("pgrep").args(["-x", "Calculator"]).output().unwrap().status.success();
     if running() {

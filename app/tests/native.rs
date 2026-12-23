@@ -23,6 +23,7 @@ fn run(launcher: &mut Launcher, body: &str) -> String {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn paste_types_the_text_into_the_frontmost_window() {
     let mut launcher = Launcher::start();
     let window = TestWindow::open("native-paste");

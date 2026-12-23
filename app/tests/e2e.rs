@@ -358,6 +358,8 @@ fn an_extension_cannot_quit_the_app() {
 fn korean_composition_searches_and_commits() {
     let mut launcher = Launcher::start();
     launcher.install("ime.lua", &echo("ime"));
+    // Opened, as a search field without the focus drops what is being composed.
+    launcher.send("toggle");
     launcher.send("compose ㅎ");
     launcher.listed("ime ㅎ");
     launcher.send("compose 하");
@@ -429,6 +431,7 @@ fn applications_show_their_icon() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn an_application_opens_on_enter_and_the_open_is_counted() {
     let running = || Command::new("pgrep").args(["-x", "Calculator"]).output().unwrap().status.success();
     let was_running = running();
@@ -454,6 +457,7 @@ fn an_opened_application_ranks_above_an_equal_match() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn showing_the_window_starts_from_an_empty_search_and_leaves_the_front_app_in_front() {
     let mut launcher = Launcher::builder().opened(&["Calculator.app"]).start();
     launcher.type_text("am");

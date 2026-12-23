@@ -137,6 +137,10 @@ impl<'a> Launch<'a> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        // Headless, the app has no window to take the focus with. `make test DESKTOP=1` opens it.
+        if std::env::var_os("LUACAST_DESKTOP").is_none() {
+            command.args(["--tree", "/dev/null", "--settle"]);
+        }
         if self.every_bundled {
             command.env("LUACAST_BUILTIN_DIR", Path::new(env!("CARGO_MANIFEST_DIR")).join("extensions"));
         }

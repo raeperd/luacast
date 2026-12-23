@@ -62,11 +62,13 @@ fmt:
 	cargo fmt
 
 # NAME picks one file, tests/$(NAME).rs, and FILTER goes to cargo test; without NAME every file
-# runs. Each test starts the real app, which registers the global shortcut and uses the system
-# clipboard, so tests run one at a time under a lock shared by every checkout, taken after compiling.
+# runs. Each test starts the real app, headless, so nothing takes the focus. DESKTOP=1 opens its
+# window and adds the tests marked `needs the desktop`, which press keys and open other apps.
+# The app uses the system clipboard and, with a window, registers the global shortcut, so tests run
+# one at a time under a lock shared by every checkout, taken after compiling.
 test: | $(TARGET)
 	cargo test --no-run --test '$(or $(NAME),*)'
-	lockf -k /tmp/1search-e2e.lock cargo test --test '$(or $(NAME),*)' -- --test-threads=1 $(FILTER)
+	$(if $(DESKTOP),LUACAST_DESKTOP=1) lockf -k /tmp/1search-e2e.lock cargo test --test '$(or $(NAME),*)' -- --test-threads=1 $(if $(DESKTOP),--include-ignored) $(FILTER)
 
 # Opens the launcher without a window, sends it the control commands in DO, and draws it to
 # target/shot.png with its element tree in target/shot.json: make shot DO="'type cal' 'key cmd+k'"

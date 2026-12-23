@@ -14,6 +14,7 @@ fn asked() -> Launcher {
 // Finder search holds ⌥⌘Space unless the user turned it off, as Spotlight holds ⌘Space. Of the two,
 // a Mac that runs a launcher is likely to have kept this one.
 #[test]
+#[ignore = "needs the desktop"]
 fn keys_of_spotlight_lead_to_their_place_in_system_settings() {
     let mut launcher = asked();
     launcher.send("key cmd+alt+space");
@@ -31,6 +32,7 @@ fn keys_of_spotlight_lead_to_their_place_in_system_settings() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn keys_are_taken_once_the_app_that_holds_them_lets_go() {
     let mut holder = Launcher::builder().config(r#"{ "hotkey": "ctrl+alt+shift+6" }"#).start();
     holder.wait_for("the held keys", |s| s.hotkey.is_some());
@@ -44,6 +46,7 @@ fn keys_are_taken_once_the_app_that_holds_them_lets_go() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn keys_freed_after_others_were_pressed_are_left_alone() {
     let mut holder = Launcher::builder().config(r#"{ "hotkey": "ctrl+alt+shift+6" }"#).start();
     holder.wait_for("the held keys", |s| s.hotkey.is_some());

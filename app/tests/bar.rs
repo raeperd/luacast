@@ -88,6 +88,7 @@ fn a_search_error_takes_the_rows_name_until_the_next_search() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_shortcut_macos_refused_stays_named_beside_a_selected_row() {
     let config = r#"{ "hotkey": "alt+space" }"#;
     let mut holder = Launcher::builder().config(config).start();
