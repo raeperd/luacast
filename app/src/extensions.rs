@@ -144,6 +144,7 @@ enum Effect {
     RecordHotkey { source: String },
     MediaKey { code: isize },
     CheckUpdate,
+    RestartToUpdate,
 }
 
 #[derive(serde::Deserialize)]
@@ -766,6 +767,7 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
             Effect::RecordHotkey { source } => crate::emit(Event::RecordHotkey(source)),
             Effect::MediaKey { code } => crate::mac::media_key(code),
             Effect::CheckUpdate => updates::check(source),
+            Effect::RestartToUpdate => updates::restart(source),
         }
     }
 }

@@ -140,6 +140,7 @@
 
 ---@class LuacastUpdateApi
 ---@field check fun() Looks for a newer release of luacast and downloads it beside the app, in the background.
+---@field restart fun() Puts the release that is `"ready"` in the app's place and restarts luacast into it. Call it only when the user agreed.
 ---@field state fun(): LuacastUpdate? How the last check went; nil before the first, and always in a build from source.
 
 ---@class luacast

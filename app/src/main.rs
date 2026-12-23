@@ -45,6 +45,7 @@ pub enum Event {
     PreloadIcons(Vec<String>),
     OpenView(String),
     RecordHotkey(String),
+    Relaunch,
 }
 
 /// What became of the live search with that sequence number. The rows are all it has found so
@@ -538,6 +539,10 @@ impl Launcher {
             Event::PreloadIcons(paths) => self.load_icons(paths.iter().map(String::as_str)),
             Event::OpenView(source) => self.open_view(&source),
             Event::RecordHotkey(source) => self.start_recording(Some(source)),
+            Event::Relaunch => {
+                self.hide();
+                self.me.relaunch();
+            }
             Event::Search(..) | Event::Status(..) => {}
         }
     }

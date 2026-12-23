@@ -16,10 +16,19 @@ A minimal launcher for macOS. Bring your own features.
 - Search emoji, clipboard history and files
 - Open System Settings panes, by their English or Korean names, lock the screen and uninstall apps
 - Open a web address in the browser
+- Update itself: a new release downloads in the background, and the search bar then offers Restart to update
 
 ## Opening it with Command+Space
 
 Choose ⌘Space on the first launch, or later in luacast Settings. Spotlight holds it, so luacast opens Spotlight's shortcuts in System Settings and says what to turn off or move there. It takes the keys once they are free.
+
+## Updating
+
+- luacast looks for a new release on GitHub when it starts, and when you open the launcher an hour or more later, and downloads it beside the app
+- Nothing changes until you agree: click Restart to update in the search bar, or type `update` and pick Restart to Update
+- It installs only a release signed with the same Developer ID as the app you run
+- A build from source does not update itself, and Check for Updates opens the releases page there
+- `"disabled": ["updates"]` in the config file turns all of it off
 
 ## Building
 
@@ -122,6 +131,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
 | `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
 | `luacast.update.check()` | Looks for a newer release of luacast and downloads it beside the app, in the background | Nothing |
+| `luacast.update.restart()` | Puts the release that is `"ready"` in the app's place and restarts luacast into it. Call it only when the user agreed | Nothing |
 | `luacast.update.state()` | How the last check went | A table whose `state` is `"checking"`, `"downloading"`, `"ready"` or `"latest"`, with a `version`, or `"failed"`, with an `error`. nil before the first check, and always in a build from source |
 | `luacast.running()` | Lists running applications | A map of bundle path to process ID |
 | `luacast.quit(pid)` | Asks the running app with that process ID to quit, as ⌘Q does, without waiting for it | `true` when the app was asked, not when it quit |

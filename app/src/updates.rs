@@ -1,13 +1,23 @@
-// Finds a newer release of luacast on GitHub and downloads it beside the app, when an extension asks
-// through `luacast.update`.
+// Finds a newer release of luacast on GitHub, downloads it beside the app and swaps the two, each when
+// an extension asks through `luacast.update`.
 
-use std::ffi::OsStr;
+use std::ffi::{CString, OsStr, c_char};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{LazyLock, Mutex, mpsc};
 use std::thread;
 
 use crate::{Event, emit};
+
+unsafe extern "C" {
+    fn renamex_np(from: *const c_char, to: *const c_char, flags: u32) -> i32;
+}
+
+enum Ask {
+    Check,
+    Restart,
+}
 
 /// How the last check went.
 #[derive(Clone, serde::Serialize)]
@@ -31,14 +41,27 @@ pub enum Update {
 
 static STATE: Mutex<Option<Update>> = Mutex::new(None);
 
-/// Asks for a check, with the name of the extension that wants it.
-static CHECKS: LazyLock<mpsc::Sender<String>> = LazyLock::new(|| {
-    let (tx, rx) = mpsc::channel::<String>();
+/// What is asked for, with the name of the extension that asks.
+static ASKS: LazyLock<mpsc::Sender<(Ask, String)>> = LazyLock::new(|| {
+    let (tx, rx) = mpsc::channel::<(Ask, String)>();
     thread::spawn(move || {
         let Some(updater) = Updater::new() else { return };
-        for source in rx {
-            set(Update::Checking, &source);
-            set(updater.check(&source).unwrap_or_else(|error| Update::Failed { error }), &source);
+        for (ask, source) in rx {
+            let update = match ask {
+                Ask::Check => {
+                    set(Update::Checking, &source);
+                    updater.check(&source)
+                }
+                Ask::Restart => match updater.swap() {
+                    Ok(()) => return emit(Event::Relaunch),
+                    Err(why) => {
+                        // An empty search lists no row that could say it.
+                        emit(Event::Status(None, format!("Error: could not update: {why}")));
+                        Err(why)
+                    }
+                },
+            };
+            set(update.unwrap_or_else(|error| Update::Failed { error }), &source);
         }
     });
     tx
@@ -52,7 +75,13 @@ pub fn state() -> Option<Update> {
 pub fn check(source: &str) {
     // A check under way answers this one too.
     if !matches!(state(), Some(Update::Checking | Update::Downloading { .. })) {
-        _ = CHECKS.send(source.into());
+        _ = ASKS.send((Ask::Check, source.into()));
+    }
+}
+
+pub fn restart(source: &str) {
+    if let Some(Update::Ready { .. }) = state() {
+        _ = ASKS.send((Ask::Restart, source.into()));
     }
 }
 
@@ -62,7 +91,8 @@ fn set(update: Update, source: &str) {
 }
 
 struct Updater {
-    /// Beside the app, so both are on one volume and can trade places in one step. Its name does not
+    app: PathBuf,
+    /// Beside the app, so both are on one volume and trade places in one step. Its name does not
     /// end in .app, or macOS would list it as a second luacast.
     staged: PathBuf,
     /// The code requirement every release meets, read from the running app's own signature.
@@ -75,7 +105,7 @@ impl Updater {
     /// build, by hash, so no release carries it.
     fn new() -> Option<Self> {
         let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
-        let app = exe.ancestors().nth(3).filter(|p| p.extension().is_some_and(|e| e == "app"))?;
+        let app = exe.ancestors().nth(3).filter(|p| p.extension().is_some_and(|e| e == "app"))?.to_path_buf();
         let signature = run("/usr/bin/codesign", &["-d".as_ref(), "-r-".as_ref(), app.as_os_str()]).ok()?;
         let signer = signature.split_once("designated => ")?.1.to_string();
         if signer.starts_with("cdhash") {
@@ -84,7 +114,7 @@ impl Updater {
         let staged = app.with_file_name(format!(".{}.update", app.file_name()?.to_str()?));
         let releases = std::env::var("LUACAST_RELEASES");
         let releases = releases.unwrap_or_else(|_| "https://github.com/raeperd/luacast/releases".into());
-        Some(Self { staged, signer, releases })
+        Some(Self { app, staged, signer, releases })
     }
 
     fn check(&self, source: &str) -> Result<Update, String> {
@@ -112,6 +142,21 @@ impl Updater {
         Ok(Update::Ready { version })
     }
 
+    /// Puts the release in the app's place.
+    fn swap(&self) -> Result<(), String> {
+        // It may have waited for days.
+        self.verify(&self.staged_version()?)?;
+        let path = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|e| e.to_string());
+        let (staged, app) = (path(&self.staged)?, path(&self.app)?);
+        // RENAME_SWAP: at no moment is the app missing.
+        if unsafe { renamex_np(staged.as_ptr(), app.as_ptr(), 2) } != 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // Now the old version.
+        _ = std::fs::remove_dir_all(&self.staged);
+        Ok(())
+    }
+
     fn download(&self, version: &str, work: &Path) -> Result<(), String> {
         std::fs::create_dir_all(work).map_err(|e| e.to_string())?;
         let (image, mount) = (work.join("luacast.dmg"), work.join("image"));
@@ -129,14 +174,18 @@ impl Updater {
     /// Whether the staged app is this version, whole, and signed by who signed the running one. An
     /// older release offered under a new tag fails too.
     fn verify(&self, version: &str) -> Result<(), String> {
-        let plist = self.staged.join("Contents/Info.plist");
-        let print = ["-c", "Print :CFBundleShortVersionString"].map(AsRef::as_ref);
-        if run("/usr/libexec/PlistBuddy", &[&print[..], &[plist.as_os_str()]].concat())? != version {
+        if self.staged_version()? != version {
             return Err(format!("the download is not version {version}"));
         }
         let signer = format!("={}", self.signer);
         let check = ["--verify", "--deep", "--strict", "-R", &signer].map(AsRef::as_ref);
         run("/usr/bin/codesign", &[&check[..], &[self.staged.as_os_str()]].concat()).map(drop)
+    }
+
+    fn staged_version(&self) -> Result<String, String> {
+        let plist = self.staged.join("Contents/Info.plist");
+        let print = ["-c", "Print :CFBundleShortVersionString"].map(AsRef::as_ref);
+        run("/usr/libexec/PlistBuddy", &[&print[..], &[plist.as_os_str()]].concat())
     }
 }
 

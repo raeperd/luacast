@@ -14,13 +14,33 @@ use support::*;
 const SIGNER: &str = "dev.luacast.test";
 
 #[test]
-fn a_new_release_downloads_by_itself_and_leaves_the_app_alone() {
-    let test = Test::new("downloads");
+fn a_new_release_downloads_by_itself_and_replaces_the_app_once_the_user_agrees() {
+    let test = Test::new("replaces");
     test.release("99.0.0", "99.0.0", SIGNER);
     let mut launcher = test.start();
     launcher.type_text("check for updates");
-    says(&mut launcher, "luacast 99.0.0 is downloaded");
-    assert_eq!(version(&test.staged()), "99.0.0");
+    let ready = launcher.wait_within(Duration::from_secs(60), "the offer", |s| s.titles() == ["Restart to Update"]);
+    assert_eq!(ready.rows[0].subtitle, "luacast 99.0.0 is ready");
+    assert_eq!(version(&test.app), "0.0.1", "nothing is replaced before the user agrees");
+
+    launcher.type_text("");
+    launcher.wait_for("the button", |s| s.button.as_deref() == Some("Restart to update"));
+    launcher.send("button");
+    wait_until("the new app to take the old one's place", || version(&test.app) == "99.0.0");
+    wait_until("the old app to be deleted", || !test.staged().exists());
+}
+
+#[test]
+fn a_download_changed_while_it_waited_is_not_installed() {
+    let test = Test::new("changed");
+    test.release("99.0.0", "99.0.0", SIGNER);
+    let mut launcher = test.start();
+    launcher.type_text("check for updates");
+    launcher.wait_within(Duration::from_secs(60), "the offer", |s| s.titles() == ["Restart to Update"]);
+    std::fs::copy("/usr/bin/false", test.staged().join("Contents/MacOS/luacast")).unwrap();
+    let after = launcher.snapshot().status_events;
+    launcher.send("enter");
+    launcher.status("Error: could not update", after);
     assert_eq!(version(&test.app), "0.0.1");
 }
 
