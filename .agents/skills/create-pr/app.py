@@ -69,13 +69,14 @@ def main(checkout: Path, out: str, commands: list[str]) -> None:
     try:
         while snapshot()["status"] != "Ready":
             time.sleep(0.05)
+        # Each command waits for the last to settle: ⌘K sent while a search runs opens no menu.
+        # Settled: nothing is searching and half a second changed nothing, icons included.
         for command in setup:
             send(command)
-        # Settled: nothing is searching and half a second changed nothing, icons included.
-        before = None
-        while (now := snapshot())["searching"] or now != before:
-            before = now
-            time.sleep(0.5)
+            before = None
+            while (now := snapshot())["searching"] or now != before:
+                before = now
+                time.sleep(0.5)
         window = json.loads(
             subprocess.run(
                 ["osascript", "-l", "JavaScript", "-e", WINDOW % app.pid], capture_output=True, text=True, check=True
