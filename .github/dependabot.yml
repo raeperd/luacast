@@ -4,5 +4,8 @@ updates:
     directory: /app
     schedule:
       interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: Asia/Seoul
     allow:
       - dependency-name: rune
