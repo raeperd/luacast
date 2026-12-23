@@ -64,6 +64,7 @@ fn a_changed_shortcut_replaces_the_old_one_and_a_removed_one_goes() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn keys_in_use_are_refused_and_escape_keeps_the_old_shortcuts() {
     let holder = r#"{ "hotkeys": { "ctrl+alt+shift+6": "held" } }"#;
     let mut holder = Launcher::builder().config(holder).start();

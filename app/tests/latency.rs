@@ -287,6 +287,7 @@ return {
 "#;
 
 #[test]
+#[ignore = "needs the desktop"]
 fn running_apps() {
     let mut launcher = Launcher::start();
     launcher.install("running_bench.lua", RUNNING_BENCH);

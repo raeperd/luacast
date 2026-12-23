@@ -227,7 +227,8 @@ fn main() {
             l.open();
             true
         });
-        let app = app.settle_ready(Duration::from_secs(60), |l| l.capture);
+        // A headless test never sends `capture`: its app runs until killed, so this outlasts any test.
+        let app = app.settle_ready(Duration::from_secs(1800), |l| l.capture);
         let panel = WindowOptions::launcher_panel().macos(|n: MacWindowOptions| n.corner_radius(12.).level(101));
         vec![WindowSpec::from_app("launcher", app).configured_options(panel).into()] as Vec<rune::AnyWindowSpec>
     });
@@ -278,7 +279,7 @@ impl Launcher {
         let title = source.as_ref().map_or(Some("luacast".into()), |s| self.engine.view(s).map(|v| v.title));
         let Some(title) = title.filter(|_| self.visible) else { return };
         self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
-        let others_off = Some(mac::HotkeysOff::new());
+        let others_off = (!rune::is_headless()).then(mac::HotkeysOff::new);
         let (pressed, held_at, refused, taken) = (Vec::new(), Instant::now(), None, None);
         self.recording = Some(Recording { source, title, pressed, held_at, refused, taken, others_off });
         self.trying = None;
@@ -434,7 +435,7 @@ impl Launcher {
             self.hold(Mods::default());
         }
         let Some(recording) = &mut self.recording else { return };
-        recording.others_off = focused.then(mac::HotkeysOff::new);
+        recording.others_off = (focused && !rune::is_headless()).then(mac::HotkeysOff::new);
         if recording.taken.is_some() {
             return self.place();
         }

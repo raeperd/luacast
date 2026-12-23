@@ -119,6 +119,7 @@ fn a_setting_lists_a_row_for_each_value_with_the_current_one_marked() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_setting_row_saves_its_value_and_applies_it_at_once() {
     let mut launcher = Launcher::builder().config(r#"{ "favorites": ["Calculator"] }"#).start();
     launcher.install_bundled("app");
@@ -149,6 +150,7 @@ fn a_setting_row_saves_its_value_and_applies_it_at_once() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn quit_luacast_quits_the_app() {
     let mut launcher = Launcher::start();
     launcher.install_bundled("app");

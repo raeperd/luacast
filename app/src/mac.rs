@@ -76,7 +76,8 @@ pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
             _ => _ = pb.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString }),
         }
     });
-    if !do_paste {
+    // Without a window of its own, a headless run would type into whatever the user has in front.
+    if !do_paste || rune::is_headless() {
         return;
     }
     let deadline = Instant::now() + Duration::from_secs(1);

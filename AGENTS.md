@@ -7,9 +7,10 @@ Run make from the root or `app/`; `app/Makefile` puts `~/.cargo/bin`, which is n
 A change is ready when these pass:
 
 - `make lint`: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
-- `make test NAME=<name>`, for each test file `app/tests/<name>.rs` you touched. `FILTER=<filter>` goes to cargo test. It waits for a machine-wide lock, because each test starts the real app with its global shortcut and the system clipboard. Every run holds that lock while other checkouts wait, so run a file once, and again only after you change the code it covers.
+- `make test NAME=<name>`, for each test file `app/tests/<name>.rs` you touched. `FILTER=<filter>` goes to cargo test. It starts the real app headless, so it takes no focus. It waits for a machine-wide lock, because the tests share the system clipboard. Every run holds that lock while other checkouts wait, so run a file once, and again only after you change the code it covers.
+- `make test NAME=<name> DESKTOP=1`, when you touched a test marked `#[ignore = "needs the desktop"]` or the code it covers: focus, global shortcuts, pasting, the window's place and size, running apps and quitting. It opens real windows, presses keys and takes the focus of whoever is at this Mac, and needs an unlocked screen, so ask before you run it.
 
-While you change what the window draws, look at it with `make shot DO="'type cal' 'key cmd+k'"`, then Read `app/target/shot.png`. It opens the launcher without a window or the lock, sends it the control commands in `DO` (`Launcher::control` in `app/src/main.rs` lists them), and writes the element tree to `app/target/shot.json`. Focus, global shortcuts and the window's place on screen need `make test`.
+While you change what the window draws, look at it with `make shot DO="'type cal' 'key cmd+k'"`, then Read `app/target/shot.png`. It opens the launcher without a window or the lock, sends it the control commands in `DO` (`Launcher::control` in `app/src/main.rs` lists them), and writes the element tree to `app/target/shot.json`.
 
 ## Comments
 
@@ -17,7 +18,7 @@ A comment says what the code cannot: why it is written this way, a constraint fr
 
 ## Tests
 
-Tests are integration tests against the real app, driven through the harness in `app/tests/support` (`mod support; use support::*;`). Each feature gets its own file `app/tests/<feature>.rs`; leave other features' test files alone. Test real behaviour end to end: real extension files, real system apps, real HTTP servers on localhost, never mocks.
+Tests are integration tests against the real app, driven through the harness in `app/tests/support` (`mod support; use support::*;`). Each feature gets its own file `app/tests/<feature>.rs`; leave other features' test files alone. Test real behaviour end to end: real extension files, real system apps, real HTTP servers on localhost, never mocks. Write a test to pass headless; mark it `#[ignore = "needs the desktop"]` only when it cannot, such as one that opens a `TestWindow`.
 
 ## Features
 

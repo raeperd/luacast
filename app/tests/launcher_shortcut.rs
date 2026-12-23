@@ -33,6 +33,7 @@ fn the_first_launch_asks_for_the_shortcut_and_sets_none_by_itself() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn the_page_lights_the_keys_held_and_keeps_refused_ones() {
     let mut launcher = opened(None);
     launcher.wait_for("the page", |s| s.recording.is_some() && s.expanded && s.active == Some(true));

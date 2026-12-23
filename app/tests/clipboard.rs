@@ -91,6 +91,7 @@ fn copying_an_entry_again_moves_it_to_the_top() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn enter_pastes_the_entry_into_the_app_in_front() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();
@@ -141,6 +142,7 @@ fn delete_entry_removes_it_from_the_history() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn paste_as_plain_text_trims_and_normalises_line_endings() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();
@@ -225,6 +227,7 @@ fn copied_files_are_listed_by_name_and_folder() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn files_paste_back_as_files_or_as_their_paths() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();
@@ -255,6 +258,7 @@ fn files_paste_back_as_files_or_as_their_paths() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn a_copied_image_is_listed_with_its_size_and_pastes_back() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();

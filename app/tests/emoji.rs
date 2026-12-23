@@ -34,6 +34,7 @@ fn a_name_with_one_typo_lists_the_emoji() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn enter_pastes_the_emoji_into_the_app_in_front() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_emoji();
@@ -54,6 +55,7 @@ fn copy_to_clipboard_copies_the_emoji_alone() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn emoji_chosen_twice_are_listed_without_text() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_emoji();
@@ -67,6 +69,7 @@ fn emoji_chosen_twice_are_listed_without_text() {
 }
 
 #[test]
+#[ignore = "needs the desktop"]
 fn pinned_emoji_are_listed_first() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_emoji();
