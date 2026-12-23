@@ -150,6 +150,8 @@ struct Launcher {
     view: Option<OpenView>,
     /// The highlighted choice while the view's filter dropdown is open.
     filter_menu: Option<usize>,
+    /// The `capture` command came, which a headless `--snap --settle` run waits for to draw.
+    capture: bool,
 }
 
 fn main() {
@@ -204,6 +206,7 @@ fn main() {
             hotkey_error: None,
             view: None,
             filter_menu: None,
+            capture: false,
         };
         if controlled {
             let control = me.clone();
@@ -224,6 +227,7 @@ fn main() {
             l.open();
             true
         });
+        let app = app.settle_ready(Duration::from_secs(60), |l| l.capture);
         let panel = WindowOptions::launcher_panel().macos(|n: MacWindowOptions| n.corner_radius(12.).level(101));
         vec![WindowSpec::from_app("launcher", app).configured_options(panel).into()] as Vec<rune::AnyWindowSpec>
     });
@@ -930,7 +934,7 @@ impl Launcher {
         let (name, arg) = command.split_once(' ').unwrap_or((command, ""));
         let bad = || println!("bad control argument: {command}");
         match name {
-            "commit" | "next" | "enter" | "toggle" | "snapshot" if !arg.is_empty() => bad(),
+            "commit" | "next" | "enter" | "toggle" | "snapshot" | "capture" if !arg.is_empty() => bad(),
             "type" => self.input.replace_text(arg),
             "compose" => _ = self.input.ime(&Ime::Preedit(arg.into(), None, Vec::new())),
             "commit" => _ = self.input.finish_composition(),
@@ -973,6 +977,7 @@ impl Launcher {
                 Some(hk) => self.press(hk),
                 None => bad(),
             },
+            "capture" => self.capture = true,
             "snapshot" => println!("{}", serde_json::to_string(&self.snapshot()).unwrap()),
             _ => println!("unknown control command: {command}"),
         }

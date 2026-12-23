@@ -9,6 +9,8 @@ A change is ready when these pass:
 - `make lint`: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
 - `make test NAME=<name>`, for each test file `app/tests/<name>.rs` you touched. `FILTER=<filter>` goes to cargo test. It waits for a machine-wide lock, because each test starts the real app with its global shortcut and the system clipboard. Every run holds that lock while other checkouts wait, so run a file once, and again only after you change the code it covers.
 
+While you change what the window draws, look at it with `make shot DO="'type cal' 'key cmd+k'"`, then Read `app/target/shot.png`. It opens the launcher without a window or the lock, sends it the control commands in `DO` (`Launcher::control` in `app/src/main.rs` lists them), and writes the element tree to `app/target/shot.json`. Focus, global shortcuts and the window's place on screen need `make test`.
+
 ## Comments
 
 A comment says what the code cannot: why it is written this way, a constraint from outside it, a gotcha, what a magic value or a tuple's fields mean. Whatever a name, a signature, a short body or this file already tells the reader stays out of comments.
