@@ -955,10 +955,12 @@ static void (*ws_pool_pop)(void *) = NULL;
 static void *(*ws_msg0)(void *, void *) = NULL;
 static unsigned long (*ws_msg_ul)(void *, void *) = NULL;
 static void *(*ws_msg_idx)(void *, void *, unsigned long) = NULL;
+static void *(*ws_msg_pid)(void *, void *, pid_t) = NULL;
 static signed char (*ws_msg_bool)(void *, void *) = NULL;
 static int (*ws_msg_int)(void *, void *) = NULL;
 static const char *(*ws_msg_cstr)(void *, void *) = NULL;
 static void *ws_shared, *ws_running, *ws_count, *ws_at, *ws_term, *ws_pid, *ws_url, *ws_path, *ws_utf8;
+static void *ws_app_cls, *ws_with_pid, *ws_quit;
 
 static void resolve_workspace(void) {
     void *(*get_class)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
@@ -972,6 +974,7 @@ static void resolve_workspace(void) {
             ws_msg0 = msg_sym;
             ws_msg_ul = msg_sym;
             ws_msg_idx = msg_sym;
+            ws_msg_pid = msg_sym;
             ws_msg_bool = msg_sym;
             ws_msg_int = msg_sym;
             ws_msg_cstr = msg_sym;
@@ -984,6 +987,9 @@ static void resolve_workspace(void) {
             ws_url = sel_reg("bundleURL");
             ws_path = sel_reg("path");
             ws_utf8 = sel_reg("UTF8String");
+            ws_app_cls = get_class("NSRunningApplication");
+            ws_with_pid = sel_reg("runningApplicationWithProcessIdentifier:");
+            ws_quit = sel_reg("terminate");
         }
     }
 }
@@ -1093,6 +1099,17 @@ static int sys_running_apps(lua_State *L) {
     int failed = lua_pcall(L, 0, 1, 0) != LUA_OK;
     pthread_mutex_unlock(&ws_lock);
     if (failed) return lua_error(L);
+    return 1;
+}
+
+static int sys_quit(lua_State *L) {
+    pid_t pid = (pid_t)luaL_checkinteger(L, 1);
+    pthread_once(&ws_once, resolve_workspace);
+    if (!ws_app_cls) return luaL_error(L, "quit needs AppKit");
+    void *pool = ws_pool_push();
+    void *app = ws_msg_pid(ws_app_cls, ws_with_pid, pid);
+    lua_pushboolean(L, app && ws_msg_bool(app, ws_quit));
+    ws_pool_pop(pool);
     return 1;
 }
 
@@ -1553,7 +1570,8 @@ lua_State *lc_new(const char *api, size_t len) {
     luaL_Reg sys[] = {
         { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mkdir", sys_fs_mkdir }, { "fs_mtime", sys_fs_mtime },
         { "fs_stat", sys_fs_stat }, { "json_escape", sys_json_escape }, { "match", sys_match },
-        { "plist_read", sys_plist_read }, { "running_apps", sys_running_apps }, { "sleep", sys_sleep },
+        { "plist_read", sys_plist_read }, { "quit", sys_quit }, { "running_apps", sys_running_apps },
+        { "sleep", sys_sleep },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);

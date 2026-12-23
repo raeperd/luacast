@@ -10,8 +10,8 @@ use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{
-    NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSPasteboard, NSPasteboardTypeFileURL,
-    NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSScreen, NSWindow,
+    NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard,
+    NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSScreen, NSWindow,
 };
 use objc2_core_foundation::{CFRetained, CFType};
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSPoint, NSString, NSURL};
@@ -94,6 +94,30 @@ pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
             CGEventPost(0, &ev);
         }
     }
+}
+
+/// Presses the media key `code`, an NX_KEYTYPE constant, as the hardware key does.
+pub fn media_key(code: isize) {
+    autoreleasepool(|_| {
+        // NX_KEYDOWN and NX_KEYUP; 8 is NX_SUBTYPE_AUX_CONTROL_BUTTONS.
+        for state in [0xa, 0xb] {
+            let event =
+                NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+                    NSEventType::SystemDefined,
+                    NSPoint::ZERO,
+                    NSEventModifierFlags(state << 8),
+                    0.,
+                    0,
+                    None,
+                    8,
+                    code << 16 | (state as isize) << 8,
+                    -1,
+                );
+            if let Some(event) = event.and_then(|event| event.CGEvent()) {
+                unsafe { CGEventPost(0, &event) };
+            }
+        }
+    });
 }
 
 /// `copied` is handed a way to read the pasteboard, not what is on it, so that nothing is read

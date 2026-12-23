@@ -142,6 +142,7 @@ enum Effect {
     Forget { id: String },
     OpenView { source: String },
     RecordHotkey { source: String },
+    MediaKey { code: isize },
 }
 
 #[derive(serde::Deserialize)]
@@ -761,6 +762,7 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
             Effect::Forget { id } => picks.forget(source, &id),
             Effect::OpenView { source } => crate::emit(Event::OpenView(source)),
             Effect::RecordHotkey { source } => crate::emit(Event::RecordHotkey(source)),
+            Effect::MediaKey { code } => crate::mac::media_key(code),
         }
     }
 }

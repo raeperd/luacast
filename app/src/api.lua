@@ -380,6 +380,13 @@ local api = {
     effects[#effects + 1] = { kind = "forget", id = tostring(id) }
   end,
   running = sys.running_apps,
+  quit = sys.quit,
+  media_key = function(key)
+    -- NX_KEYTYPE_PLAY, NX_KEYTYPE_NEXT and NX_KEYTYPE_PREVIOUS
+    local code = ({ play_pause = 16, next = 17, previous = 18 })[key]
+    if not code then error("media_key cannot press " .. format("%q", tostring(key)), 0) end
+    effects[#effects + 1] = { kind = "media_key", code = code }
+  end,
   extensions = function() return clone_val(current_extensions) end,
   plist = { read = function(path) return sys.plist_read(expand(path)) end },
   config = setmetatable({}, {
