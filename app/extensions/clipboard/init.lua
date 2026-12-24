@@ -25,7 +25,9 @@ local function prepare_entries(raw)
         -- An image is searched by its title, not by the path of its file.
         local title, subtitle, searched = first, lines .. (lines == 1 and " line" or " lines"), text
         if kind == "file" then
-          title, subtitle = lines == 1 and first:match("[^/]+$") or lines .. " files", first:match("^(.*)/[^/]+$")
+          -- A copied disk is the path `/`, with neither a name nor a folder.
+          title = lines == 1 and (first:match("[^/]+$") or first) or lines .. " files"
+          subtitle = first:match("^(.*)/[^/]+$") or ""
         elseif kind == "image" then
           title, subtitle, searched = "Image " .. entry.size.width .. "×" .. entry.size.height, "", nil
           searched = title
@@ -85,12 +87,10 @@ local function update(change)
   local before = load_cache().raw
   local after, kept_texts = change(before), {}
   for _, entry in ipairs(after) do entry.kind = entry.kind or "text"; kept_texts[entry.text] = true end
+  luacast.fs.write(file, luacast.json.encode(after))
   for _, entry in ipairs(before) do
     if entry.kind == "image" and not kept_texts[entry.text] then os.remove(entry.text) end
   end
-  local saved = assert(io.open(file, "w"))
-  saved:write(luacast.json.encode(after))
-  saved:close()
   local st = luacast.fs.stat(file)
   local ordered, kept = prepare_entries(after)
   prune_swatches(kept)
@@ -149,6 +149,12 @@ return {
   keyword = "clip",
   keyword_only = true,
   copied = record,
+  -- Copied images are written into the folder by luacast itself, and older versions saved the history
+  -- readable by other accounts.
+  loaded = function()
+    luacast.fs.mkdir(luacast.dir .. "/clipboard")
+    luacast.exec("/bin/chmod", { "-R", "go=", file, luacast.dir .. "/clipboard" })
+  end,
   view = { title = "Clipboard History", layout = "detail", filters = { "All Types", "Text", "Files", "Images" } },
 
   search = function(q, ctx)

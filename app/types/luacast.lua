@@ -121,6 +121,7 @@
 ---@field mkdir fun(path: string): boolean
 ---@field stat fun(path: string): LuacastStat?
 ---@field list fun(dir: string, order?: "newest"): string[]
+---@field write fun(path: string, text: string) Replaces the file in one step, readable by this account only.
 
 ---@class LuacastPlist
 ---@field read fun(path: string): any

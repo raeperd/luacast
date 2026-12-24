@@ -375,6 +375,7 @@ local api = {
       if order and order ~= "newest" then error("fs.list cannot order by " .. string.format("%q", order), 0) end
       return sys.fs_list(expand(dir), order == "newest")
     end,
+    write = function(path, text) sys.fs_write(expand(path), text) end,
   },
   forget = function(id)
     if type(id) ~= "string" and type(id) ~= "number" then error("forget expects a string or number", 0) end
@@ -441,22 +442,8 @@ end
 local function write_store(values)
   if next(values) == nil then json_object(values) end
   local encoded = api.json.encode(values)
-  local tmp = store .. ".tmp"
-  local file = io.open(tmp, "w")
-  if not file then
-    api.fs.mkdir(api.dir .. "/data")
-    file = assert(io.open(tmp, "w"))
-  end
-  local ok, err = pcall(function()
-    assert(file:write(encoded))
-    assert(file:close())
-  end)
-  if not ok then
-    pcall(file.close, file)
-    os.remove(tmp)
-    error(err, 0)
-  end
-  assert(os.rename(tmp, store))
+  api.fs.mkdir(api.dir .. "/data")
+  api.fs.write(store, encoded)
   local mtime, size = sys.fs_mtime(store)
   store_cache, store_mtime, store_size = values, mtime, size
 end

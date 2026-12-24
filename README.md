@@ -129,6 +129,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.fs.mkdir(path)` | Creates a folder and any missing parent folders | `true` |
 | `luacast.fs.stat(path)` | Looks up a file or folder | `{ real, modified, added }`, the resolved path and two times in seconds since 1970, or nil when nothing is there |
 | `luacast.fs.list(dir, order)` | Lists a folder by name, or newest first when `order` is `"newest"` | A list of names, empty when the folder cannot be read |
+| `luacast.fs.write(path, text)` | Replaces a file with `text` in one step, so a crash leaves the old file or the new one. Only your account can read it | Nothing |
 | `luacast.plist.read(path)` | Reads a property list file | Its value, or nil when it cannot be read |
 | `luacast.update.check()` | Looks for a newer release of luacast and downloads it beside the app, in the background | Nothing |
 | `luacast.update.restart()` | Puts the release that is `"ready"` in the app's place and restarts luacast into it. Call it only when the user agreed | Nothing |
