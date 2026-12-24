@@ -133,6 +133,15 @@
 ---@field set fun(key: string, value: any)
 ---@field update fun(key: string, fn: fun(current: any): any): any
 
+---@class LuacastUpdate
+---@field state "checking" | "downloading" | "ready" | "latest" | "failed"
+---@field version? string
+---@field error? string Why it failed.
+
+---@class LuacastUpdateApi
+---@field check fun() Looks for a newer release of luacast and downloads it beside the app, in the background.
+---@field state fun(): LuacastUpdate? How the last check went; nil before the first, and always in a build from source.
+
 ---@class luacast
 ---@field dir string Data folder path (default `~/.luacast`).
 ---@field exec fun(program: string, args?: string[], opts?: LuacastExecOpts): string, integer?, string, boolean
@@ -145,6 +154,7 @@
 ---@field ui LuacastUi
 ---@field fs LuacastFs
 ---@field plist LuacastPlist
+---@field update LuacastUpdateApi
 ---@field running fun(): table<string, integer>
 ---@field quit fun(pid: integer): boolean Asks a running app to quit, as `⌘Q` does, and returns at once: whether the app was asked, not whether it quit.
 ---@field media_key fun(key: "play_pause" | "next" | "previous") Presses a media key.

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 
-use crate::{Event, Search, config, picks, snapshot};
+use crate::{Event, Search, config, picks, snapshot, updates};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -143,6 +143,7 @@ enum Effect {
     OpenView { source: String },
     RecordHotkey { source: String },
     MediaKey { code: isize },
+    CheckUpdate,
 }
 
 #[derive(serde::Deserialize)]
@@ -185,6 +186,7 @@ impl Vm {
     /// Calls into Lua, stopping it once `limit` has passed or the search `seq` is no longer the
     /// current one.
     fn invoke(&self, seq: Option<u64>, limit: Duration, mut req: Value) -> Result<Value, Failure> {
+        req["update"] = json!(updates::state());
         let mut sent_config = None;
         let ver = config::version();
         if self.config_version.get() != ver {
@@ -763,6 +765,7 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
             Effect::OpenView { source } => crate::emit(Event::OpenView(source)),
             Effect::RecordHotkey { source } => crate::emit(Event::RecordHotkey(source)),
             Effect::MediaKey { code } => crate::mac::media_key(code),
+            Effect::CheckUpdate => updates::check(source),
         }
     }
 }

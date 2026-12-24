@@ -41,12 +41,20 @@ impl Launcher {
     }
 
     pub fn builder<'a>() -> Launch<'a> {
-        Launch { opened: &[], bundled: &[], every_bundled: false, config: None, command: Box::new(|_| {}) }
+        Launch {
+            program: env!("CARGO_BIN_EXE_luacast").into(),
+            opened: &[],
+            bundled: &[],
+            every_bundled: false,
+            config: None,
+            command: Box::new(|_| {}),
+        }
     }
 }
 
 /// What a test's app starts with; `start` starts it.
 pub struct Launch<'a> {
+    program: PathBuf,
     opened: &'a [&'a str],
     bundled: &'a [(&'a str, &'a str)],
     every_bundled: bool,
@@ -55,6 +63,11 @@ pub struct Launch<'a> {
 }
 
 impl<'a> Launch<'a> {
+    /// A copy of the app, such as one inside a bundle.
+    pub fn program(self, program: PathBuf) -> Self {
+        Self { program, ..self }
+    }
+
     /// These apps, as file names in `home/apps`, were opened before.
     pub fn opened(self, opened: &'a [&'a str]) -> Self {
         Self { opened, ..self }
@@ -123,7 +136,7 @@ impl<'a> Launch<'a> {
             std::fs::write(home.join("config.json"), config).unwrap();
         }
 
-        let mut command = Command::new(env!("CARGO_BIN_EXE_luacast"));
+        let mut command = Command::new(&self.program);
         command
             .env("LUACAST_LAUNCH_AGENTS_DIR", home.join("LaunchAgents"))
             .env("LUACAST_CONTROL", "1")
