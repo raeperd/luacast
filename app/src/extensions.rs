@@ -758,7 +758,11 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
                 crate::mac::clipboard(&text, media.as_deref(), paste);
             }
             Effect::Link { url } => crate::emit(Event::Link(url)),
-            Effect::ConfigSet { key, value } => config::set(&key, value),
+            Effect::ConfigSet { key, value } => {
+                config::set(&key, value);
+                // A refused write changes no file, so the watcher says nothing.
+                crate::emit(Event::Config);
+            }
             Effect::Notify { message } => crate::emit(Event::Status(None, message)),
             Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
             Effect::Refresh => crate::emit(Event::Refresh),

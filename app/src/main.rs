@@ -256,9 +256,12 @@ impl Launcher {
 
     fn apply_config(&mut self) {
         let (cfg, prev) = (config::get(), self.applied.as_deref());
-        if prev.is_none_or(|p| p.launch_at_login != cfg.launch_at_login) {
+        // Started on a broken file, the login item stays as it is until the file says what it should be.
+        let login_changed = prev.is_none_or(|p| p.error.is_some() || p.launch_at_login != cfg.launch_at_login);
+        if cfg.error.is_none() && login_changed {
             mac::launch_at_login(cfg.launch_at_login);
         }
+        let error_changed = prev.is_some_and(|p| p.error.is_some()) != cfg.error.is_some();
         let changed = prev.is_none_or(|p| p.hotkey != cfg.hotkey || p.hotkeys != cfg.hotkeys);
         if self.recording.is_none() && (changed || self.shortcuts.is_empty()) {
             self.shortcuts.drain(..).for_each(|id| _ = self.me.unregister_shortcut(id));
@@ -274,6 +277,9 @@ impl Launcher {
             self.hotkeys.sort();
         }
         self.applied = Some(cfg);
+        if error_changed {
+            self.fit();
+        }
     }
 
     /// Releases every shortcut first: macOS would keep the keys of a registered one from the launcher.
@@ -573,10 +579,12 @@ impl Launcher {
         true
     }
 
-    /// A view keeps its list open while empty; the root search opens as the bar alone.
+    /// A view keeps its list open while empty; the root search opens as the bar alone, unless the
+    /// status line below it has a broken config to report.
     fn fit(&mut self) {
         let page = self.recording.is_some() || self.trying.is_some();
-        self.set_expanded(self.view.is_some() || page || !self.typed().is_empty());
+        let broken = config::get().error.is_some();
+        self.set_expanded(self.view.is_some() || page || broken || !self.typed().is_empty());
     }
 
     fn search(&mut self, query: String) {
@@ -638,7 +646,7 @@ impl Launcher {
         if let Some(view) = self.view.take() {
             self.input.replace_text(&view.root_query);
             self.rows.clear();
-            self.set_expanded(!view.root_query.is_empty());
+            self.fit();
             self.search(view.root_query);
         }
     }
@@ -694,6 +702,10 @@ impl Launcher {
         if !self.visible {
             self.show();
         }
+        // The broken file may well hold a shortcut.
+        if config::get().error.is_some() {
+            return;
+        }
         self.welcome = true;
         if self.recording.is_none() && config::get().hotkey.is_none() {
             self.start_recording(None);
@@ -710,7 +722,7 @@ impl Launcher {
         }
         (self.input.focused, self.visible) = (true, true);
         self.placed = Placement::choose(&cfg);
-        self.expanded = !self.input.text.is_empty();
+        self.expanded = cfg.error.is_some() || !self.input.text.is_empty();
         self.place();
         self.me.show();
         self.me.focus();
@@ -860,9 +872,10 @@ impl Launcher {
     /// The bottom bar's text: what it says on the left, and what Enter does. It describes the row on
     /// screen, the previous query's included, so it does not flash while typing.
     fn bar(&self) -> (String, Option<&str>) {
-        let row = self.rows.get(self.selected);
+        let (row, broken) = (self.rows.get(self.selected), config::get().error.clone());
         let said = match (&self.view, row) {
             _ if self.search_error => self.status.clone(),
+            _ if broken.is_some() => broken.unwrap_or_default(),
             // A grid cell shows only its glyph, so the bar names it.
             (Some(open), Some(row)) if open.spec.layout == Layout::Grid => {
                 format!("{} – {}", open.spec.title, row.title)
