@@ -185,7 +185,23 @@ struct Launcher {
     capture: bool,
 }
 
+const TRY_USAGE: &str = "usage: luacast try <file.lua or folder> \"<query>\"
+
+Loads one extension without the launcher, runs one search and prints {rows, effects} as JSON.
+print() output and errors with their traceback go to stderr. Exits 1 after an error or an unknown field.
+Printed as effects, not done: the clipboard, opening, notifications, dialogs, quitting, config and store writes.
+Done for real: programs run by luacast.exec, HTTP requests, and files the extension writes itself.
+A row's run is not called.";
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == "try") {
+        let [_, _, file, query] = &args[..] else {
+            eprintln!("{TRY_USAGE}");
+            std::process::exit(2);
+        };
+        std::process::exit(if extensions::try_file(file, query) { 0 } else { 1 });
+    }
     rune::run_windows_with_args(RunOptions { accessory: true }, std::env::args().skip(1), |_| {
         let spec = AppSpec::<Launcher> {
             setup: Some(|l, waker: Waker| l.images = Some(ImageCache::new(waker))),

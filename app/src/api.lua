@@ -232,6 +232,8 @@ end
 
 local init = json_decode((...), false)
 local name, entry, fields = init.name, init.entry, init.fields
+-- Under `luacast try`, what would reach outside the extension becomes an effect, which is only printed.
+local trial = init.trial
 local current_config, config_schema, current_extensions, effects, call_timeout = init.config, init.schema, init.extensions or {}, {}, 5
 local current_update
 local home = os.getenv("HOME")
@@ -387,7 +389,10 @@ local api = {
     restart = function() effects[#effects + 1] = { kind = "restart_to_update" } end,
   },
   running = sys.running_apps,
-  quit = sys.quit,
+  quit = trial and function(pid)
+    effects[#effects + 1] = { kind = "quit", pid = pid }
+    return false
+  end or sys.quit,
   media_key = function(key)
     -- NX_KEYTYPE_PLAY, NX_KEYTYPE_NEXT and NX_KEYTYPE_PREVIOUS
     local code = ({ play_pause = 16, next = 17, previous = 18 })[key]
@@ -453,6 +458,7 @@ local function stored()
   return parsed
 end
 local function write_store(values)
+  if trial then effects[#effects + 1] = { kind = "store", values = values } end
   if next(values) == nil then json_object(values) end
   local encoded = api.json.encode(values)
   api.fs.mkdir(api.dir .. "/data")
@@ -477,6 +483,10 @@ api.store = {
 }
 
 function api.confirm(message)
+  if trial then
+    effects[#effects + 1] = { kind = "confirm", message = message }
+    return false
+  end
   -- Tests answer through the environment instead of a dialog.
   if os.getenv("LUACAST_CONTROL") then return os.getenv("LUACAST_CONFIRM") == "yes" end
   local script = { "-e", "on run argv", "-e", "display dialog (item 1 of argv)", "-e", "end run", message }
@@ -491,6 +501,10 @@ function api.open(target, how)
   end
   local flag = ({ reveal = "-R", edit = "-t" })[how]
   if how and not flag then error("open cannot " .. string.format("%q", how), 0) end
+  if trial then
+    effects[#effects + 1] = { kind = "open", target = target, how = how }
+    return
+  end
   if select(2, api.exec(os.getenv("LUACAST_OPEN") or "/usr/bin/open", flag and { flag, target } or { target })) ~= 0 then
     error("could not open " .. target, 0)
   end

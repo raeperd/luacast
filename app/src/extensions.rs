@@ -2,7 +2,7 @@
 // by one-way JSON strings, so Lua never calls back into Rust. Only the latest foreground search
 // counts.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_char, c_int, c_void};
 use std::os::unix::fs::MetadataExt;
@@ -60,6 +60,11 @@ struct Load {
 }
 
 impl Load {
+    fn new(name: &str, source: &'static str, entry: PathBuf, replaced: bool) -> Self {
+        let (name, started, due) = (name.into(), Instant::now(), Mutex::new(None));
+        Self { name, source, entry, replaced, started, due, reported: AtomicBool::new(false) }
+    }
+
     fn stuck(&self) -> bool {
         self.due.lock().unwrap().is_some_and(|due| Instant::now() > due)
     }
@@ -152,6 +157,20 @@ struct Declared {
     view: Option<snapshot::View>,
 }
 
+impl Declared {
+    /// The search to send for a typed `query`, unless the extension takes no part in it. `plain`: no
+    /// other extension has the query to itself.
+    fn search(&self, query: &str, plain: bool) -> Option<Value> {
+        let (first, rest) = query.split_once(' ').unwrap_or((query, ""));
+        if self.keywords.iter().any(|k| k == first) {
+            return Some(json!({ "op": "search", "query": rest.trim(), "keyword": true, "trigger": first }));
+        }
+        let query = query.trim();
+        (plain && !self.keyword_only && (!query.is_empty() || self.empty))
+            .then(|| json!({ "op": "search", "query": query, "keyword": false }))
+    }
+}
+
 /// What an extension's `loaded` asks the launcher to have ready.
 #[derive(serde::Deserialize)]
 struct Loaded {
@@ -234,7 +253,14 @@ struct Reply {
     value: Value,
     error: Option<String>,
     #[serde(default)]
-    effects: Vec<Effect>,
+    effects: Vec<Value>,
+}
+
+/// What becomes of the effects a call asks for.
+enum Effects {
+    Apply(picks::Picks),
+    /// `luacast try` prints them.
+    Keep(RefCell<Vec<Value>>),
 }
 
 enum Failure {
@@ -243,6 +269,15 @@ enum Failure {
 }
 use Failure::{Cancelled, Failed};
 
+impl From<Failure> for String {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failed(msg) => msg,
+            Cancelled => "cancelled".into(),
+        }
+    }
+}
+
 struct Vm {
     load: Arc<Load>,
     current: Arc<AtomicU64>,
@@ -250,7 +285,7 @@ struct Vm {
     config_version: Cell<u64>,
     registry: Arc<Registry>,
     registry_version: Cell<u64>,
-    picks: picks::Picks,
+    effects: Effects,
 }
 
 impl Drop for Vm {
@@ -260,6 +295,31 @@ impl Drop for Vm {
 }
 
 impl Vm {
+    fn load(
+        load: Arc<Load>,
+        current: Arc<AtomicU64>,
+        registry: Arc<Registry>,
+        effects: Effects,
+    ) -> (Self, Result<Declared, String>) {
+        let vm = Self {
+            load,
+            current,
+            lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) },
+            config_version: Cell::new(0),
+            registry,
+            registry_version: Cell::new(0),
+            effects,
+        };
+        let init = json!({
+            "name": vm.load.name, "entry": vm.load.entry, "dir": config::data_dir(), "schema": config::schema(),
+            "fields": fields(), "trial": matches!(vm.effects, Effects::Keep(_)),
+        });
+        let declared = vm.invoke(None, TIMEOUT, init).map_err(String::from);
+        let declared =
+            declared.and_then(|v| serde_json::from_value(v).map_err(|e| format!("invalid extension declaration: {e}")));
+        (vm, declared)
+    }
+
     fn is_current(&self, seq: u64) -> bool {
         self.current.load(Ordering::Acquire) == seq
     }
@@ -311,7 +371,13 @@ impl Vm {
                     self.registry_version.set(rver);
                 }
                 let reply: Reply = serde_json::from_slice(text()).map_err(|e| Failed(e.to_string()))?;
-                apply_effects(&self.load.name, &self.picks, reply.effects);
+                match &self.effects {
+                    Effects::Apply(picks) => {
+                        let effects = serde_json::from_value(Value::Array(reply.effects));
+                        apply_effects(&self.load.name, picks, effects.map_err(|e| Failed(e.to_string()))?);
+                    }
+                    Effects::Keep(kept) => kept.borrow_mut().extend(reply.effects),
+                }
                 if reply.ok {
                     Ok(reply.value)
                 } else {
@@ -512,7 +578,7 @@ impl Engine {
             });
             query = rx.recv_timeout(QUERY_WAIT).ok().flatten().unwrap_or(query);
         }
-        let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
+        let first = query.split(' ').next().unwrap();
         let declares = |e: &Extension| e.declared.keywords.iter().any(|k| k == first);
         let plain = !exts.iter().any(|(_, e)| declares(e))
             || (bare_plain
@@ -523,15 +589,7 @@ impl Engine {
             asked.push(ext.ask(seq, json!({ "op": "commands", "query": query.trim() }), &tx));
         }
         for (name, ext) in &exts {
-            let (text, has_kw) = if declares(ext) {
-                (rest.trim(), true)
-            } else if plain && !ext.declared.keyword_only && (!query.trim().is_empty() || ext.declared.empty) {
-                (query.trim(), false)
-            } else {
-                continue;
-            };
-            let mut req =
-                json!({ "op": "search", "query": text, "keyword": has_kw, "trigger": has_kw.then_some(first) });
+            let Some(mut req) = ext.declared.search(&query, plain) else { continue };
             if let Some(picks) = boosts.get(name) {
                 req["picks"] = json!(picks);
             }
@@ -682,17 +740,7 @@ impl Engine {
             let prev = self.extensions.lock().unwrap().remove(name);
             let had = prev.is_some();
             retire(prev);
-            let load = found.map(|(source, entry)| {
-                Arc::new(Load {
-                    name: name.into(),
-                    source,
-                    entry,
-                    replaced: had,
-                    started: Instant::now(),
-                    due: Mutex::new(None),
-                    reported: AtomicBool::new(false),
-                })
-            });
+            let load = found.map(|(source, entry)| Arc::new(Load::new(name, source, entry, had)));
             if disabled.contains(name) {
                 match load {
                     Some(load) => self.registry.set(load.info("disabled")),
@@ -851,24 +899,8 @@ fn is_newest(loads: &BTreeMap<String, Arc<Load>>, load: &Arc<Load>) -> bool {
 
 /// Runs an extension on this thread until it is replaced. `loading` is dropped once its file has run.
 fn run_vm(engine: Arc<Engine>, load: Arc<Load>, loading: mpsc::Sender<()>) {
-    let vm = Vm {
-        load: load.clone(),
-        current: engine.current.clone(),
-        lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) },
-        config_version: Cell::new(0),
-        registry: engine.registry.clone(),
-        registry_version: Cell::new(0),
-        picks: engine.picks.clone(),
-    };
-    let (dir, schema) = (config::data_dir(), config::schema());
-    let init = json!({ "name": load.name, "entry": load.entry, "dir": dir, "schema": schema, "fields": fields() });
-    let declared = vm
-        .invoke(None, TIMEOUT, init)
-        .and_then(|v| serde_json::from_value(v).map_err(|e| Failed(format!("invalid extension declaration: {e}"))))
-        .map_err(|failure| match failure {
-            Failed(msg) => msg,
-            Cancelled => "cancelled".into(),
-        });
+    let effects = Effects::Apply(engine.picks.clone());
+    let (vm, declared) = Vm::load(load.clone(), engine.current.clone(), engine.registry.clone(), effects);
     let (jobs, queue) = mpsc::channel::<Job>();
     engine.loaded(&load, jobs, declared);
     drop(loading);
@@ -876,6 +908,78 @@ fn run_vm(engine: Arc<Engine>, load: Arc<Load>, loading: mpsc::Sender<()>) {
         job(&vm);
         engine.answered(&load);
     }
+}
+
+/// `luacast try`: loads one extension, runs one search as the launcher would, and prints the rows, and
+/// the effects in place of applying them. True when nothing was wrong. It runs without the launcher, on
+/// a temporary data folder with a copy of the extension's store.
+pub fn try_file(file: &str, query: &str) -> bool {
+    let mut entry = std::path::absolute(file).unwrap_or_else(|_| file.into());
+    if entry.is_dir() {
+        entry.push("init.lua");
+    }
+    let root = if entry.ends_with("init.lua") { entry.parent().unwrap() } else { &entry };
+    let name = root.file_name().unwrap_or_default().to_string_lossy().into_owned();
+
+    // Reads the user's config before the folder changes.
+    config::get();
+    let store = format!("data/{}.json", name.trim_end_matches(".lua"));
+    let (user, dir) = (config::data_dir(), std::env::temp_dir().join(format!("luacast-try-{}", std::process::id())));
+    _ = std::fs::create_dir_all(dir.join("data"));
+    _ = std::fs::copy(user.join(&store), dir.join(&store));
+    // No other thread runs yet.
+    unsafe { std::env::set_var("LUACAST_DATA_DIR", &dir) };
+
+    let load = Arc::new(Load::new(&name, "user", entry, false));
+    let (watched, folder) = (load.clone(), dir.clone());
+    thread::spawn(move || {
+        while !watched.stuck() {
+            thread::sleep(TICK);
+        }
+        println!("{}", json!({ "rows": [], "effects": [] }));
+        eprintln!("Error in {}: not responding, stuck in one long call such as `string.find`", watched.name);
+        _ = std::fs::remove_dir_all(folder);
+        std::process::exit(1);
+    });
+
+    let effects = Effects::Keep(RefCell::default());
+    let (vm, declared) = Vm::load(load, Arc::default(), Arc::new(Registry::new()), effects);
+    let mut errors: Vec<String> = declared.iter().filter_map(|d| d.warning.clone()).collect();
+    let rows = declared.and_then(|declared| search_once(&vm, &declared, query));
+    let Effects::Keep(kept) = &vm.effects else { unreachable!() };
+    let (warnings, effects): (Vec<_>, Vec<_>) = kept.take().into_iter().partition(|e| e["kind"] == "warning");
+    errors.extend(warnings.iter().filter_map(|w| Some(w["message"].as_str()?.into())));
+    let rows = rows.unwrap_or_else(|error| {
+        errors.push(error);
+        Vec::new()
+    });
+    println!("{}", serde_json::to_string_pretty(&json!({ "rows": rows, "effects": effects })).unwrap());
+    for error in &errors {
+        eprintln!("Error in {name}: {error}");
+    }
+    _ = std::fs::remove_dir_all(dir);
+    errors.is_empty()
+}
+
+fn search_once(vm: &Vm, declared: &Declared, query: &str) -> Result<Vec<snapshot::Row>, String> {
+    if declared.loaded {
+        serde_json::from_value::<Loaded>(vm.invoke(None, TIMEOUT, json!({ "op": "loaded" }))?)
+            .map_err(|e| e.to_string())?;
+    }
+    let mut query = query.to_string();
+    if declared.query {
+        let started = Instant::now();
+        let rewritten = vm.invoke(None, TIMEOUT, json!({ "op": "query", "query": query }))?;
+        if started.elapsed() > QUERY_WAIT {
+            return Err(format!("`query` took {:.0?}, and a search waits {QUERY_WAIT:?} for it", started.elapsed()));
+        }
+        query = rewritten.as_str().map_or(query, Into::into);
+    }
+    let Some(search) = declared.search(&query, true) else {
+        let why = if declared.keyword_only { "without its keyword" } else { "with nothing typed" };
+        return Err(format!("`search` is not called {why}: {query:?}, keywords {:?}", declared.keywords));
+    };
+    serde_json::from_value(vm.invoke(None, TIMEOUT, search)?).map_err(|e| e.to_string())
 }
 
 fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
