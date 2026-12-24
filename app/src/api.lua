@@ -420,6 +420,19 @@ luacast = api
 -- when `loose` is true.
 api.match = sys.match
 
+-- How `query` matches a command: by its `title` and `phrases` as `match` does, or by one of `names`, what it is
+-- called in another language. An app or a System Settings pane counts up to 49 by such a name and lists first, so
+-- a command counts up to 48. Under 40 the query fits only in the wrong keyboard layout, as `dl` fits 이모지, and
+-- a command counts 19, under every other match.
+function api.match_names(query, title, names, phrases)
+  local best = api.match(query, title, phrases)
+  for _, name in ipairs(names or {}) do
+    local score = api.match(query, name)
+    if score then best = math.max(best or 0, score < 40 and 19 or math.min(score, 48)) end
+  end
+  return best
+end
+
 -- A file that cannot be read or parsed is an error, so `set` never writes over it.
 local store = api.dir .. "/data/" .. name:gsub("%.lua$", "") .. ".json"
 local store_cache, store_mtime, store_size = nil, nil, nil
@@ -635,11 +648,11 @@ local function search(query, ctx, found)
   return rows
 end
 
--- The row that opens the view, listed when the root search matches the view's title.
+-- The row that opens the view, listed when the root search matches the view's title or one of its `names`.
 local view = type(module.view) == "table" and module.view or nil
 local function opens_view(action) return type(action) == "table" and action.open == name end
 local function commands(query)
-  local score = view and query ~= "" and api.match(query, view.title)
+  local score = view and query ~= "" and api.match_names(query, view.title, view.names)
   if not score then return {} end
   local open = { title = view.title, primary = "Open Command", score = score, keep_open = true, run = function()
     effects[#effects + 1] = { kind = "open_view", source = name }

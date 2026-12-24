@@ -27,13 +27,13 @@ return {
     if update and update.state ~= "ready" and os.time() - asked >= 3600 then check() end
     if update and update.state == "ready" then
       local score = q == "" and 0 or utf8.len(q) ~= 1
-        and (luacast.match(q, "Restart to Update") or luacast.match(q, "Check for Updates"))
+        and (luacast.match(q, "Restart to Update") or luacast.match_names(q, "Check for Updates", { "업데이트 확인" }))
       return score and { {
         title = "Restart to Update", subtitle = "luacast " .. update.version .. " is ready", button = "Restart to update",
         primary = "Restart", run = luacast.update.restart, keep_open = true, learn = false, score = score,
       } } or {}
     end
-    local score = (utf8.len(q) or 0) > 1 and luacast.match(q, "Check for Updates")
+    local score = (utf8.len(q) or 0) > 1 and luacast.match_names(q, "Check for Updates", { "업데이트 확인" })
     if not score then return {} end
     return { {
       title = "Check for Updates", subtitle = update and says[update.state](update) or "luacast",

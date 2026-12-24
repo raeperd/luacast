@@ -155,7 +155,10 @@ return {
     luacast.fs.mkdir(luacast.dir .. "/clipboard")
     luacast.exec("/bin/chmod", { "-R", "go=", file, luacast.dir .. "/clipboard" })
   end,
-  view = { title = "Clipboard History", layout = "detail", filters = { "All Types", "Text", "Files", "Images" } },
+  view = {
+    title = "Clipboard History", names = { "클립보드 기록" }, layout = "detail",
+    filters = { "All Types", "Text", "Files", "Images" },
+  },
 
   search = function(q, ctx)
     if luacast.config.clipboard_history == false then return {} end

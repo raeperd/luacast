@@ -15,6 +15,7 @@ A minimal launcher for macOS. Bring your own features.
 - Calculate, and convert units, currencies and time zones
 - Search emoji, clipboard history and files
 - Open System Settings panes, by their English or Korean names, lock the screen and uninstall apps
+- Find its own commands by Korean names too, such as 클립보드 for Clipboard History
 - Open a web address in the browser, or search the web: the last row of every search, or a first word such as `g`, `nv` (Naver) or `tr` (translate). `"web_searches"` in the config file sets the sites, and `"disabled": ["web"]` turns it off
 - Update itself: a new release downloads in the background, and the search bar then offers Restart to update
 
@@ -140,6 +141,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.extensions()` | Lists loaded, errored and disabled extensions | A list of `{ name, source, path, keywords, view, status, load_ms, error }` tables |
 | `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped, and nothing is written while the file does not parse | The key's value, or nil |
 | `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 45 every word of a query of several words starting a word of `name`, in order, with other words allowed between (`vol up` for Turn Volume Up), 40 anywhere inside, 30 one typo (a dropped, extra or wrong letter, or two letters swapped) away from the start of the name or of a word, 20 its letters in order, or nil. 30 and 20 count only when `loose` is `true`, and 30 only for an ASCII query of 5 letters or more whose first letter is right. A last Hangul syllable still being typed matches too, one tier lower: 80, 60, 55, or 20 only when `loose` is `true`. So does a query of 2 keys or more typed in the wrong layout, 2-set Korean for QWERTY or back (`zkzk` for 카카, `ㅡ먀ㅣ` for mail), under 40 and above a typo: 39 the whole name, 38 its start, 37 the start of a word, 36 the start of a word in `phrases`, 35 the words' initials or its several words, 34 anywhere inside (only when `loose` is `true`), and never as a typo or letters in order |
+| `luacast.match_names(query, title, names, phrases)` | Scores a command by its `title` and `phrases` as `match` does, and by a list of `names`, what it is called in other languages | As `match`, but a match in `names` counts 48 at most, under an app found by its localized name, and 19 when it is typed in the wrong layout |
 | `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |
 | `luacast.store.set(key, value)` | Atomically saves a value there. nil removes the key | Nothing |
 | `luacast.store.update(key, fn)` | Calls `fn(current)` and atomically saves its return value | The new value |

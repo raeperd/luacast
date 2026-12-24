@@ -30,36 +30,41 @@ local function toggle_hidden_files()
 end
 
 local events = 'tell application "System Events" to '
--- { name, extra search words, command or function, ask confirmation? }
+-- { name, extra search words, Korean names, command or function, ask confirmation? }
+-- The Korean names are made of the words macOS 26 uses, so Restart is 재시동.
 local actions = {
-  { "Lock Screen", "", osa(events .. 'keystroke "q" using {control down, command down}') },
-  { "Sleep", "", { "/usr/bin/pmset", "sleepnow" } },
-  { "Sleep Displays", "screen monitor", { "/usr/bin/pmset", "displaysleepnow" } },
-  { "Restart", "reboot", osa(events .. "restart"), true },
-  { "Shut Down", "shutdown power off", osa(events .. "shut down"), true },
-  { "Log Out", "logout sign out", osa(events .. "log out"), true },
-  { "Show Screen Saver", "", function() luacast.open("/System/Library/CoreServices/ScreenSaverEngine.app") end },
-  { "Play / Pause", "media music resume", function() luacast.media_key("play_pause") end },
-  { "Next Track", "media music skip", function() luacast.media_key("next") end },
-  { "Previous Track", "media music", function() luacast.media_key("previous") end },
-  { "Toggle Mute", "volume sound", osa("set volume output muted not (output muted of (get volume settings))") },
-  { "Turn Volume Up", "sound louder", volume(function(now) return (now // 5 + 1) * 5 end) },
-  { "Turn Volume Down", "sound quieter", volume(function(now) return ((now + 4) // 5 - 1) * 5 end) },
-  { "Toggle System Appearance", "dark mode light theme",
+  { "Lock Screen", "", { "화면 잠금", "잠금 화면" }, osa(events .. 'keystroke "q" using {control down, command down}') },
+  { "Sleep", "", { "잠자기" }, { "/usr/bin/pmset", "sleepnow" } },
+  { "Sleep Displays", "screen monitor", { "디스플레이 잠자기" }, { "/usr/bin/pmset", "displaysleepnow" } },
+  { "Restart", "reboot", { "재시동" }, osa(events .. "restart"), true },
+  { "Shut Down", "shutdown power off", { "시스템 종료" }, osa(events .. "shut down"), true },
+  { "Log Out", "logout sign out", { "로그아웃" }, osa(events .. "log out"), true },
+  { "Show Screen Saver", "", { "화면 보호기 시작" },
+    function() luacast.open("/System/Library/CoreServices/ScreenSaverEngine.app") end },
+  { "Play / Pause", "media music resume", { "재생/일시 정지" }, function() luacast.media_key("play_pause") end },
+  { "Next Track", "media music skip", { "다음 트랙" }, function() luacast.media_key("next") end },
+  { "Previous Track", "media music", { "이전 트랙" }, function() luacast.media_key("previous") end },
+  { "Toggle Mute", "volume sound", { "음소거", "소리 끔" },
+    osa("set volume output muted not (output muted of (get volume settings))") },
+  { "Turn Volume Up", "sound louder", { "음량 높이기" }, volume(function(now) return (now // 5 + 1) * 5 end) },
+  { "Turn Volume Down", "sound quieter", { "음량 낮추기" }, volume(function(now) return ((now + 4) // 5 - 1) * 5 end) },
+  { "Toggle System Appearance", "dark mode light theme", { "화면 모드", "다크 모드" },
     osa(events .. "tell appearance preferences to set dark mode to not dark mode") },
-  { "Hide All Apps Except Frontmost", "others",
+  { "Hide All Apps Except Frontmost", "others", { "기타 가리기" },
     osa(events .. "set visible of every process whose visible is true and frontmost is false to false") },
-  { "Unhide All Hidden Apps", "show",
+  { "Unhide All Hidden Apps", "show", { "모두 보기" },
     osa(events .. "set visible of every process whose background only is false and visible is false to true") },
-  { "Quit All Applications", "close apps", quit_all, true },
-  { "Open Trash", "bin", function() luacast.open(luacast.fs.expand("~/.Trash")) end },
-  { "Empty Trash", "bin", osa('tell application "Finder" to empty trash'), true },
-  { "Eject All Disks", "unmount drives volumes",
+  { "Quit All Applications", "close apps", { "모든 앱 종료" }, quit_all, true },
+  { "Open Trash", "bin", { "휴지통 열기" }, function() luacast.open(luacast.fs.expand("~/.Trash")) end },
+  { "Empty Trash", "bin", { "휴지통 비우기" }, osa('tell application "Finder" to empty trash'), true },
+  { "Eject All Disks", "unmount drives volumes", { "모두 추출" },
     osa('tell application "Finder" to eject (every disk whose ejectable is true and local volume is true)') },
-  { "Toggle Hidden Files", "dotfiles finder show", toggle_hidden_files },
+  { "Toggle Hidden Files", "dotfiles finder show", { "가려진 파일 보기" }, toggle_hidden_files },
 }
 for _, level in ipairs({ 0, 25, 50, 75, 100 }) do
-  actions[#actions + 1] = { "Set Volume to " .. level .. "%", "sound", osa("set volume output volume " .. level) }
+  actions[#actions + 1] = {
+    "Set Volume to " .. level .. "%", "sound", { "음량 " .. level .. "%" }, osa("set volume output volume " .. level),
+  }
 end
 
 return {
@@ -68,9 +73,9 @@ return {
     if #q < 2 then return {} end
     local rows = {}
     for _, action in ipairs(actions) do
-      local score = luacast.match(q, action[1], { action[2] })
+      local score = luacast.match_names(q, action[1], action[3], { action[2] })
       if score then
-        local name, _, command, ask = table.unpack(action)
+        local name, _, _, command, ask = table.unpack(action)
         rows[#rows + 1] = {
           title = name, subtitle = "System Action", primary = "Run System Action", score = score,
           run = function()
