@@ -180,11 +180,14 @@ impl<'a> Launch<'a> {
         // A hotkey that failed to register keeps its error where "Ready" would be: the failure is
         // one status, and the "Ready" it stands in for the next.
         // One stuck extension holds "Ready" back for six seconds, and its own status then takes its place.
+        // The error of an extension that did not load stays there too, after one status for each extension.
+        let loads = self.bundled.len() as u64 + 1;
         // macOS checks a program it has not run before, for seconds when tests start several at once.
         launcher.wait_within(Duration::from_secs(30), "the extensions to load", |s| {
             s.status == "Ready"
                 || s.status.ends_with(" is not responding")
                 || s.status.starts_with("Error in config: hotkey") && s.status_events > 1
+                || s.status.starts_with("Error in ") && s.status_events > loads
         });
         launcher
     }

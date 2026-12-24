@@ -108,7 +108,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 
 ### The `luacast` table
 
-A global in every extension, beside Lua 5.4's standard library. An error raised in `search` or in a row's `run` shows in the launcher's status bar.
+A global in every extension, beside Lua 5.4's standard library. An error raised in `search` or in a row's `run` shows in the launcher's status bar with your file and line, and so does a field that is not listed here, such as `subtitel`.
 
 | Name | What it does | Returns |
 | --- | --- | --- |
