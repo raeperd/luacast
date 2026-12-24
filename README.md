@@ -15,7 +15,7 @@ A minimal launcher for macOS. Bring your own features.
 - Calculate, and convert units, currencies and time zones
 - Search emoji, clipboard history and files
 - Open System Settings panes, by their English or Korean names, lock the screen and uninstall apps
-- Open a web address in the browser
+- Open a web address in the browser, or search the web: the last row of every search, or a first word such as `g`, `nv` (Naver) or `tr` (translate). `"web_searches"` in the config file sets the sites, and `"disabled": ["web"]` turns it off
 - Update itself: a new release downloads in the background, and the search bar then offers Restart to update
 
 ## Opening it with Command+Space
@@ -93,7 +93,7 @@ A table with `search`, `query` or both. Every other field is optional. A call is
 | `subtitle` | Smaller text under the title |
 | `icon` | The path of an image or an app, absolute or from the file's folder. A folder's `icon.svg` is the icon of its rows that name none |
 | `id` | A string or number that names the row when luacast learns which row you ran for what you typed. Set it when the title changes, repeats or is private. The title when left out |
-| `score` | Where the row ranks among every extension's rows, highest first. 50 when left out |
+| `score` | Where the row ranks among every extension's rows, highest first. 50 when left out. Under 0 is a last resort: the row is listed only once every extension has answered, and a `"run"` hotkey never runs it |
 | `run` | A function to call |
 | `url` | A path or URL to open, as `luacast.open` does |
 | `copy` | Text to copy |

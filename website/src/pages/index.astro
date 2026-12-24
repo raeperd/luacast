@@ -38,7 +38,7 @@ const leftOut = [
       ["Window manager.", "Keep the one you already use."],
       ["Snippets.", "Keep your text expander."],
       ["Notes.", "Use your editor. An extension can append a line to a Markdown file."],
-      ["Quicklinks.", "A few lines of Lua: a keyword, and a row with a url."],
+      ["Quicklinks.", "Name a site in \"web_searches\", and its first word searches it."],
     ],
     after: "Write back the ones you miss, the way you want them.",
   },
@@ -90,6 +90,7 @@ const settings: [string, string[], string?][] = [
   ["learn_picks", ["true", "false"], "Ranks the row you ran for a search higher the next time you type it."],
   ["skin_tone", [`"light"`, `"medium-light"`, `"medium"`, `"medium-dark"`, `"dark"`], "For emoji. It has no default."],
   ["files_in_launcher", ["false", "true"], "Lists files in every search, not only after <code>file</code>."],
+  ["web_searches", ["{ … }"], `First words and the site each searches: <code class="whitespace-normal">{ "*": "https://duckduckgo.com/?q=%s", "yt": "https://www.youtube.com/results?search_query=%s" }</code>. <code>*</code> is the last row of every search. Yours replace the built-in <code>*</code>, <code>g</code>, <code>nv</code> and <code>tr</code>.`],
   ["number_format", [`"1,234.56"`, `"1.234,56"`], "How the calculator writes a result."],
 ];
 // What make run needs, each with how to check for it and where to get it. The app it builds
