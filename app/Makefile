@@ -68,7 +68,7 @@ fmt:
 # one at a time under a lock shared by every checkout, taken after compiling.
 test: | $(TARGET)
 	cargo test --no-run --test '$(or $(NAME),*)'
-	$(if $(DESKTOP),LUACAST_DESKTOP=1) lockf -k /tmp/1search-e2e.lock cargo test --test '$(or $(NAME),*)' -- --test-threads=1 $(if $(DESKTOP),--include-ignored) $(FILTER)
+	$(if $(DESKTOP),LUACAST_DESKTOP=1) lockf -k /tmp/1search-e2e.lock cargo test --no-fail-fast --test '$(or $(NAME),*)' -- --test-threads=1 $(if $(DESKTOP),--include-ignored) $(FILTER)
 
 # Opens the launcher without a window, sends it the control commands in DO, and draws it to
 # target/shot.png with its element tree in target/shot.json: make shot DO="'type cal' 'key cmd+k'"

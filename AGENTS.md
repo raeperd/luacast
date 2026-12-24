@@ -8,7 +8,7 @@ A change is ready when these pass:
 
 - `make lint`: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
 - `make test NAME=<name>`, for each test file `app/tests/<name>.rs` you touched. `FILTER=<filter>` goes to cargo test. It starts the real app headless, so it takes no focus. It waits for a machine-wide lock, because the tests share the system clipboard. Every run holds that lock while other checkouts wait, so run a file once, and again only after you change the code it covers.
-- `make test NAME=<name> DESKTOP=1`, when you touched a test marked `#[ignore = "needs the desktop"]` or the code it covers: focus, global shortcuts, pasting, the window's place and size, running apps and quitting. It opens real windows, presses keys and takes the focus of whoever is at this Mac, and needs an unlocked screen, so ask before you run it.
+- `make test NAME=<name> DESKTOP=1`, when you touched a test marked `#[ignore = "needs the desktop"]` or the code it covers: focus, global shortcuts, pasting, the window's place and size, running apps and quitting. It opens real windows, presses keys and takes the focus of whoever is at this Mac, and needs an unlocked screen, so ask before you run it. The `test` job in CI runs every test this way on GitHub's Mac, so on a pull request read its result instead.
 
 While you change what the window draws, look at it with `make shot DO="'type cal' 'key cmd+k'"`, then Read `app/target/shot.png`. It opens the launcher without a window or the lock, sends it the control commands in `DO` (`Launcher::control` in `app/src/main.rs` lists them), and writes the element tree to `app/target/shot.json`.
 
