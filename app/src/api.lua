@@ -624,6 +624,7 @@ local function search(query, ctx, found)
       primary = type(item.primary) == "string" and item.primary or nil,
       section = type(item.section) == "string" and item.section or nil,
       shortcut = type(item.shortcut) == "string" and item.shortcut or nil,
+      button = type(item.button) == "string" and item.button or nil,
       glyph = type(item.glyph) == "string" and item.glyph or nil,
       detail = type(item.detail) == "table" and {
         image = type(item.detail.image) == "string" and item.detail.image or nil,

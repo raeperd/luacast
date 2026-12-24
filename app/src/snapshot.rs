@@ -34,6 +34,9 @@ pub struct Snapshot {
     pub actions_hint: bool,
     /// The bottom bar's text on the left.
     pub bar: String,
+    /// The button in the empty search bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<String>,
     /// What the bottom bar says Enter does.
     pub enter_hint: Option<String>,
     pub scale: f32,
@@ -126,6 +129,9 @@ pub struct Row {
     pub shortcut: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Detail>,
+    /// Text of a button that runs the row, at the end of the search bar while nothing is typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<String>,
     /// A character or two drawn large in place of the icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glyph: Option<String>,

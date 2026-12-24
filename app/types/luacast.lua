@@ -36,6 +36,7 @@
 ---@field actions? LuacastAction[] Extra actions shown in the `⌘K` menu.
 ---@field primary? string What Enter does, such as `"Paste"`, shown beside ↵ in the bottom bar; without it the bar leaves ↵ out.
 ---@field detail? LuacastDetail What a `"detail"` view's pane shows while the row is selected.
+---@field button? string Text of a button that runs the row, at the end of the search bar while nothing is typed. For a row the extension's `empty` search returns.
 ---@field glyph? string A character or two, such as an emoji, drawn large in place of the icon and in a grid cell.
 ---@field shortcut? string Keys shown at the row's end, written as the config writes a hotkey (e.g. `"cmd+shift+v"`). Only shown: the row does not bind them.
 ---@field section? string In a view, the header above this row and the rows after it that share it.

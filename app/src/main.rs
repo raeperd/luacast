@@ -637,6 +637,24 @@ impl Launcher {
         }
     }
 
+    /// The row whose `button` the empty search bar shows, and the button's text.
+    fn button(&self) -> Option<(usize, &str)> {
+        let page = self.recording.is_some() || self.trying.is_some();
+        if self.stale || page || self.view.is_some() || !self.typed().is_empty() {
+            return None;
+        }
+        self.rows.iter().enumerate().find_map(|(i, r)| Some((i, r.button.as_deref()?)))
+    }
+
+    fn press_button(&mut self) {
+        if let Some((row, _)) = self.button() {
+            self.selected = row;
+            // The list shows what comes of it, such as an error or a question to confirm.
+            self.set_expanded(true);
+            self.perform(0);
+        }
+    }
+
     fn scale(&self) -> f32 {
         self.placed.as_ref().map_or(1., |p| p.scale)
     }
@@ -935,7 +953,7 @@ impl Launcher {
         let (name, arg) = command.split_once(' ').unwrap_or((command, ""));
         let bad = || println!("bad control argument: {command}");
         match name {
-            "commit" | "next" | "enter" | "toggle" | "snapshot" | "capture" if !arg.is_empty() => bad(),
+            "commit" | "next" | "enter" | "toggle" | "button" | "snapshot" | "capture" if !arg.is_empty() => bad(),
             "type" => self.input.replace_text(arg),
             "compose" => _ = self.input.ime(&Ime::Preedit(arg.into(), None, Vec::new())),
             "commit" => _ = self.input.finish_composition(),
@@ -952,6 +970,7 @@ impl Launcher {
                 _ => bad(),
             },
             "toggle" => self.toggle(),
+            "button" => self.press_button(),
             "set" => {
                 let (k, v) = arg.split_once(' ').unwrap_or((arg, ""));
                 config::set(k, serde_json::from_str::<Value>(v).unwrap_or_else(|_| Value::String(v.into())));
@@ -1011,6 +1030,7 @@ impl Launcher {
             trying: self.trying.as_ref().map(|s| s.keycaps().concat()),
             actions_hint: !self.stale && self.actions().is_some(),
             bar: self.bar().0,
+            button: self.button().map(|(_, text)| text.into()),
             enter_hint: self.bar().1.map(Into::into),
             scale: self.scale(),
             expanded: self.expanded,
@@ -1315,6 +1335,10 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         let open = |l: &mut Launcher| l.filter_menu = l.view.as_ref().map(|v| v.spec.filter);
         let dropdown = row().h(28.).px(10.).gap(6.).radius(8.).border(1., rule).center_y().on_press(open);
         bar = bar.child(dropdown.child(label(chosen, normal, fg)).child(label("⌄", normal, muted)));
+    }
+    if let Some((_, button)) = launcher.button() {
+        let pill = row().h(28.).px(10.).radius(8.).border(1., rule).center_y().on_press(Launcher::press_button);
+        bar = bar.child(pill.child(label(button, small, fg)));
     }
     if cfg.drag_to_move {
         bar = bar.window_drag();
