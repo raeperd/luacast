@@ -6,15 +6,16 @@ use std::ptr::{self, NonNull};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
+use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard,
     NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSScreen, NSWindow,
 };
 use objc2_core_foundation::{CFRetained, CFType};
-use objc2_foundation::{NSArray, NSData, NSDictionary, NSPoint, NSString, NSURL};
+use objc2_core_graphics::CGImage;
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSPoint, NSString, NSURL};
 use rune::{DisplayId, DisplayTarget, OverlayPlacement};
 use serde_json::{Value, json};
 
@@ -32,6 +33,19 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn PushSymbolicHotKeyMode(options: u32) -> *mut c_void;
     fn PopSymbolicHotKeyMode(token: *mut c_void);
+}
+
+#[link(name = "ImageIO", kind = "framework")]
+unsafe extern "C" {
+    static kCGImageSourceCreateThumbnailFromImageAlways: &'static NSString;
+    static kCGImageSourceCreateThumbnailWithTransform: &'static NSString;
+    static kCGImageSourceThumbnailMaxPixelSize: &'static NSString;
+    fn CGImageSourceCreateWithURL(url: &NSURL, options: *const c_void) -> *mut CFType;
+    fn CGImageSourceCreateThumbnailAtIndex(
+        source: &CFType,
+        index: usize,
+        options: &NSDictionary<NSString, NSNumber>,
+    ) -> *mut CGImage;
 }
 
 /// While it lives, macOS's and other apps' hotkeys reach the launcher as plain keys. macOS allows
@@ -182,6 +196,27 @@ fn read_pasteboard(pb: &NSPasteboard) -> Option<Value> {
     std::fs::write(&file, bytes).ok()?;
     let size = json!({ "width": img.pixelsWide(), "height": img.pixelsHigh() });
     Some(json!({ "text": file.display().to_string(), "kind": "image", "size": size }))
+}
+
+/// The picture in a file as a PNG no larger than `px` pixels a side, turned the way it was taken.
+pub fn thumbnail(path: &str, px: usize) -> Option<Vec<u8>> {
+    autoreleasepool(|_| unsafe {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+        let source = CFRetained::from_raw(NonNull::new(CGImageSourceCreateWithURL(&url, ptr::null()))?);
+        let options = NSDictionary::from_retained_objects(
+            &[
+                // Without it, a smaller thumbnail the camera left in the file is returned as it is.
+                kCGImageSourceCreateThumbnailFromImageAlways,
+                kCGImageSourceCreateThumbnailWithTransform,
+                kCGImageSourceThumbnailMaxPixelSize,
+            ],
+            &[NSNumber::new_bool(true), NSNumber::new_bool(true), NSNumber::new_usize(px)],
+        );
+        let picture = NonNull::new(CGImageSourceCreateThumbnailAtIndex(&source, 0, &options))?;
+        let picture = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &CFRetained::from_raw(picture));
+        let png = picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())?;
+        Some(png.to_vec())
+    })
 }
 
 pub fn open_spotlight_shortcuts() {
