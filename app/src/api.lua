@@ -383,6 +383,7 @@ local api = {
   update = {
     state = function() return clone_val(current_update) end,
     check = function() effects[#effects + 1] = { kind = "check_update" } end,
+    restart = function() effects[#effects + 1] = { kind = "restart_to_update" } end,
   },
   running = sys.running_apps,
   quit = sys.quit,

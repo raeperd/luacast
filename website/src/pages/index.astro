@@ -368,10 +368,10 @@ const help = "grid gap-x-12 gap-y-1 border-b border-rule py-3 sm:grid-cols-[13re
                   <dt class="font-medium">Quit</dt>
                   <dd class="max-w-[46ch] text-soft">Type <code>quit</code> in the launcher and pick Quit luacast.</dd>
                 </div>
-                <!-- The row opens the latest release's page, and nothing in the app replaces the app. -->
+                <!-- A build from source has no Developer ID signature to check a release against. -->
                 <div class={help}>
                   <dt class="font-medium">Update</dt>
-                  <dd class="max-w-[46ch] text-soft">Type <code>update</code> and pick Check for Updates. It opens the latest release on GitHub: luacast does not update itself.</dd>
+                  <dd class="max-w-[46ch] text-soft">luacast looks for a release on GitHub at most once an hour and downloads it. Click Restart to update in the search bar, or type <code>update</code> and pick Restart to Update. A build from source does not update itself.</dd>
                 </div>
                 <!-- Unasked, the app writes inside ~/.luacast and one file outside it: the LaunchAgent
                      that Launch at Login: On adds to ~/Library/LaunchAgents, and Off deletes. -->
