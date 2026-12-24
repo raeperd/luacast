@@ -71,6 +71,20 @@ struct PendingConfirm {
     keep_open: bool,
 }
 
+/// An Enter pressed later than this before its row could run is forgotten: by then the user has moved on.
+const EARLY_ENTER: Duration = Duration::from_secs(1);
+
+/// An Enter this soon after a search's first rows is not a choice among them: nobody reads that fast.
+const UNREAD: Duration = Duration::from_millis(150);
+
+/// An Enter pressed before the user could see the search's rows. It waits for the search to finish,
+/// as the first rows to arrive may still move down.
+struct EarlyEnter {
+    at: Instant,
+    /// The row's source and title when the user saw the one they meant; otherwise the top row is meant.
+    row: Option<(String, String)>,
+}
+
 /// An extension's view, open in place of the root search.
 struct OpenView {
     spec: snapshot::View,
@@ -126,6 +140,12 @@ struct Launcher {
     /// `rows` are the previous query's, left on screen until the new search finds its first rows,
     /// so typing does not flash an empty list. They cannot be run.
     stale: bool,
+    /// The `stale` rows are from the same search, which `refresh` does again.
+    refreshing: bool,
+    /// An arrow was pressed since the search started, so Enter does not mean the top row, even if no
+    /// row was there to move to.
+    moved: bool,
+    early_enter: Option<EarlyEnter>,
     selected: usize,
     menu: Option<usize>,
     confirming: Option<PendingConfirm>,
@@ -189,6 +209,9 @@ fn main() {
             settled_ms: None,
             rows: Vec::new(),
             stale: false,
+            refreshing: false,
+            moved: false,
+            early_enter: None,
             selected: 0,
             menu: None,
             confirming: None,
@@ -429,7 +452,7 @@ impl Launcher {
     }
 
     fn on_focus(&mut self, focused: bool, _: &mut Tx) {
-        self.active = focused;
+        (self.active, self.early_enter) = (focused, None);
         if focused && self.welcome && self.recording.is_none() && config::get().hotkey.is_none() {
             self.start_recording(None);
         }
@@ -520,6 +543,9 @@ impl Launcher {
                     let same = |r: &Row| r.source == src && if stale { r.title == title } else { r.id == id };
                     self.selected = self.rows.iter().position(same).unwrap_or(0);
                 }
+                if !self.searching {
+                    self.run_early_enter();
+                }
             }
             Event::Status(seq, msg) if seq.is_none_or(|s| self.engine.is_current(s)) => {
                 let msg = match &self.hotkey_error {
@@ -583,6 +609,7 @@ impl Launcher {
         (self.selected, self.menu, self.confirming, self.searched, self.searching, self.stale) =
             (0, None, None, query, true, true);
         (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
+        (self.refreshing, self.moved, self.early_enter) = (false, false, None);
         if !self.rows.is_empty() {
             self.show_top();
         }
@@ -603,9 +630,10 @@ impl Launcher {
 
     /// Searches for the same text again, and keeps the selected row selected.
     fn refresh(&mut self) {
-        let selected = self.selected;
+        let (selected, moved, early_enter) = (self.selected, self.moved, self.early_enter.take());
+        let refreshing = !self.stale || self.refreshing;
         self.search(self.typed());
-        self.selected = selected;
+        (self.selected, self.moved, self.early_enter, self.refreshing) = (selected, moved, early_enter, refreshing);
     }
 
     fn open_view(&mut self, source: &str) {
@@ -732,12 +760,14 @@ impl Launcher {
         }
         (self.menu, self.filter_menu, self.confirming, self.hidden_at, self.visible, self.welcome) =
             (None, None, None, Some(Instant::now()), false, false);
+        self.early_enter = None;
         self.me.hide();
         self.trying = None;
         self.stop_recording();
     }
 
     fn on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        self.early_enter = None;
         if self.recording.is_some() {
             if ev.key == Key::Escape && ev.mods == Mods::default() {
                 self.stop_recording();
@@ -770,6 +800,7 @@ impl Launcher {
         }
         let ctrl = |c| ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt && matches!(&ev.key, Key::Text(t) if t == c);
         let (down, up) = (ev.key == Key::Down || ctrl("n"), ev.key == Key::Up || ctrl("p"));
+        self.moved |= down || up || matches!(ev.key, Key::Left | Key::Right);
         let filters = self.view.as_ref().map_or(0, |v| v.spec.filters.len());
         if let Some(i) = self.filter_menu {
             match () {
@@ -875,7 +906,7 @@ impl Launcher {
     }
 
     fn select(&mut self, index: usize, tx: &mut Tx) {
-        (self.selected, self.menu) = (index, None);
+        (self.selected, self.menu, self.early_enter) = (index, None, None);
         let line = self.lines().into_iter().find_map(|l| match l {
             Line::Rows(r) if r.contains(&index) => Some(r.start),
             _ => None,
@@ -918,9 +949,19 @@ impl Launcher {
     }
 
     fn perform(&mut self, extra: usize) {
-        let Some(row) =
-            self.rows.get(self.selected).filter(|r| self.expanded && !self.stale && extra <= r.actions.len())
-        else {
+        self.early_enter = None;
+        let top = self.selected == 0 && !self.moved;
+        let read = |ms: f64| self.searched_at.elapsed().as_secs_f64() * 1000. - ms > UNREAD.as_millis() as f64;
+        if self.stale || self.searching && top && !self.first_row_ms.is_some_and(read) {
+            // An action was chosen from the previous row's list, so it is not kept.
+            if extra == 0 && self.expanded && (self.refreshing || top) {
+                let row = self.rows.get(self.selected).filter(|_| self.refreshing);
+                let row = row.map(|r| (r.source.clone(), r.title.clone()));
+                self.early_enter = Some(EarlyEnter { at: Instant::now(), row });
+            }
+            return;
+        }
+        let Some(row) = self.rows.get(self.selected).filter(|r| self.expanded && extra <= r.actions.len()) else {
             return;
         };
         let (keep_open, confirm) = if extra == 0 {
@@ -939,7 +980,29 @@ impl Launcher {
         self.execute(&source, id, extra, keep_open);
     }
 
+    fn run_early_enter(&mut self) {
+        let Some(enter) = self.early_enter.take().filter(|e| e.at.elapsed() < EARLY_ENTER) else { return };
+        if self.filter_menu.is_some() || self.recording.is_some() {
+            return;
+        }
+        let row = match enter.row {
+            Some((source, title)) => self.rows.iter().position(|r| r.source == source && r.title == title),
+            None => Some(0),
+        };
+        if let Some(row) = row {
+            self.selected = row;
+            self.perform(0);
+        }
+    }
+
     fn execute(&mut self, source: &str, id: usize, extra: usize, keep_open: bool) {
+        // Its files changed and it is loading again, after which `Event::Replaced` refreshes the rows.
+        if !self.engine.is_loaded(source) {
+            let row = self.rows.iter().find(|r| extra == 0 && r.source == source && r.id == id);
+            let row = row.map(|r| Some((r.source.clone(), r.title.clone())));
+            self.early_enter = row.map(|row| EarlyEnter { at: Instant::now(), row });
+            return;
+        }
         if let Some(row) = self.rows.iter().find(|r| extra == 0 && r.source == source && r.id == id) {
             self.engine.picked(&self.searched, row);
         }
