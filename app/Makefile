@@ -8,21 +8,22 @@ APP := dist/luacast.app
 SIGN = codesign --force $(if $(SIGN_KEYCHAIN),--timestamp --keychain "$(SIGN_KEYCHAIN)" --sign "Developer ID Application",--sign -)
 
 TARGET := $(or $(CARGO_TARGET_DIR),target)
+PROFILE := release
 
 .PHONY: build release run dev lint fmt test shot
 
 # A fresh worktree clones the newest worktree's target/ instead of compiling every dependency, then
-# cleans luacast in both profiles: cargo trusts file times, so the clone's luacast would pass as built.
+# cleans luacast in every profile: cargo trusts file times, so the clone's luacast would pass as built.
 $(TARGET):
 	src=$$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r w; do \
 	  stat -f '%m %N' "$$w/app/target/debug" 2>/dev/null; done | sort -rn | head -n 1 | cut -d ' ' -f 2-); \
-	[ -z "$$src" ] || { cp -c -R "$${src%/debug}" $(TARGET) && cargo clean -p luacast && cargo clean -p luacast --release; }
+	[ -z "$$src" ] || { cp -c -R "$${src%/debug}" $(TARGET) && cargo clean -p luacast && cargo clean -p luacast --release && cargo clean -p luacast --profile dist; }
 
 build: | $(TARGET)
-	cargo build --release
+	cargo build --profile $(PROFILE)
 	rm -rf $(APP) dist/icon.iconset
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources dist/icon.iconset
-	cp $(or $(CARGO_TARGET_DIR),target)/release/luacast $(APP)/Contents/MacOS/
+	cp $(TARGET)/$(PROFILE)/luacast $(APP)/Contents/MacOS/
 	cp -R extensions $(APP)/Contents/Resources/extensions
 	cp assets/Info.plist $(APP)/Contents/
 	plutil -replace CFBundleShortVersionString -string $(VERSION) $(APP)/Contents/Info.plist
@@ -37,14 +38,18 @@ build: | $(TARGET)
 	du -sh $(APP)
 
 # The image holds the app beside a link to /Applications, so installing is one drag in one window.
+# ULMO is LZMA, which macOS opens since 10.15; the app needs 11. It gets a step of its own, as `create` in
+# a compressed format leaves up to 3 MB of holes in the file, another amount each time.
+release: PROFILE := dist
 release: build
-	rm -rf dist/luacast.dmg dist/image
+	rm -rf dist/luacast.dmg dist/image dist/image.dmg
 	mkdir -p dist/image
 	cp -R $(APP) dist/image/
 	ln -s /Applications dist/image/Applications
-	hdiutil create -volname luacast -srcfolder dist/image -ov -format UDZO dist/luacast.dmg >/dev/null
+	hdiutil create -volname luacast -srcfolder dist/image -format UDRW dist/image.dmg >/dev/null
+	hdiutil convert dist/image.dmg -format ULMO -o dist/luacast.dmg >/dev/null
 	$(SIGN) dist/luacast.dmg
-	rm -rf dist/image
+	rm -rf dist/image dist/image.dmg
 	du -sh dist/luacast.dmg
 
 run: build
