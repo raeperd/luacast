@@ -7,6 +7,8 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
+use objc2::runtime::ProtocolObject;
+use objc2_foundation::{NSArray, NSString, NSURL, ns_string};
 use support::*;
 
 #[test]
@@ -340,12 +342,11 @@ fn deleting_a_colour_entry_deletes_its_swatch() {
 fn a_concealed_copy_is_not_recorded() {
     let _clipboard = SavedClipboard::save();
     let mut launcher = with_clipboard();
-    let script = r#"ObjC.import("AppKit");
-        const board = $.NSPasteboard.generalPasteboard;
-        board.clearContents;
-        board.setStringForType("luacast clip secret", $.NSPasteboardTypeString);
-        board.setStringForType("", "org.nspasteboard.ConcealedType");"#;
-    assert!(Command::new("osascript").args(["-l", "JavaScript", "-e", script]).output().unwrap().status.success());
+    on_clipboard(|board| {
+        board.clearContents();
+        board.setString_forType(ns_string!("luacast clip secret"), ns_string!("public.utf8-plain-text"));
+        board.setString_forType(ns_string!(""), ns_string!("org.nspasteboard.ConcealedType"));
+    });
     thread::sleep(Duration::from_secs(1));
     copy(&launcher, "luacast clip after");
     launcher.type_text("clip luacast clip");
@@ -427,17 +428,14 @@ fn copy_image(launcher: &Launcher) -> String {
 
 /// Copies files as Finder does, one file URL per pasteboard item, and waits for the recorder.
 fn copy_files(launcher: &Launcher, paths: &[&str]) {
-    let script = r#"ObjC.import("AppKit");
-        function run(paths) {
-            const board = $.NSPasteboard.generalPasteboard;
-            board.clearContents;
-            board.writeObjects($(paths.map(path => $.NSURL.fileURLWithPath(path))));
-            // A pasteboard can lose all but the first item once the app that wrote it quits.
-            delay(1);
-        }"#;
-    let status =
-        Command::new("osascript").args(["-l", "JavaScript", "-e", script]).args(paths).output().unwrap().status;
-    assert!(status.success());
+    let urls: Vec<_> = paths
+        .iter()
+        .map(|path| ProtocolObject::from_retained(NSURL::fileURLWithPath(&NSString::from_str(path))))
+        .collect();
+    assert!(on_clipboard(|board| {
+        board.clearContents();
+        board.writeObjects(&NSArray::from_retained_slice(&urls))
+    }));
     let text = paths.join("\n");
     wait_until(&format!("{text:?} to be recorded"), || newest(launcher).as_deref() == Some(text.as_str()));
 }

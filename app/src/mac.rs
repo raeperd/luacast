@@ -57,9 +57,17 @@ pub fn since_key_down() -> Duration {
     Duration::try_from_secs_f64(unsafe { CGEventSourceSecondsSinceLastEventType(0, 10) }).unwrap_or(Duration::MAX)
 }
 
+/// The system's clipboard, or the one LUACAST_PASTEBOARD names: each headless test has its own.
+fn pasteboard() -> Retained<NSPasteboard> {
+    match std::env::var("LUACAST_PASTEBOARD") {
+        Ok(name) => NSPasteboard::pasteboardWithName(&NSString::from_str(&name)),
+        Err(_) => NSPasteboard::generalPasteboard(),
+    }
+}
+
 pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
     autoreleasepool(|_| {
-        let pb = NSPasteboard::generalPasteboard();
+        let pb = pasteboard();
         pb.clearContents();
         match kind {
             Some("file") => {
@@ -124,9 +132,9 @@ pub fn media_key(code: isize) {
 /// when nobody wants it.
 pub fn watch_clipboard(copied: impl Fn(&dyn Fn() -> Option<Value>) + Send + 'static) {
     // Counted before the thread starts, or a copy made until then would pass as already seen.
-    let mut seen = NSPasteboard::generalPasteboard().changeCount();
+    let mut seen = pasteboard().changeCount();
     thread::spawn(move || {
-        let pb = NSPasteboard::generalPasteboard();
+        let pb = pasteboard();
         loop {
             thread::sleep(Duration::from_millis(500));
             let count = pb.changeCount();

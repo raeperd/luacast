@@ -3,6 +3,7 @@
 
 mod support;
 
+use std::fs::File;
 use std::process::Command;
 
 use support::*;
@@ -30,6 +31,7 @@ fn vol_lists_the_volume_actions() {
 
 #[test]
 fn set_volume_changes_the_output_volume() {
+    let _alone = the_volume_alone();
     let original = output_volume();
     let target = if original == 25 { 50 } else { 25 };
     let _restore = RestoreVolume(original);
@@ -44,6 +46,7 @@ fn set_volume_changes_the_output_volume() {
 
 #[test]
 fn turning_the_volume_up_and_down_moves_it_to_the_next_multiple_of_five() {
+    let _alone = the_volume_alone();
     let _restore = RestoreVolume(output_volume());
     let mut launcher = Launcher::start();
     launcher.install_bundled("system");
@@ -121,6 +124,13 @@ fn actions(query: &str) -> Vec<String> {
     let rows = launcher.results(query).rows;
     assert!(rows.iter().all(|row| row.subtitle == "System Action"), "{rows:?}");
     rows.into_iter().map(|row| row.title).collect()
+}
+
+/// Until it is dropped, no other test, of any checkout, changes this Mac's one volume.
+fn the_volume_alone() -> File {
+    let lock = File::create("/tmp/luacast-test-volume.lock").unwrap();
+    lock.lock().unwrap();
+    lock
 }
 
 fn output_volume() -> u32 {

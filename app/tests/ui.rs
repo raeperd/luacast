@@ -129,7 +129,7 @@ fn cmd_k_opens_the_action_menu_and_enter_performs_the_chosen_action() {
     launcher.wait_for("the second action", |s| s.menu == Some(1));
     launcher.send("key enter");
     launcher.wait_for("the launcher to hide", |s| !s.visible);
-    assert_eq!(clipboard(), "second");
+    wait_until("the second action's copy", || clipboard() == "second");
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn cmd_enter_performs_the_first_action() {
     set_clipboard("");
     launcher.send("key cmd+enter");
     launcher.wait_for("the launcher to hide", |s| !s.visible);
-    assert_eq!(clipboard(), "first");
+    wait_until("the first action's copy", || clipboard() == "first");
 }
 
 #[test]

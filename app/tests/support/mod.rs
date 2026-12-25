@@ -8,9 +8,14 @@
 use std::io::{BufRead, BufReader, Lines, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use objc2::rc::Retained;
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString};
+use objc2_foundation::{NSData, NSString};
 
 #[path = "../../src/snapshot.rs"]
 mod snapshot;
@@ -153,6 +158,7 @@ impl<'a> Launch<'a> {
         // Headless, the app has no window to take the focus with. `make test DESKTOP=1` opens it.
         if std::env::var_os("LUACAST_DESKTOP").is_none() {
             command.args(["--tree", "/dev/null", "--settle"]);
+            command.env("LUACAST_PASTEBOARD", on_clipboard(|board| board.name().to_string()));
         }
         if self.every_bundled {
             command.env("LUACAST_BUILTIN_DIR", Path::new(env!("CARGO_MANIFEST_DIR")).join("extensions"));
@@ -164,7 +170,8 @@ impl<'a> Launch<'a> {
         let mut launcher = Launcher { child, stdin, lines, home, opens: 0 };
         // A hotkey that failed to register keeps its error where "Ready" would be: the failure is
         // one status, and the "Ready" it stands in for the next.
-        launcher.wait_for("the extensions to load", |s| {
+        // macOS checks a program it has not run before, for seconds when tests start several at once.
+        launcher.wait_within(Duration::from_secs(30), "the extensions to load", |s| {
             s.status == "Ready" || s.status.starts_with("Error in config: hotkey") && s.status_events > 1
         });
         launcher
@@ -323,28 +330,57 @@ pub const RED_PNG: [u8; 73] = [
     185, 72, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
 
+/// The clipboard of the running test and its launchers. Each test has a thread, so each has its own.
+/// With `DESKTOP=1` it is the system's, the one that Cmd+V pastes from.
+pub fn on_clipboard<T>(work: impl FnOnce(&NSPasteboard) -> T) -> T {
+    thread_local! {
+        static BOARD: Board = Board(if std::env::var_os("LUACAST_DESKTOP").is_some() {
+            NSPasteboard::generalPasteboard()
+        } else {
+            // Not `pasteboardWithUniqueName`: tests that start together can get the same one.
+            let name = format!("luacast-test-{}-{:?}", std::process::id(), thread::current().id());
+            NSPasteboard::pasteboardWithName(&NSString::from_str(&name))
+        });
+    }
+    let _alone = PASTEBOARDS.lock();
+    BOARD.with(|board| work(&board.0))
+}
+
+/// AppKit crashes now and then when two threads use pasteboards, even different ones.
+static PASTEBOARDS: Mutex<()> = Mutex::new(());
+
+struct Board(Retained<NSPasteboard>);
+
+impl Drop for Board {
+    fn drop(&mut self) {
+        // A named pasteboard otherwise stays with its text until the user logs out.
+        if std::env::var_os("LUACAST_DESKTOP").is_none() {
+            let _alone = PASTEBOARDS.lock();
+            let () = unsafe { objc2::msg_send![&*self.0, releaseGlobally] };
+        }
+    }
+}
+
 /// Writes `RED_PNG` to `file` and puts it on the clipboard as PNG data; true when that worked.
 pub fn copy_png(file: &Path) -> bool {
     std::fs::write(file, RED_PNG).unwrap();
-    let script = r#"ObjC.import("AppKit");
-        function run([path]) {
-            const board = $.NSPasteboard.generalPasteboard;
-            board.clearContents;
-            board.setDataForType($.NSData.dataWithContentsOfFile(path), $.NSPasteboardTypePNG);
-            // Stays until the recorder has read the copy.
-            delay(1);
-        }"#;
-    Command::new("osascript").args(["-l", "JavaScript", "-e", script]).arg(file).output().unwrap().status.success()
+    on_clipboard(|board| {
+        board.clearContents();
+        board.setData_forType(Some(&NSData::with_bytes(&RED_PNG)), unsafe { NSPasteboardTypePNG })
+    })
 }
 
 pub fn clipboard() -> String {
-    String::from_utf8(Command::new("pbpaste").output().unwrap().stdout).unwrap()
+    on_clipboard(|board| board.stringForType(unsafe { NSPasteboardTypeString }))
+        .map(|text| text.to_string())
+        .unwrap_or_default()
 }
 
 pub fn set_clipboard(text: &str) {
-    let mut copy = Command::new("pbcopy").stdin(Stdio::piped()).spawn().unwrap();
-    copy.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
-    copy.wait().unwrap();
+    assert!(on_clipboard(|board| {
+        board.clearContents();
+        board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString })
+    }));
 }
 
 /// The clipboard's text as a test found it, put back on drop: also when a wait times out or an
