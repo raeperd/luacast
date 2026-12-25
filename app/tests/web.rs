@@ -76,12 +76,12 @@ fn the_web_row_waits_for_slower_extensions() {
         end }"#,
     );
     launcher.type_text("zzz");
+    // Longer than an Enter is held back for rows nobody could have read yet.
     std::thread::sleep(std::time::Duration::from_millis(250));
     launcher.send("enter");
-    let early = launcher.snapshot();
-    assert!(early.searching && early.visible && early.rows.is_empty(), "{early:?}");
-    assert_eq!(launcher.results("zzz").titles(), ["slow zzz", "Search the web for “zzz”"]);
-    assert_eq!(enter(&mut launcher, "zzz"), "slow:zzz");
+    assert_eq!(launcher.opened().concat(), "slow:zzz");
+    launcher.type_text("yyy");
+    assert_eq!(launcher.results("yyy").titles(), ["slow yyy", "Search the web for “yyy”"]);
 }
 
 #[test]
