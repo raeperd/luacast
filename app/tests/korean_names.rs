@@ -1,4 +1,4 @@
-// luacast's own commands, found by the names Korean macOS gives such things. Their titles stay English.
+// luacast's own commands, found by the names Korean macOS gives such things and by everyday words. Their titles stay English.
 
 mod support;
 use support::*;
@@ -11,11 +11,18 @@ fn a_command_is_the_first_row_for_its_korean_name() {
         ("클립ㅂ", "Clipboard History"),
         ("ㅋㄹㅂㄷ", "Clipboard History"),
         ("이모지", "Search Emoji & Symbols"),
+        ("이모티콘", "Search Emoji & Symbols"),
         ("파일 검색", "Search Files"),
         ("계산기 기록", "Calculator History"),
         ("재시동", "Restart"),
+        ("재시작", "Restart"),
+        ("전원 끄기", "Shut Down"),
+        ("스크린세이버", "Show Screen Saver"),
+        ("볼륨", "Turn Volume Up"),
+        ("다음 곡", "Next Track"),
         ("잠자기", "Sleep"),
         ("화면 잠금", "Lock Screen"),
+        ("화면잠금", "Lock Screen"),
         ("휴지ㅌ", "Open Trash"),
         ("휴지통 비우기", "Empty Trash"),
         ("음소거", "Toggle Mute"),

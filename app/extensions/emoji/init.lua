@@ -69,7 +69,8 @@ return {
   keyword = "emoji",
   keyword_only = true,
   view = {
-    title = "Search Emoji & Symbols", names = { "이모지 및 기호" }, layout = "grid", columns = columns, filters = groups,
+    title = "Search Emoji & Symbols", names = { "이모지 및 기호", "이모티콘" }, layout = "grid",
+    columns = columns, filters = groups,
   },
   search = function(q, context)
     local view = context.view

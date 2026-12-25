@@ -31,23 +31,23 @@ end
 
 local events = 'tell application "System Events" to '
 -- { name, extra search words, Korean names, command or function, ask confirmation? }
--- The Korean names are made of the words macOS 26 uses, so Restart is 재시동.
+-- The first Korean name is made of the words macOS 26 uses, so Restart is 재시동; the rest are what people also type.
 local actions = {
-  { "Lock Screen", "", { "화면 잠금", "잠금 화면" }, osa(events .. 'keystroke "q" using {control down, command down}') },
+  { "Lock Screen", "", { "화면 잠금", "화면잠금", "잠금 화면" }, osa(events .. 'keystroke "q" using {control down, command down}') },
   { "Sleep", "", { "잠자기" }, { "/usr/bin/pmset", "sleepnow" } },
   { "Sleep Displays", "screen monitor", { "디스플레이 잠자기" }, { "/usr/bin/pmset", "displaysleepnow" } },
-  { "Restart", "reboot", { "재시동" }, osa(events .. "restart"), true },
-  { "Shut Down", "shutdown power off", { "시스템 종료" }, osa(events .. "shut down"), true },
+  { "Restart", "reboot", { "재시동", "재시작" }, osa(events .. "restart"), true },
+  { "Shut Down", "shutdown power off", { "시스템 종료", "전원 끄기" }, osa(events .. "shut down"), true },
   { "Log Out", "logout sign out", { "로그아웃" }, osa(events .. "log out"), true },
-  { "Show Screen Saver", "", { "화면 보호기 시작" },
+  { "Show Screen Saver", "", { "화면 보호기 시작", "스크린세이버" },
     function() luacast.open("/System/Library/CoreServices/ScreenSaverEngine.app") end },
   { "Play / Pause", "media music resume", { "재생/일시 정지" }, function() luacast.media_key("play_pause") end },
-  { "Next Track", "media music skip", { "다음 트랙" }, function() luacast.media_key("next") end },
-  { "Previous Track", "media music", { "이전 트랙" }, function() luacast.media_key("previous") end },
+  { "Next Track", "media music skip", { "다음 트랙", "다음 곡" }, function() luacast.media_key("next") end },
+  { "Previous Track", "media music", { "이전 트랙", "이전 곡" }, function() luacast.media_key("previous") end },
   { "Toggle Mute", "volume sound", { "음소거", "소리 끔" },
     osa("set volume output muted not (output muted of (get volume settings))") },
-  { "Turn Volume Up", "sound louder", { "음량 높이기" }, volume(function(now) return (now // 5 + 1) * 5 end) },
-  { "Turn Volume Down", "sound quieter", { "음량 낮추기" }, volume(function(now) return ((now + 4) // 5 - 1) * 5 end) },
+  { "Turn Volume Up", "sound louder", { "음량 높이기", "볼륨 높이기" }, volume(function(now) return (now // 5 + 1) * 5 end) },
+  { "Turn Volume Down", "sound quieter", { "음량 낮추기", "볼륨 낮추기" }, volume(function(now) return ((now + 4) // 5 - 1) * 5 end) },
   { "Toggle System Appearance", "dark mode light theme", { "화면 모드", "다크 모드" },
     osa(events .. "tell appearance preferences to set dark mode to not dark mode") },
   { "Hide All Apps Except Frontmost", "others", { "기타 가리기" },
@@ -63,7 +63,7 @@ local actions = {
 }
 for _, level in ipairs({ 0, 25, 50, 75, 100 }) do
   actions[#actions + 1] = {
-    "Set Volume to " .. level .. "%", "sound", { "음량 " .. level .. "%" }, osa("set volume output volume " .. level),
+    "Set Volume to " .. level .. "%", "sound", { "음량 " .. level .. "%", "볼륨 " .. level .. "%" }, osa("set volume output volume " .. level),
   }
 end
 
