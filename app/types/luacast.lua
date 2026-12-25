@@ -95,7 +95,7 @@
 ---@field path string
 ---@field keywords string[]
 ---@field view? string Its view's title.
----@field status "ready" | "error" | "disabled"
+---@field status "ready" | "error" | "disabled" | "not responding"
 ---@field load_ms? integer
 ---@field error? string
 

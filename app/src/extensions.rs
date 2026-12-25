@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_char, c_int, c_void};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,11 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(30);
 const UNLOAD_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long a search waits for one `query` hook before it goes on with the text as it is.
 const QUERY_WAIT: Duration = Duration::from_millis(200);
+/// Lua stops a call at its limit, but not inside a C function such as `string.find`. A call this far
+/// past its limit is stuck in one, and nothing can end it: killing the thread could leave a lock held.
+const GRACE: Duration = Duration::from_secs(1);
+/// How often a wait for extensions looks for stuck ones.
+const TICK: Duration = Duration::from_millis(100);
 const API_LUA: &str = include_str!("api.lua");
 const TYPES_LUA: &str = include_str!("../types/luacast.lua");
 
@@ -49,9 +54,16 @@ struct Load {
     /// An extension of this name ran before, so a row listed from it can no longer run.
     replaced: bool,
     started: Instant,
+    /// When the call its thread is in counts as stuck.
+    due: Mutex<Option<Instant>>,
+    reported: AtomicBool,
 }
 
 impl Load {
+    fn stuck(&self) -> bool {
+        self.due.lock().unwrap().is_some_and(|due| Instant::now() > due)
+    }
+
     fn info(&self, status: &'static str) -> ExtensionInfo {
         ExtensionInfo {
             name: self.name.clone(),
@@ -66,10 +78,39 @@ impl Load {
     }
 }
 
+type Rows = mpsc::Sender<Vec<snapshot::Row>>;
+
+/// A search's rows, a batch as each extension answers. It ends once all have but the stuck ones.
+struct Answers {
+    rx: mpsc::Receiver<Vec<snapshot::Row>>,
+    /// The extensions asked. The sender is gone once that one has answered.
+    asked: Vec<(Arc<Load>, Weak<Rows>)>,
+}
+
+impl Iterator for Answers {
+    type Item = Vec<snapshot::Row>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            match self.rx.recv_timeout(TICK) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                answer => return answer.ok(),
+            }
+            let waiting = self.asked.iter().any(|(load, tx)| tx.strong_count() > 0 && !load.stuck());
+            // One may have answered since the timeout.
+            match self.rx.try_recv() {
+                Err(_) if waiting => {}
+                answer => return answer.ok(),
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Extension {
     jobs: mpsc::Sender<Job>,
     declared: Declared,
+    load: Arc<Load>,
 }
 
 impl Extension {
@@ -78,8 +119,9 @@ impl Extension {
     }
 
     /// Asks for rows, which go to `tx`, unless a newer search starts first. `seq` is as in `Vm::call`.
-    fn ask(&self, seq: Option<u64>, req: Value, tx: &mpsc::Sender<Vec<snapshot::Row>>) {
-        let tx = tx.clone();
+    fn ask(&self, seq: Option<u64>, req: Value, tx: &Rows) -> (Arc<Load>, Weak<Rows>) {
+        let tx = Arc::new(tx.clone());
+        let asked = (self.load.clone(), Arc::downgrade(&tx));
         self.send(move |vm| {
             if seq.is_some_and(|s| !vm.is_current(s)) {
                 return;
@@ -88,6 +130,7 @@ impl Extension {
                 _ = tx.send(found);
             }
         });
+        asked
     }
 }
 
@@ -150,6 +193,13 @@ impl Registry {
         self.version.fetch_add(1, Ordering::Release);
     }
 
+    fn set_status(&self, name: &str, status: &'static str) {
+        if let Some(info) = self.entries.lock().unwrap().get_mut(name) {
+            info.status = status;
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
     fn remove(&self, name: &str) {
         if self.entries.lock().unwrap().remove(name).is_some() {
             self.version.fetch_add(1, Ordering::Release);
@@ -191,7 +241,7 @@ enum Failure {
 use Failure::{Cancelled, Failed};
 
 struct Vm {
-    name: String,
+    load: Arc<Load>,
     current: Arc<AtomicU64>,
     lua: *mut c_void,
     config_version: Cell<u64>,
@@ -232,6 +282,7 @@ impl Vm {
             sent_registry = Some(rver);
         }
         let (req, mut out, mut len) = (req.to_string(), std::ptr::null(), 0);
+        *self.load.due.lock().unwrap() = Some(Instant::now() + limit + GRACE);
         let status = unsafe {
             lc_call(
                 self.lua,
@@ -245,6 +296,7 @@ impl Vm {
                 &mut len,
             )
         };
+        *self.load.due.lock().unwrap() = None;
         let text = || unsafe { std::slice::from_raw_parts(out.cast::<u8>(), len) };
         // lua.c's LC_OK, LC_ERROR, LC_CANCELLED and LC_TIMED_OUT.
         match status {
@@ -256,7 +308,7 @@ impl Vm {
                     self.registry_version.set(rver);
                 }
                 let reply: Reply = serde_json::from_slice(text()).map_err(|e| Failed(e.to_string()))?;
-                apply_effects(&self.name, &self.picks, reply.effects);
+                apply_effects(&self.load.name, &self.picks, reply.effects);
                 if reply.ok {
                     Ok(reply.value)
                 } else {
@@ -294,7 +346,7 @@ impl Vm {
     }
 
     fn fail(&self, seq: Option<u64>, err: &str) {
-        let msg = format!("Error in {}: {}", self.name, err.lines().next().unwrap_or_default());
+        let msg = format!("Error in {}: {}", self.load.name, err.lines().next().unwrap_or_default());
         if seq.is_none_or(|s| self.current.load(Ordering::SeqCst) == s) {
             crate::emit(Event::Status(seq, msg));
         }
@@ -361,12 +413,12 @@ impl Engine {
                 return;
             }
             let boosts = engine.boosts(&query);
-            let rx = match view {
+            let mut answers = match view {
                 Some(view) => engine.ask_view(&view, query, &boosts, seq),
                 None => engine.ask(query, &boosts, Some(seq), true),
             };
             let mut rows: Vec<snapshot::Row> = Vec::new();
-            while let Ok(first) = rx.recv() {
+            while let Some(first) = answers.next() {
                 if !engine.is_current(seq) {
                     return;
                 }
@@ -374,7 +426,7 @@ impl Engine {
                 rows.extend(picks::apply(&boosts, first));
                 let mut done = false;
                 loop {
-                    match rx.try_recv() {
+                    match answers.rx.try_recv() {
                         Ok(more) => {
                             if !more.is_empty() {
                                 added = true;
@@ -404,6 +456,7 @@ impl Engine {
                     crate::emit(Event::Search(seq, Search::Partial(real)));
                 }
             }
+            engine.report_stuck(answers.asked.iter().map(|(load, _)| load));
             if engine.is_current(seq) {
                 crate::emit(Event::Search(seq, Search::Finished(rows)));
             }
@@ -415,8 +468,7 @@ impl Engine {
         let engine = self.clone();
         thread::spawn(move || {
             let boosts = engine.boosts(&query);
-            let rows =
-                engine.ask(query, &boosts, None, false).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
+            let rows = engine.ask(query, &boosts, None, false).flat_map(|batch| picks::apply(&boosts, batch));
             // A hotkey whose row is gone does nothing, rather than run the last resort.
             if let Some(top) = rows.filter(|r| r.score >= 0.).min_by(rank) {
                 engine.run(&top.source, top.id, 0);
@@ -439,17 +491,13 @@ impl Engine {
 
     /// Lets the `query` hooks rewrite the query, then asks every extension it matches for rows: one
     /// batch arrives as each extension answers, and each learns its rows' `boosts` so it can keep them
-    /// past its own cut. `seq` is as in `Vm::call`. With `bare_plain`, a keyword typed alone is also
-    /// searched as a plain word, unless a declaring extension is `keyword_only`.
-    fn ask(
-        &self,
-        mut query: String,
-        boosts: &picks::Boosts,
-        seq: Option<u64>,
-        bare_plain: bool,
-    ) -> mpsc::Receiver<Vec<snapshot::Row>> {
-        let exts: Vec<(String, Extension)> =
+    /// past its own cut. A stuck extension is left out. `seq` is as in `Vm::call`. With `bare_plain`, a
+    /// keyword typed alone is also searched as a plain word, unless a declaring extension is `keyword_only`.
+    fn ask(&self, mut query: String, boosts: &picks::Boosts, seq: Option<u64>, bare_plain: bool) -> Answers {
+        let mut exts: Vec<(String, Extension)> =
             self.extensions.lock().unwrap().iter().map(|(n, e)| (n.clone(), e.clone())).collect();
+        self.report_stuck(exts.iter().map(|(_, ext)| &ext.load));
+        exts.retain(|(_, ext)| !ext.load.stuck());
         for (_, ext) in exts.iter().filter(|(_, e)| e.declared.query) {
             let ((tx, rx), q) = (mpsc::channel(), query.clone());
             ext.send(move |vm| {
@@ -467,9 +515,9 @@ impl Engine {
             || (bare_plain
                 && !query.contains(' ')
                 && !exts.iter().any(|(_, e)| declares(e) && e.declared.keyword_only));
-        let (tx, rx) = mpsc::channel();
+        let ((tx, rx), mut asked) = (mpsc::channel(), Vec::new());
         for (_, ext) in exts.iter().filter(|(_, e)| e.declared.view.is_some() && !query.trim().is_empty()) {
-            ext.ask(seq, json!({ "op": "commands", "query": query.trim() }), &tx);
+            asked.push(ext.ask(seq, json!({ "op": "commands", "query": query.trim() }), &tx));
         }
         for (name, ext) in &exts {
             let (text, has_kw) = if declares(ext) {
@@ -484,26 +532,20 @@ impl Engine {
             if let Some(picks) = boosts.get(name) {
                 req["picks"] = json!(picks);
             }
-            ext.ask(seq, req, &tx);
+            asked.push(ext.ask(seq, req, &tx));
         }
-        rx
+        Answers { rx, asked }
     }
 
-    fn ask_view(
-        &self,
-        view: &snapshot::View,
-        query: String,
-        boosts: &picks::Boosts,
-        seq: u64,
-    ) -> mpsc::Receiver<Vec<snapshot::Row>> {
-        let (tx, rx) = mpsc::channel();
+    fn ask_view(&self, view: &snapshot::View, query: String, boosts: &picks::Boosts, seq: u64) -> Answers {
+        let ((tx, rx), mut asked) = (mpsc::channel(), Vec::new());
         let picks = boosts.get(&view.source).cloned();
         let filter = view.filters.get(view.filter).cloned();
-        if let Some(ext) = self.extensions.lock().unwrap().get(&view.source) {
+        if let Some(ext) = self.extensions.lock().unwrap().get(&view.source).filter(|ext| !ext.load.stuck()) {
             let req = json!({ "op": "search", "query": query, "keyword": true, "view": true, "filter": filter, "picks": picks });
-            ext.ask(Some(seq), req, &tx);
+            asked.push(ext.ask(Some(seq), req, &tx));
         }
-        rx
+        Answers { rx, asked }
     }
 
     /// Remembers that the user ran `row`'s own action for `query`.
@@ -546,8 +588,8 @@ impl Engine {
         [Some(self.dir.as_path()), self.bundled.as_deref()].into_iter().flatten()
     }
 
-    /// "Ready" means that every extension has loaded or failed. A search does not wait for it: it asks
-    /// the extensions loaded so far.
+    /// "Ready" means that every extension has loaded, failed or is stuck. A search does not wait for it:
+    /// it asks the extensions loaded so far.
     fn boot_and_watch(self: &Arc<Self>) {
         let names: BTreeSet<String> = self.dirs().flat_map(list_dir).filter(|n| !n.starts_with('.')).collect();
         let mut seen = BTreeMap::new();
@@ -562,11 +604,7 @@ impl Engine {
             Ok(w)
         })();
         let ready = watcher.as_ref().map_or_else(|e| format!("Error in extensions: {e}"), |_| "Ready".into());
-        // On a thread of its own, so a file saved meanwhile loads at once.
-        thread::spawn(move || {
-            loading.iter().for_each(|ended| _ = ended.recv());
-            crate::emit(Event::Status(None, ready));
-        });
+        self.watch_loads(loading, Some(ready));
         if watcher.is_err() {
             return;
         }
@@ -602,7 +640,8 @@ impl Engine {
                 }
                 disabled = now;
             }
-            self.reload_many(dirty.iter().map(String::as_str), &mut seen);
+            let loading = self.reload_many(dirty.iter().map(String::as_str), &mut seen);
+            self.watch_loads(loading, None);
         }
     }
 
@@ -616,13 +655,12 @@ impl Engine {
     }
 
     /// `seen` holds the files each extension had last time. FSEvents can report one change twice,
-    /// further apart than a batch, so an extension whose files are still those stays as it is. Each
-    /// channel returned closes once that extension's file has run.
+    /// further apart than a batch, so an extension whose files are still those stays as it is.
     fn reload_many<'a>(
         self: &Arc<Self>,
         names: impl IntoIterator<Item = &'a str>,
         seen: &mut BTreeMap<String, BTreeSet<Stamp>>,
-    ) -> Vec<mpsc::Receiver<()>> {
+    ) -> Vec<Loading> {
         let disabled = &config::get().disabled;
         let mut loading = Vec::new();
         for name in names {
@@ -642,7 +680,15 @@ impl Engine {
             let had = prev.is_some();
             retire(prev);
             let load = found.map(|(source, entry)| {
-                Arc::new(Load { name: name.into(), source, entry, replaced: had, started: Instant::now() })
+                Arc::new(Load {
+                    name: name.into(),
+                    source,
+                    entry,
+                    replaced: had,
+                    started: Instant::now(),
+                    due: Mutex::new(None),
+                    reported: AtomicBool::new(false),
+                })
             });
             if disabled.contains(name) {
                 match load {
@@ -661,7 +707,7 @@ impl Engine {
             };
             self.loads.lock().unwrap().insert(name.into(), load.clone());
             let (loaded, wait) = mpsc::channel();
-            loading.push(wait);
+            loading.push((load.clone(), wait));
             let engine = self.clone();
             thread::spawn(move || run_vm(engine, load, loaded));
         }
@@ -674,6 +720,7 @@ impl Engine {
         if !is_newest(&loads, load) {
             return;
         }
+        load.reported.store(false, Ordering::SeqCst);
         let name = &load.name;
         match declared {
             Ok(declared) => {
@@ -684,7 +731,7 @@ impl Engine {
                     load_ms: Some(ms),
                     ..load.info("ready")
                 });
-                let ext = Extension { jobs, declared };
+                let ext = Extension { jobs, declared, load: load.clone() };
                 if ext.declared.loaded {
                     ext.send(|vm| match vm.invoke(None, TIMEOUT, json!({ "op": "loaded" })) {
                         Ok(found) => match serde_json::from_value::<Loaded>(found) {
@@ -703,6 +750,46 @@ impl Engine {
                 self.registry.set(ExtensionInfo { error: Some(msg), ..load.info("error") });
                 report(name, load.replaced, format!("Error in {name}: {line}"));
             }
+        }
+    }
+
+    /// Shows `ready` once each has loaded, failed or is stuck. Waits on a thread of its own, so a file
+    /// saved meanwhile loads at once, also one that fixes a stuck extension.
+    fn watch_loads(self: &Arc<Self>, loading: Vec<Loading>, ready: Option<String>) {
+        let engine = self.clone();
+        thread::spawn(move || {
+            for (load, ended) in &loading {
+                while ended.recv_timeout(TICK) == Err(mpsc::RecvTimeoutError::Timeout) && !load.stuck() {}
+            }
+            if let Some(ready) = ready {
+                crate::emit(Event::Status(None, ready));
+            }
+            // After "Ready", which would hide it.
+            engine.report_stuck(loading.iter().map(|(load, _)| load));
+        });
+    }
+
+    /// Says once, in the status bar and in `luacast.extensions()`, that an extension is stuck.
+    fn report_stuck<'a>(&self, loads: impl IntoIterator<Item = &'a Arc<Load>>) {
+        let newest = self.loads.lock().unwrap();
+        for load in loads {
+            if is_newest(&newest, load) && load.stuck() && !load.reported.swap(true, Ordering::SeqCst) {
+                if self.extensions.lock().unwrap().contains_key(&load.name) {
+                    self.registry.set_status(&load.name, "not responding");
+                } else {
+                    self.registry.set(load.info("not responding"));
+                }
+                report(&load.name, load.replaced, format!("{} is not responding", load.name));
+            }
+        }
+    }
+
+    /// A call has returned, so an extension reported as stuck is not any more.
+    fn answered(&self, load: &Arc<Load>) {
+        let loads = self.loads.lock().unwrap();
+        if load.reported.swap(false, Ordering::SeqCst) && is_newest(&loads, load) {
+            self.registry.set_status(&load.name, "ready");
+            crate::emit(Event::Status(None, "Ready".into()));
         }
     }
 }
@@ -740,6 +827,9 @@ fn retire(prev: Option<Extension>) {
     _ = rx.recv_timeout(UNLOAD_TIMEOUT + Duration::from_millis(200));
 }
 
+/// A load, and a channel that closes once its file has run.
+type Loading = (Arc<Load>, mpsc::Receiver<()>);
+
 fn is_newest(loads: &BTreeMap<String, Arc<Load>>, load: &Arc<Load>) -> bool {
     loads.get(&load.name).is_some_and(|newest| Arc::ptr_eq(newest, load))
 }
@@ -747,7 +837,7 @@ fn is_newest(loads: &BTreeMap<String, Arc<Load>>, load: &Arc<Load>) -> bool {
 /// Runs an extension on this thread until it is replaced. `loading` is dropped once its file has run.
 fn run_vm(engine: Arc<Engine>, load: Arc<Load>, loading: mpsc::Sender<()>) {
     let vm = Vm {
-        name: load.name.clone(),
+        load: load.clone(),
         current: engine.current.clone(),
         lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) },
         config_version: Cell::new(0),
@@ -769,6 +859,7 @@ fn run_vm(engine: Arc<Engine>, load: Arc<Load>, loading: mpsc::Sender<()>) {
     drop(loading);
     for job in queue {
         job(&vm);
+        engine.answered(&load);
     }
 }
 
