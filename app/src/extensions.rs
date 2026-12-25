@@ -493,6 +493,10 @@ impl Engine {
         }
     }
 
+    pub fn is_loaded(&self, source: &str) -> bool {
+        self.extensions.lock().unwrap().contains_key(source)
+    }
+
     pub fn run(&self, source: &str, id: usize, extra: usize) {
         if let Some(ext) = self.extensions.lock().unwrap().get(source) {
             ext.send(move |vm| vm.run(json!({ "op": "run", "id": id, "extra": extra })));
