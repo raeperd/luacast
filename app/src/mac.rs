@@ -123,9 +123,10 @@ pub fn media_key(code: isize) {
 /// `copied` is handed a way to read the pasteboard, not what is on it, so that nothing is read
 /// when nobody wants it.
 pub fn watch_clipboard(copied: impl Fn(&dyn Fn() -> Option<Value>) + Send + 'static) {
+    // Counted before the thread starts, or a copy made until then would pass as already seen.
+    let mut seen = NSPasteboard::generalPasteboard().changeCount();
     thread::spawn(move || {
         let pb = NSPasteboard::generalPasteboard();
-        let mut seen = pb.changeCount();
         loop {
             thread::sleep(Duration::from_millis(500));
             let count = pb.changeCount();
