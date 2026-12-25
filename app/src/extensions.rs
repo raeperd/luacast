@@ -20,6 +20,8 @@ use crate::{Event, Search, config, picks, snapshot, updates};
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
 const UNLOAD_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long a search waits for one `query` hook before it goes on with the text as it is.
+const QUERY_WAIT: Duration = Duration::from_millis(200);
 const API_LUA: &str = include_str!("api.lua");
 const TYPES_LUA: &str = include_str!("../types/luacast.lua");
 
@@ -37,6 +39,31 @@ unsafe extern "C" {
         out_len: *mut usize,
     ) -> c_int;
     fn lua_close(lua: *mut c_void);
+}
+
+/// One start of an extension's file, shared by its thread and the engine.
+struct Load {
+    name: String,
+    source: &'static str,
+    entry: PathBuf,
+    /// An extension of this name ran before, so a row listed from it can no longer run.
+    replaced: bool,
+    started: Instant,
+}
+
+impl Load {
+    fn info(&self, status: &'static str) -> ExtensionInfo {
+        ExtensionInfo {
+            name: self.name.clone(),
+            source: self.source,
+            path: self.entry.display().to_string(),
+            keywords: Vec::new(),
+            view: None,
+            status,
+            load_ms: None,
+            error: None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -280,6 +307,8 @@ pub struct Engine {
     dir: PathBuf,
     bundled: Option<PathBuf>,
     extensions: Mutex<BTreeMap<String, Extension>>,
+    /// The newest load of each name. An older one may still be stuck, and what it does later is ignored.
+    loads: Mutex<BTreeMap<String, Arc<Load>>>,
     registry: Arc<Registry>,
     current: Arc<AtomicU64>,
     picks: picks::Picks,
@@ -302,6 +331,7 @@ impl Engine {
             dir,
             bundled,
             extensions: Mutex::default(),
+            loads: Mutex::default(),
             registry: Arc::new(Registry::new()),
             current: Arc::new(AtomicU64::new(0)),
             picks: picks::Picks::load(),
@@ -429,7 +459,7 @@ impl Engine {
                 let req = json!({ "op": "query", "query": q });
                 _ = tx.send(vm.call::<Option<String>>(seq, req).flatten());
             });
-            query = rx.recv().ok().flatten().unwrap_or(query);
+            query = rx.recv_timeout(QUERY_WAIT).ok().flatten().unwrap_or(query);
         }
         let (first, rest) = query.split_once(' ').unwrap_or((&query, ""));
         let declares = |e: &Extension| e.declared.keywords.iter().any(|k| k == first);
@@ -516,24 +546,31 @@ impl Engine {
         [Some(self.dir.as_path()), self.bundled.as_deref()].into_iter().flatten()
     }
 
-    fn boot_and_watch(&self) {
+    /// "Ready" means that every extension has loaded or failed. A search does not wait for it: it asks
+    /// the extensions loaded so far.
+    fn boot_and_watch(self: &Arc<Self>) {
         let names: BTreeSet<String> = self.dirs().flat_map(list_dir).filter(|n| !n.starts_with('.')).collect();
         let mut seen = BTreeMap::new();
-        self.reload_many(names.iter().map(String::as_str), &mut seen);
+        let loading = self.reload_many(names.iter().map(String::as_str), &mut seen);
 
         let (data, (tx, rx)) = (config::data_dir(), mpsc::channel());
-        let _w = match (|| -> notify::Result<_> {
+        let watcher = (|| -> notify::Result<_> {
             let mut w = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
                 ev.into_iter().flat_map(|e| e.paths).for_each(|p| _ = tx.send(p));
             })?;
             w.watch(&data, RecursiveMode::Recursive)?;
             Ok(w)
-        })() {
-            Ok(w) => w,
-            Err(e) => return crate::emit(Event::Status(None, format!("Error in extensions: {e}"))),
-        };
+        })();
+        let ready = watcher.as_ref().map_or_else(|e| format!("Error in extensions: {e}"), |_| "Ready".into());
+        // On a thread of its own, so a file saved meanwhile loads at once.
+        thread::spawn(move || {
+            loading.iter().for_each(|ended| _ = ended.recv());
+            crate::emit(Event::Status(None, ready));
+        });
+        if watcher.is_err() {
+            return;
+        }
         let mut disabled = config::get().disabled.clone();
-        crate::emit(Event::Status(None, "Ready".into()));
 
         let canon = data.canonicalize().unwrap_or_else(|_| data.clone());
         while let Ok(first) = rx.recv() {
@@ -579,8 +616,13 @@ impl Engine {
     }
 
     /// `seen` holds the files each extension had last time. FSEvents can report one change twice,
-    /// further apart than a batch, so an extension whose files are still those stays as it is.
-    fn reload_many<'a>(&self, names: impl IntoIterator<Item = &'a str>, seen: &mut BTreeMap<String, BTreeSet<Stamp>>) {
+    /// further apart than a batch, so an extension whose files are still those stays as it is. Each
+    /// channel returned closes once that extension's file has run.
+    fn reload_many<'a>(
+        self: &Arc<Self>,
+        names: impl IntoIterator<Item = &'a str>,
+        seen: &mut BTreeMap<String, BTreeSet<Stamp>>,
+    ) -> Vec<mpsc::Receiver<()>> {
         let disabled = &config::get().disabled;
         let mut loading = Vec::new();
         for name in names {
@@ -594,94 +636,72 @@ impl Engine {
                 continue;
             }
             seen.insert(name.into(), files);
+            self.loads.lock().unwrap().remove(name);
             // Run the outgoing VM's `unload()` before booting its replacement so flushed state is visible.
             let prev = self.extensions.lock().unwrap().remove(name);
             let had = prev.is_some();
             retire(prev);
+            let load = found.map(|(source, entry)| {
+                Arc::new(Load { name: name.into(), source, entry, replaced: had, started: Instant::now() })
+            });
             if disabled.contains(name) {
-                if let Some((source, entry)) = found {
-                    self.registry.set(ExtensionInfo {
-                        name: name.into(),
-                        source,
-                        path: entry.display().to_string(),
-                        keywords: Vec::new(),
-                        view: None,
-                        status: "disabled",
-                        load_ms: None,
-                        error: None,
-                    });
-                } else {
-                    self.registry.remove(name);
+                match load {
+                    Some(load) => self.registry.set(load.info("disabled")),
+                    None => self.registry.remove(name),
                 }
                 if had {
                     report(name, true, format!("Disabled {name}"));
                 }
                 continue;
             }
-            let Some((source, entry)) = found else {
+            let Some(load) = load else {
                 self.registry.remove(name);
                 report(name, had, format!("Removed {name}"));
                 continue;
             };
-            let started = Instant::now();
-            let ((jobs, queue), (loaded, load_result)) = (mpsc::channel(), mpsc::channel());
-            let (current, registry, picks, thread_name, path_str) = (
-                self.current.clone(),
-                self.registry.clone(),
-                self.picks.clone(),
-                name.to_string(),
-                entry.display().to_string(),
-            );
-            thread::spawn(move || run_vm(thread_name, entry, current, registry, picks, loaded, queue));
-            loading.push((name.to_string(), had, source, path_str, started, jobs, load_result));
+            self.loads.lock().unwrap().insert(name.into(), load.clone());
+            let (loaded, wait) = mpsc::channel();
+            loading.push(wait);
+            let engine = self.clone();
+            thread::spawn(move || run_vm(engine, load, loaded));
         }
-        for (name, had, source, path, started, jobs, load_result) in loading {
-            match load_result.recv() {
-                Ok(Ok(declared)) => {
-                    let ms = started.elapsed().as_millis() as u64;
-                    let keywords = declared.keywords.clone();
-                    let view = declared.view.as_ref().map(|v| v.title.clone());
-                    let ext = Extension { jobs, declared };
-                    if ext.declared.loaded {
-                        ext.send(|vm| match vm.invoke(None, TIMEOUT, json!({ "op": "loaded" })) {
-                            Ok(found) => match serde_json::from_value::<Loaded>(found) {
-                                Ok(found) => crate::emit(Event::PreloadIcons(found.icons)),
-                                Err(e) => vm.fail(None, &e.to_string()),
-                            },
-                            Err(Failed(msg)) => vm.fail(None, &msg),
-                            Err(Cancelled) => {}
-                        });
-                    }
-                    self.extensions.lock().unwrap().insert(name.clone(), ext);
-                    self.registry.set(ExtensionInfo {
-                        name: name.clone(),
-                        source,
-                        path,
-                        keywords,
-                        view,
-                        status: "ready",
-                        load_ms: Some(ms),
-                        error: None,
+        loading
+    }
+
+    /// Puts an extension in service once its file has run, whatever the others are doing.
+    fn loaded(&self, load: &Arc<Load>, jobs: mpsc::Sender<Job>, declared: Result<Declared, String>) {
+        let loads = self.loads.lock().unwrap();
+        if !is_newest(&loads, load) {
+            return;
+        }
+        let name = &load.name;
+        match declared {
+            Ok(declared) => {
+                let ms = load.started.elapsed().as_millis() as u64;
+                self.registry.set(ExtensionInfo {
+                    keywords: declared.keywords.clone(),
+                    view: declared.view.as_ref().map(|v| v.title.clone()),
+                    load_ms: Some(ms),
+                    ..load.info("ready")
+                });
+                let ext = Extension { jobs, declared };
+                if ext.declared.loaded {
+                    ext.send(|vm| match vm.invoke(None, TIMEOUT, json!({ "op": "loaded" })) {
+                        Ok(found) => match serde_json::from_value::<Loaded>(found) {
+                            Ok(found) => crate::emit(Event::PreloadIcons(found.icons)),
+                            Err(e) => vm.fail(None, &e.to_string()),
+                        },
+                        Err(Failed(msg)) => vm.fail(None, &msg),
+                        Err(Cancelled) => {}
                     });
-                    report(&name, had, format!("Loaded {name} in {ms} ms"));
                 }
-                other => {
-                    self.extensions.lock().unwrap().remove(&name);
-                    if let Ok(Err(msg)) = other {
-                        let line = msg.lines().next().unwrap_or_default().to_string();
-                        self.registry.set(ExtensionInfo {
-                            name: name.clone(),
-                            source,
-                            path,
-                            keywords: Vec::new(),
-                            view: None,
-                            status: "error",
-                            load_ms: None,
-                            error: Some(msg),
-                        });
-                        report(&name, had, format!("Error in {name}: {line}"));
-                    }
-                }
+                self.extensions.lock().unwrap().insert(name.clone(), ext);
+                report(name, load.replaced, format!("Loaded {name} in {ms} ms"));
+            }
+            Err(msg) => {
+                let line = msg.lines().next().unwrap_or_default().to_string();
+                self.registry.set(ExtensionInfo { error: Some(msg), ..load.info("error") });
+                report(name, load.replaced, format!("Error in {name}: {line}"));
             }
         }
     }
@@ -702,7 +722,7 @@ fn stamp(path: PathBuf, meta: std::io::Result<std::fs::Metadata>, files: &mut BT
     }
 }
 
-/// `replaced`: an extension of this name ran before, so a row listed from it can no longer run.
+/// `replaced` is as in `Load`.
 fn report(name: &str, replaced: bool, status: String) {
     if replaced {
         crate::emit(Event::Replaced(name.into()));
@@ -720,26 +740,23 @@ fn retire(prev: Option<Extension>) {
     _ = rx.recv_timeout(UNLOAD_TIMEOUT + Duration::from_millis(200));
 }
 
-fn run_vm(
-    name: String,
-    entry: PathBuf,
-    current: Arc<AtomicU64>,
-    registry: Arc<Registry>,
-    picks: picks::Picks,
-    loaded: mpsc::Sender<Result<Declared, String>>,
-    queue: mpsc::Receiver<Job>,
-) {
+fn is_newest(loads: &BTreeMap<String, Arc<Load>>, load: &Arc<Load>) -> bool {
+    loads.get(&load.name).is_some_and(|newest| Arc::ptr_eq(newest, load))
+}
+
+/// Runs an extension on this thread until it is replaced. `loading` is dropped once its file has run.
+fn run_vm(engine: Arc<Engine>, load: Arc<Load>, loading: mpsc::Sender<()>) {
     let vm = Vm {
-        name,
-        current,
+        name: load.name.clone(),
+        current: engine.current.clone(),
         lua: unsafe { lc_new(API_LUA.as_ptr().cast(), API_LUA.len()) },
         config_version: Cell::new(0),
-        registry,
+        registry: engine.registry.clone(),
         registry_version: Cell::new(0),
-        picks,
+        picks: engine.picks.clone(),
     };
     let (dir, schema) = (config::data_dir(), config::schema());
-    let init = json!({ "name": vm.name, "entry": entry, "dir": dir, "schema": schema });
+    let init = json!({ "name": load.name, "entry": load.entry, "dir": dir, "schema": schema });
     let declared = vm
         .invoke(None, TIMEOUT, init)
         .and_then(|v| serde_json::from_value(v).map_err(|e| Failed(format!("invalid extension declaration: {e}"))))
@@ -747,11 +764,11 @@ fn run_vm(
             Failed(msg) => msg,
             Cancelled => "cancelled".into(),
         });
-    let ok = declared.is_ok();
-    if loaded.send(declared).is_ok() && ok {
-        for job in queue {
-            job(&vm);
-        }
+    let (jobs, queue) = mpsc::channel::<Job>();
+    engine.loaded(&load, jobs, declared);
+    drop(loading);
+    for job in queue {
+        job(&vm);
     }
 }
 
