@@ -122,7 +122,7 @@ impl Test {
         std::fs::create_dir_all(&folder).unwrap();
         bundle(&image.join("luacast.app"), Path::new("/usr/bin/true"), inside, signer);
         run(Command::new("hdiutil")
-            .args(["create", "-volname", "luacast", "-srcfolder"])
+            .args(["create", "-volname", "luacast", "-format", "ULMO", "-srcfolder"])
             .arg(image)
             .arg(folder.join("luacast.dmg")));
         std::fs::write(self.dir.join("releases/latest"), tag).unwrap();
