@@ -41,6 +41,9 @@ build: | $(TARGET)
 # ULMO is LZMA, which macOS opens since 10.15; the app needs 11. It gets a step of its own, as `create` in
 # a compressed format leaves up to 3 MB of holes in the file, another amount each time.
 release: PROFILE := dist
+# Panic messages hold the path of each source file, here under ~/.cargo, which would ship the builder's user
+# name. Cargo's `trim-paths` profile option does this too, but is still unstable.
+release: export RUSTFLAGS := --remap-path-prefix=$(HOME)/=
 release: build
 	rm -rf dist/luacast.dmg dist/image dist/image.dmg
 	mkdir -p dist/image
