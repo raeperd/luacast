@@ -26,7 +26,7 @@
 ---@field subtitle? string
 ---@field id? string | number Names the row for learned picks in place of `title`.
 ---@field icon? string Path to an image, or to any other file or folder for its Finder icon, absolute or relative to the extension folder.
----@field score? number Ranking score (highest first; defaults to `50`).
+---@field score? number Ranking score (highest first; defaults to `50`). Under `0` the row is listed only once every extension has answered.
 ---@field run? fun()
 ---@field url? string Path or URL opened as `luacast.open` does.
 ---@field copy? string Text copied to the clipboard.

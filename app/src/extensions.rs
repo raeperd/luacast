@@ -368,8 +368,10 @@ impl Engine {
                     crate::emit(Event::Search(seq, Search::Finished(rows)));
                     return;
                 }
-                if added {
-                    crate::emit(Event::Search(seq, Search::Partial(rows.clone())));
+                // A last resort waits for every answer: an Enter must not find it on top while a real row is on its way.
+                let real: Vec<_> = rows.iter().filter(|r| r.score >= 0.).cloned().collect();
+                if added && !real.is_empty() {
+                    crate::emit(Event::Search(seq, Search::Partial(real)));
                 }
             }
             if engine.is_current(seq) {
@@ -385,7 +387,8 @@ impl Engine {
             let boosts = engine.boosts(&query);
             let rows =
                 engine.ask(query, &boosts, None, false).into_iter().flat_map(|batch| picks::apply(&boosts, batch));
-            if let Some(top) = rows.min_by(rank) {
+            // A hotkey whose row is gone does nothing, rather than run the last resort.
+            if let Some(top) = rows.filter(|r| r.score >= 0.).min_by(rank) {
                 engine.run(&top.source, top.id, 0);
             }
         });

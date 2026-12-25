@@ -38,7 +38,7 @@ const leftOut = [
       ["Window manager.", "Keep the one you already use."],
       ["Snippets.", "Keep your text expander."],
       ["Notes.", "Use your editor. An extension can append a line to a Markdown file."],
-      ["Quicklinks.", "A few lines of Lua: a keyword, and a row with a url."],
+      ["Quicklinks.", "Give a site a first word of its own in \"web_searches\"."],
     ],
     after: "Write back the ones you miss, the way you want them.",
   },
@@ -59,7 +59,7 @@ const config = `{
   "disabled": ["emoji"]
 }`;
 // Every key in SCHEMA in app/src/config.rs, then the ones read outside it, by config.rs and by the
-// clipboard, emoji, files and calculator extensions: its default, followed by its other values where
+// clipboard, emoji, files, web and calculator extensions: its default, followed by its other values where
 // there are only a few, each as JSON writes it, and what it is for where the name does not say, as HTML. A shortcut's
 // names are the ones Rune's parser takes (shortcuts/parse.rs), and Rune registers no shortcut
 // without ctrl, alt or cmd but a function key. A hotkey's value is a search to open, in
@@ -90,6 +90,7 @@ const settings: [string, string[], string?][] = [
   ["learn_picks", ["true", "false"], "Ranks the row you ran for a search higher the next time you type it."],
   ["skin_tone", [`"light"`, `"medium-light"`, `"medium"`, `"medium-dark"`, `"dark"`], "For emoji. It has no default."],
   ["files_in_launcher", ["false", "true"], "Lists files in every search, not only after <code>file</code>."],
+  ["web_searches", ["{ … }"], `First words and the site each searches: <code class="whitespace-normal">{ "*": "https://duckduckgo.com/?q=%s", "yt": "https://www.youtube.com/results?search_query=%s" }</code>. <code>*</code> is the last row of every search. Yours replace the built-in <code>*</code>, <code>g</code>, <code>nv</code> and <code>tr</code>.`],
   ["number_format", [`"1,234.56"`, `"1.234,56"`], "How the calculator writes a result."],
 ];
 // What make run needs, each with how to check for it and where to get it. The app it builds
