@@ -210,18 +210,20 @@ return {
             if entry_kind == "image" then luacast.paste(text, entry_kind)
             else luacast.paste(text:gsub("\r\n?", "\n"):match("^%s*(.-)%s*$")) end
           end },
-          { title = pinned and "Unpin" or "Pin", run = function()
+          { title = pinned and "Unpin" or "Pin", keep_open = true, run = function()
             update(function(es)
               for _, e in ipairs(es) do if e.text == text then e.pinned = not pinned end end
               return es
             end)
+            luacast.ui.refresh()
           end },
-          { title = "Delete Entry", run = function()
+          { title = "Delete Entry", keep_open = true, run = function()
             update(function(es)
               local out = {}
               for _, e in ipairs(es) do if e.text ~= text then out[#out + 1] = e end end
               return out
             end)
+            luacast.ui.refresh()
           end },
         },
       }

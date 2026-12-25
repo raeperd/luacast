@@ -87,8 +87,8 @@ const UNREAD: Duration = Duration::from_millis(150);
 /// as the first rows to arrive may still move down.
 struct EarlyEnter {
     at: Instant,
-    /// The row's source and title when the user saw the one they meant; otherwise the top row is meant.
-    row: Option<(String, String)>,
+    /// The row when the user saw the one they meant; otherwise the top row is meant.
+    row: Option<Row>,
 }
 
 /// An extension's view, open in place of the root search.
@@ -539,9 +539,8 @@ impl Launcher {
                 if !searching {
                     self.settled_ms = ms;
                 }
-                let pinned = (self.selected > 0 || self.menu.is_some())
-                    .then(|| self.rows.get(self.selected).map(|r| (r.source.clone(), r.id, r.title.clone())))
-                    .flatten();
+                let chosen = self.selected > 0 || self.menu.is_some() || self.refreshing && self.view.is_some();
+                let pinned = self.rows.get(self.selected).filter(|_| chosen).cloned();
                 self.load_icons(rows.iter().filter_map(|r| r.icon.as_deref()));
                 if let Some(images) = &self.images {
                     for p in rows.iter().filter_map(|r| r.detail.as_ref()?.image.as_deref()) {
@@ -551,15 +550,16 @@ impl Launcher {
                 // The list keeps the key at its top in place, and a section header put above row 0 would stay out of sight.
                 let stale = std::mem::take(&mut self.stale);
                 if stale {
-                    self.show_top();
+                    self.show_selected();
                 }
                 self.found_nothing =
                     (!searching && rows.is_empty() && !self.searched.trim().is_empty()).then(|| self.searched.clone());
                 (self.rows, self.searching) = (rows, searching);
-                if let Some((src, id, title)) = pinned {
-                    // A new search gives its rows new ids.
-                    let same = |r: &Row| r.source == src && if stale { r.title == title } else { r.id == id };
-                    self.selected = self.rows.iter().position(same).unwrap_or(0);
+                if let Some(was) = pinned {
+                    let same =
+                        |r: &Row| if stale { same_row(r, &was) } else { (&r.source, r.id) == (&was.source, was.id) };
+                    let gone = if self.refreshing { self.selected.min(self.rows.len().saturating_sub(1)) } else { 0 };
+                    self.selected = self.rows.iter().position(same).unwrap_or(gone);
                 }
                 if !self.searching {
                     self.run_early_enter();
@@ -631,7 +631,7 @@ impl Launcher {
         (self.searched_at, self.first_row_ms, self.settled_ms) = (Instant::now(), None, None);
         (self.refreshing, self.moved, self.early_enter) = (false, false, None);
         if !self.rows.is_empty() {
-            self.show_top();
+            self.show_selected();
         }
         if std::mem::take(&mut self.search_error) {
             self.status = "Ready".into();
@@ -648,13 +648,9 @@ impl Launcher {
         self.found_nothing.as_ref().map(|query| format!("No results for “{}”", query.trim()))
     }
 
-    /// Scrolls up, unless by the time it runs the selection was kept further down, by `refresh`.
-    fn show_top(&self) {
-        self.me.update(|l, tx| {
-            if l.selected == 0 {
-                tx.scroll_to("results", 0., 0.)
-            }
-        });
+    /// Runs after the change under way, so it scrolls to where `refresh` kept the selection, else to the top.
+    fn show_selected(&self) {
+        self.me.update(|l, tx| l.scroll_to_selected(tx));
     }
 
     /// Searches for the same text again, and keeps the selected row selected.
@@ -937,8 +933,12 @@ impl Launcher {
 
     fn select(&mut self, index: usize, tx: &mut Tx) {
         (self.selected, self.menu, self.early_enter) = (index, None, None);
+        self.scroll_to_selected(tx);
+    }
+
+    fn scroll_to_selected(&self, tx: &mut Tx) {
         let line = self.lines().into_iter().find_map(|l| match l {
-            Line::Rows(r) if r.contains(&index) => Some(r.start),
+            Line::Rows(r) if r.contains(&self.selected) => Some(r.start),
             _ => None,
         });
         // The first row's section header sits above it, and only scrolling to the top shows it.
@@ -986,8 +986,7 @@ impl Launcher {
             // An action was chosen from the previous row's list, so it is not kept.
             if extra == 0 && self.expanded && (self.refreshing || top) {
                 let row = self.rows.get(self.selected).filter(|_| self.refreshing);
-                let row = row.map(|r| (r.source.clone(), r.title.clone()));
-                self.early_enter = Some(EarlyEnter { at: Instant::now(), row });
+                self.early_enter = Some(EarlyEnter { at: Instant::now(), row: row.cloned() });
             }
             return;
         }
@@ -1016,7 +1015,7 @@ impl Launcher {
             return;
         }
         let row = match enter.row {
-            Some((source, title)) => self.rows.iter().position(|r| r.source == source && r.title == title),
+            Some(was) => self.rows.iter().position(|r| same_row(r, &was)),
             None => Some(0),
         };
         if let Some(row) = row {
@@ -1039,8 +1038,7 @@ impl Launcher {
         // Its files changed and it is loading again, after which `Event::Replaced` refreshes the rows.
         if !self.engine.is_loaded(source) {
             let row = self.rows.iter().find(|r| extra == 0 && r.source == source && r.id == id);
-            let row = row.map(|r| Some((r.source.clone(), r.title.clone())));
-            self.early_enter = row.map(|row| EarlyEnter { at: Instant::now(), row });
+            self.early_enter = row.map(|r| EarlyEnter { at: Instant::now(), row: Some(r.clone()) });
             return;
         }
         if let Some(row) = self.rows.iter().find(|r| extra == 0 && r.source == source && r.id == id) {
@@ -1157,6 +1155,13 @@ impl Launcher {
             view: self.view.as_ref().map(|v| v.spec.clone()),
         }
     }
+}
+
+/// Whether two searches found the same row, though each gave it an id of its own. Titles repeat, so
+/// what the pane shows of the row counts too.
+fn same_row(a: &Row, b: &Row) -> bool {
+    (&a.source, &a.title) == (&b.source, &b.title)
+        && a.detail.as_ref().map(|d| (&d.image, &d.text)) == b.detail.as_ref().map(|d| (&d.image, &d.text))
 }
 
 /// An image file, or any other path's Finder icon, to draw `pt` points wide.
@@ -1408,10 +1413,12 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         let mut pane =
             col().key("detail").grow(1.).min_w(0.).h_full().px(16.).gap(4.).border_sides([0., 0., 0., 1.], rule);
         let shown = launcher.rows.get(launcher.selected).filter(|_| !launcher.stale);
-        if let Some(detail) = shown.and_then(|r| r.detail.as_ref()) {
+        if let Some((id, detail)) = shown.and_then(|r| Some((r.id, r.detail.as_ref()?))) {
             if let Some(note) = &detail.text {
-                let note = text(note.clone()).font(small).color(fg).wrap().max_lines(7);
-                pane = pane.child(col().w_full().h(PREVIEW + 24.).py(8.).child(note));
+                let note = text(note.clone()).font(small).color(fg).wrap();
+                // The key starts each row's text at its top, however far the last one was scrolled.
+                let note = col().key(format!("note-{id}")).pt(8.).child(note);
+                pane = pane.child(note.w_full().grow(1.).min_h(0.).scroll(ScrollSpec::default()));
             } else {
                 let preview =
                     detail.image.as_ref().and_then(|p| launcher.previews.get(p)).filter(|i| i.size().is_some());
@@ -1419,7 +1426,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
                 if let Some(img) = preview {
                     picture = picture.pixels_fit(img.pixels(), SurfaceFit::Fit);
                 }
-                pane = pane.child(row().w_full().h(PREVIEW + 24.).center().child(picture));
+                pane = pane.child(row().w_full().grow(1.).center().child(picture));
             }
             pane = pane.child(row().h(24.).center_y().child(label("Metadata", small, muted)));
             for (i, (key, value)) in detail.metadata.iter().enumerate() {
