@@ -26,8 +26,8 @@ lua-src = "551"
 
 # What `make release` ships. Rune is most of the binary, and whole-program LTO drops what luacast never
 # calls from it. Apart from `release`, as it makes a rebuild after an edit take minutes instead of seconds.
+# The symbols stay in, though they add 0.7 MB to the image: without them a crash report names no function.
 [profile.dist]
 inherits = "release"
 lto = "fat"
 codegen-units = 1
-strip = "symbols"
