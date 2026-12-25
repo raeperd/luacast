@@ -480,6 +480,29 @@ function run(argv) {
   app.run;
 }"#;
 
+/// Waits until Spotlight lists everything in `folder`: it can list one file seconds before its neighbour.
+pub fn wait_for_index(folder: &Path) {
+    let entries = Command::new("find").arg(folder).args(["-mindepth", "1", "-print0"]).output().unwrap().stdout;
+    let entries = entries.iter().filter(|&&byte| byte == 0).count();
+    // Every file matches a date, whereas `kMDItemFSName == "*"` finds nothing.
+    wait_for_spotlight(folder, "kMDItemFSContentChangeDate > $time.iso(2000-01-01)", entries);
+}
+
+/// Waits until `count` files and folders in `folder` match `query`.
+pub fn wait_for_spotlight(folder: &Path, query: &str, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let found = Command::new("mdfind").args(["-0", "-onlyin"]).arg(folder).arg(query).output().unwrap().stdout;
+        let found = found.iter().filter(|&&byte| byte == 0).count();
+        if found == count {
+            return;
+        }
+        assert!(Instant::now() < deadline, "Spotlight lists {found} of {count} for {query}");
+        // Searches hold up indexing: with 16 tests asking every 100 ms, most still waited after 25 seconds.
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
 /// Waits for what a snapshot does not show: a file, the clipboard, another app's window.
 pub fn wait_until(what: &str, check: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);

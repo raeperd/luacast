@@ -65,10 +65,7 @@ fn a_folder_in_the_home_folder_ranks_above_a_newer_one_of_the_same_name_deeper()
     let home = Home::with("top-folder", &["Reports/a.txt", "work/reports/b.txt"]);
     let old = std::fs::File::open(home.0.join("Reports")).unwrap();
     old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
-    wait_until("Spotlight to see the old date of Reports", || {
-        let old = "kMDItemFSContentChangeDate < $time.iso(2020-01-01)";
-        !Command::new("mdfind").arg("-onlyin").arg(&home.0).arg(old).output().unwrap().stdout.is_empty()
-    });
+    wait_for_spotlight(&home.0, "kMDItemFSContentChangeDate < $time.iso(2020-01-01)", 1);
     let rows = home.files("file reports");
     let expected = [("Reports", "~"), ("reports", "~/work")];
     assert_eq!(rows, expected.map(|(title, folder)| (title.to_string(), folder.to_string())));
@@ -79,10 +76,7 @@ fn a_recent_file_ranks_above_an_old_one_and_a_copy_under_node_modules_below_both
     let home = Home::with("recent", &["notes 2026.md", "notes.md", "node_modules/notes.md"]);
     let old = std::fs::File::options().write(true).open(home.0.join("notes.md")).unwrap();
     old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
-    wait_until("Spotlight to see the old date of notes.md", || {
-        let old = "kMDItemFSContentChangeDate < $time.iso(2020-01-01)";
-        !Command::new("mdfind").arg("-onlyin").arg(&home.0).arg(old).output().unwrap().stdout.is_empty()
-    });
+    wait_for_spotlight(&home.0, "kMDItemFSContentChangeDate < $time.iso(2020-01-01)", 1);
     let rows = home.files("file note");
     let expected = [("notes 2026.md", "~"), ("notes.md", "~"), ("notes.md", "~/node_modules")];
     assert_eq!(rows, expected.map(|(title, folder)| (title.to_string(), folder.to_string())));
@@ -101,10 +95,11 @@ fn a_file_changed_today_ranks_above_one_last_opened_years_ago() {
     assert!(status.success());
     let old = std::fs::File::options().write(true).open(home.0.join("plan.md")).unwrap();
     old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
-    wait_until("Spotlight to see the old dates of plan.md", || {
-        let old = "kMDItemLastUsedDate < $time.iso(2020-01-01) && kMDItemFSContentChangeDate < $time.iso(2020-01-01)";
-        !Command::new("mdfind").arg("-onlyin").arg(&home.0).arg(old).output().unwrap().stdout.is_empty()
-    });
+    wait_for_spotlight(
+        &home.0,
+        "kMDItemLastUsedDate < $time.iso(2020-01-01) && kMDItemFSContentChangeDate < $time.iso(2020-01-01)",
+        1,
+    );
     let rows = home.files("file plan");
     let expected = [("plan.md", "~/drafts"), ("plan.md", "~")];
     assert_eq!(rows, expected.map(|(title, folder)| (title.to_string(), folder.to_string())));
@@ -196,18 +191,7 @@ impl Home {
             std::fs::create_dir_all(home.0.join(file).parent().unwrap()).unwrap();
             std::fs::write(home.0.join(file), "").unwrap();
         }
-        wait_until("Spotlight to index the files", || {
-            files.iter().all(|file| {
-                let name = file.rsplit('/').next().unwrap();
-                !Command::new("mdfind")
-                    .args(["-name", name, "-onlyin"])
-                    .arg(&home.0)
-                    .output()
-                    .unwrap()
-                    .stdout
-                    .is_empty()
-            })
-        });
+        wait_for_index(&home.0);
         home
     }
 
