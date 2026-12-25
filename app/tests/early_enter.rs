@@ -73,13 +73,22 @@ fn rows_still_arriving_run_once_there_was_time_to_read_them() {
 }
 
 #[test]
-fn an_early_enter_on_a_row_with_confirm_only_asks() {
+fn an_early_enter_pressed_twice_asks_but_does_not_approve() {
     let _saved = SavedClipboard::save();
     let mut launcher = typed(&[("timed.lua", TIMED)], "300 ask");
     launcher.send("enter");
     let asking = launcher.wait_for("the question", |s| s.confirming.as_deref() == Some("Run it?"));
     assert!(asking.visible);
-    assert_eq!(clipboard(), "");
+    for enter in ["enter", "key enter"] {
+        launcher.send(enter);
+        let asking = launcher.snapshot();
+        assert!(asking.visible && asking.confirming.is_some() && asking.runs_finished == 0, "{asking:?}");
+    }
+
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    launcher.send("key enter");
+    launcher.wait_for("the launcher to hide", |s| !s.visible);
+    wait_until("the copy", || clipboard() == "top ask");
 }
 
 #[test]

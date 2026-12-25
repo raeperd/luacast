@@ -69,6 +69,8 @@ struct PendingConfirm {
     id: usize,
     extra: usize,
     keep_open: bool,
+    /// When an early Enter asked: the next Enter may be the same impatient press again, not an answer.
+    asked_early: Option<Instant>,
 }
 
 /// An Enter pressed later than this before its row could run is forgotten: by then the user has moved on.
@@ -788,11 +790,7 @@ impl Launcher {
         }
         if self.confirming.is_some() {
             match ev.key {
-                Key::Enter => {
-                    if let Some(p) = self.confirming.take() {
-                        self.execute(&p.source, p.id, p.extra, p.keep_open);
-                    }
-                }
+                Key::Enter => self.approve(),
                 Key::Escape => self.confirming = None,
                 _ => {}
             }
@@ -972,8 +970,8 @@ impl Launcher {
         };
         if let Some(message) = confirm {
             self.menu = None;
-            self.confirming =
-                Some(PendingConfirm { message, source: row.source.clone(), id: row.id, extra, keep_open });
+            let (source, id) = (row.source.clone(), row.id);
+            self.confirming = Some(PendingConfirm { message, source, id, extra, keep_open, asked_early: None });
             return;
         }
         let (source, id) = (row.source.clone(), row.id);
@@ -992,6 +990,16 @@ impl Launcher {
         if let Some(row) = row {
             self.selected = row;
             self.perform(0);
+            if let Some(asked) = &mut self.confirming {
+                asked.asked_early = Some(Instant::now());
+            }
+        }
+    }
+
+    fn approve(&mut self) {
+        let read = |p: &mut PendingConfirm| p.asked_early.is_none_or(|at| at.elapsed() > EARLY_ENTER);
+        if let Some(p) = self.confirming.take_if(read) {
+            self.execute(&p.source, p.id, p.extra, p.keep_open);
         }
     }
 
@@ -1028,8 +1036,8 @@ impl Launcher {
             "commit" => _ = self.input.finish_composition(),
             "next" => _ = self.on_key(&KeyEvent { key: Key::Down, mods: Mods::default() }, tx),
             "enter" => {
-                if let Some(p) = self.confirming.take() {
-                    self.execute(&p.source, p.id, p.extra, p.keep_open);
+                if self.confirming.is_some() {
+                    self.approve();
                 } else {
                     self.perform(0);
                 }
