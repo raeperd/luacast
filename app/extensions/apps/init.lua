@@ -18,9 +18,7 @@ do
 end
 
 local function save()
-  local file = assert(io.open(luacast.dir .. "/usage.json", "w"))
-  file:write(luacast.json.encode(luacast.json.object(usage)))
-  file:close()
+  luacast.fs.write(luacast.dir .. "/usage.json", luacast.json.encode(luacast.json.object(usage)))
 end
 
 local function decayed(path)
@@ -346,6 +344,8 @@ return {
   -- macOS takes a while to draw an app's icon, so every app's icon starts loading now rather than when
   -- its row first shows, which left the first search's rows blank.
   loaded = function()
+    -- Older versions saved it readable by other accounts.
+    luacast.exec("/bin/chmod", { "go=", luacast.dir .. "/usage.json" })
     local icons = {}
     for at, app in ipairs(list()) do icons[at] = app.path end
     return { icons = icons }

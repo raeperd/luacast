@@ -294,6 +294,26 @@ static int sys_fs_mkdir(lua_State *L) {
     return 1;
 }
 
+// Whoever opens the path finds the old file or the new one, whole, also when luacast is killed here.
+static int sys_fs_write(lua_State *L) {
+    size_t len;
+    const char *path = luaL_checkstring(L, 1), *text = luaL_checklstring(L, 2, &len);
+    const char *staged = lua_pushfstring(L, "%s.tmp", path);
+    // One left by a killed write may be readable by other accounts, which O_CREAT would not change.
+    unlink(staged);
+    int fd = open(staged, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    ssize_t n = fd < 0 ? -1 : 0;
+    for (size_t at = 0; n >= 0 && at < len; at += (size_t)n) n = write(fd, text + at, len - at);
+    // Without fsync the rename can reach the disk before the text does.
+    int failed = n < 0 || fsync(fd) != 0 || rename(staged, path) != 0 ? errno : 0;
+    if (fd >= 0) close(fd);
+    if (failed) {
+        unlink(staged);
+        return luaL_error(L, "fs.write: %s: %s", path, strerror(failed));
+    }
+    return 0;
+}
+
 static int sys_fs_mtime(lua_State *L) {
     const char *path = luaL_checkstring(L, 1);
     struct stat st;
@@ -1569,9 +1589,9 @@ lua_State *lc_new(const char *api, size_t len) {
     luaL_openlibs(L);
     luaL_Reg sys[] = {
         { "exec", sys_exec }, { "fs_list", sys_fs_list }, { "fs_mkdir", sys_fs_mkdir }, { "fs_mtime", sys_fs_mtime },
-        { "fs_stat", sys_fs_stat }, { "json_escape", sys_json_escape }, { "match", sys_match },
-        { "plist_read", sys_plist_read }, { "quit", sys_quit }, { "running_apps", sys_running_apps },
-        { "sleep", sys_sleep },
+        { "fs_stat", sys_fs_stat }, { "fs_write", sys_fs_write }, { "json_escape", sys_json_escape },
+        { "match", sys_match }, { "plist_read", sys_plist_read }, { "quit", sys_quit },
+        { "running_apps", sys_running_apps }, { "sleep", sys_sleep },
         { NULL, NULL },
     };
     luaL_newlib(L, sys);
