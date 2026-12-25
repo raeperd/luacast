@@ -10,6 +10,8 @@ fn a_command_is_the_first_row_for_its_korean_name() {
         ("클립보드", "Clipboard History"),
         ("클립ㅂ", "Clipboard History"),
         ("ㅋㄹㅂㄷ", "Clipboard History"),
+        // 클립보드 in the other layout, the weakest match a command can have.
+        ("zmfflqqhem", "Clipboard History"),
         ("이모지", "Search Emoji & Symbols"),
         ("이모티콘", "Search Emoji & Symbols"),
         ("파일 검색", "Search Files"),
@@ -34,6 +36,7 @@ fn a_command_is_the_first_row_for_its_korean_name() {
         launcher.type_text(query);
         let snapshot = launcher.results(query);
         assert_eq!(snapshot.titles().first(), Some(&title), "{query}: {snapshot:?}");
+        assert_eq!(snapshot.rows.last().unwrap().source, "web", "{query}: {snapshot:?}");
     }
 }
 

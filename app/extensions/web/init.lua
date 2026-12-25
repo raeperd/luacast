@@ -29,7 +29,7 @@ return {
     if word and word ~= "*" and searches[word] then
       return { row(searches[word], text, "Search for “%s”", 150) }
     end
-    -- Below every other row: a match scores 20 or more.
+    -- Below every other row: a match scores 19 or more.
     return searches["*"] and { row(searches["*"], q, "Search the web for “%s”", -1) } or {}
   end,
 }
