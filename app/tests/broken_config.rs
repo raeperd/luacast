@@ -32,8 +32,9 @@ fn a_mistake_keeps_the_settings_and_names_its_line_until_it_is_fixed() {
     launcher.wait_for("the bar alone", |s| s.visible && !s.expanded);
 
     write(&file, &broken());
-    let snapshot = launcher.wait_for("the mistake", |s| s.bar == "Error in config.json line 4: trailing comma");
-    assert!(snapshot.expanded, "the empty launcher hides its status line");
+    // The bar reads the reloaded file before the window opens to show it.
+    let snapshot =
+        launcher.wait_for("the mistake", |s| s.expanded && s.bar == "Error in config.json line 4: trailing comma");
     assert_eq!(snapshot.hotkey.as_deref(), Some("ctrl+alt+shift+f19"));
     assert_eq!((snapshot.theme.as_str(), &snapshot.config["launch_at_login"]), ("light", &true.into()));
     assert!(agent.exists());
