@@ -86,3 +86,19 @@ return { search = function(q) return { { title = word .. " " .. q } } end }"#,
     launcher.status("Loaded folder in", after);
     launcher.listed("after! one");
 }
+
+#[test]
+fn a_data_folder_that_is_a_link_is_watched() {
+    let link = std::env::temp_dir().join(format!("luacast-linked-{}", std::process::id()));
+    let mut launcher = Launcher::builder()
+        .command(|app| {
+            let home = app.get_envs().find(|(name, _)| *name == "LUACAST_DATA_DIR").unwrap().1.unwrap().to_owned();
+            std::os::unix::fs::symlink(home, &link).unwrap();
+            app.env("LUACAST_DATA_DIR", &link);
+        })
+        .start();
+    launcher.install("counted.lua", &counted("linked"));
+    launcher.type_text("one");
+    launcher.listed("linked one");
+    std::fs::remove_file(link).unwrap();
+}

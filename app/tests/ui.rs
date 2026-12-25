@@ -195,6 +195,8 @@ fn a_search_link_opens_the_launcher_with_its_text() {
     let snapshot = launcher.listed("Activity Monitor");
     assert!(snapshot.visible);
     assert_eq!(snapshot.query, "activity mon");
+    launcher.send("open luacast://search?text=%EA%B3%84%EC%82%b0+1%2B1+100%");
+    launcher.wait_for("the decoded text", |s| s.query == "계산 1+1 100%");
 }
 
 #[test]

@@ -7,6 +7,7 @@ mod picks;
 mod shortcut_page;
 mod snapshot;
 mod updates;
+mod watch;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -526,8 +527,6 @@ impl Launcher {
             self.hide();
             return self.me.quit();
         }
-        let decode =
-            |raw: &str| percent_encoding::percent_decode_str(&raw.replace('+', " ")).decode_utf8_lossy().into_owned();
         if let Some(rest) = url.strip_prefix("luacast://set-shortcut") {
             if !self.visible {
                 self.show();
@@ -1200,6 +1199,22 @@ fn load_image(images: &ImageCache, path: &str, pt: f32) -> Image {
         }
         _ => images.app_icon(path, pt),
     }
+}
+
+/// A URL query's value as the text it stands for. A `%` without two hex digits after it stays.
+fn decode(raw: &str) -> String {
+    let (raw, mut text, mut at) = (raw.as_bytes(), Vec::new(), 0);
+    while let Some(&byte) = raw.get(at) {
+        let hex = |n: usize| raw.get(at + n).and_then(|b| (*b as char).to_digit(16));
+        let escaped = if byte == b'%' { hex(1).zip(hex(2)) } else { None };
+        text.push(match (byte, escaped) {
+            (_, Some((high, low))) => (high * 16 + low) as u8,
+            (b'+', _) => b' ',
+            (byte, _) => byte,
+        });
+        at += if escaped.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 fn key_event(name: &str) -> Option<KeyEvent> {

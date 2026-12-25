@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 
 use crate::{Event, Search, config, picks, snapshot, updates};
@@ -657,16 +656,10 @@ impl Engine {
         let loading = self.reload_many(names.iter().map(String::as_str), &mut seen);
 
         let (data, (tx, rx)) = (config::data_dir(), mpsc::channel());
-        let watcher = (|| -> notify::Result<_> {
-            let mut w = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
-                ev.into_iter().flat_map(|e| e.paths).for_each(|p| _ = tx.send(p));
-            })?;
-            w.watch(&data, RecursiveMode::Recursive)?;
-            Ok(w)
-        })();
-        let watching = watcher.as_ref().map(|_| ()).map_err(|e| format!("Error in extensions: {e}"));
+        let watching = crate::watch::watch(&data, tx).map_err(|e| format!("Error in extensions: {e}"));
+        let failed = watching.is_err();
         self.watch_loads(loading, Some(watching));
-        if watcher.is_err() {
+        if failed {
             return;
         }
         let mut disabled = config::get().disabled.clone();
