@@ -136,6 +136,8 @@ impl Extension {
 
 #[derive(Clone, serde::Deserialize)]
 struct Declared {
+    /// Fields it has that luacast does not know, one a line.
+    warning: Option<String>,
     #[serde(default)]
     keywords: Vec<String>,
     keyword_only: bool,
@@ -214,6 +216,7 @@ enum Effect {
     Link { url: String },
     ConfigSet { key: String, value: Value },
     Notify { message: String },
+    Warning { message: String },
     SetQuery { text: String },
     Refresh,
     Forget { id: String },
@@ -346,7 +349,7 @@ impl Vm {
     }
 
     fn fail(&self, seq: Option<u64>, err: &str) {
-        let msg = format!("Error in {}: {}", self.load.name, err.lines().next().unwrap_or_default());
+        let msg = error_line(&self.load.name, err);
         if seq.is_none_or(|s| self.current.load(Ordering::SeqCst) == s) {
             crate::emit(Event::Status(seq, msg));
         }
@@ -603,8 +606,8 @@ impl Engine {
             w.watch(&data, RecursiveMode::Recursive)?;
             Ok(w)
         })();
-        let ready = watcher.as_ref().map_or_else(|e| format!("Error in extensions: {e}"), |_| "Ready".into());
-        self.watch_loads(loading, Some(ready));
+        let watching = watcher.as_ref().map(|_| ()).map_err(|e| format!("Error in extensions: {e}"));
+        self.watch_loads(loading, Some(watching));
         if watcher.is_err() {
             return;
         }
@@ -725,10 +728,16 @@ impl Engine {
         match declared {
             Ok(declared) => {
                 let ms = load.started.elapsed().as_millis() as u64;
+                let warning = declared.warning.clone();
+                let status = match &warning {
+                    Some(warning) => error_line(name, warning),
+                    None => format!("Loaded {name} in {ms} ms"),
+                };
                 self.registry.set(ExtensionInfo {
                     keywords: declared.keywords.clone(),
                     view: declared.view.as_ref().map(|v| v.title.clone()),
                     load_ms: Some(ms),
+                    error: warning,
                     ..load.info("ready")
                 });
                 let ext = Extension { jobs, declared, load: load.clone() };
@@ -743,26 +752,32 @@ impl Engine {
                     });
                 }
                 self.extensions.lock().unwrap().insert(name.clone(), ext);
-                report(name, load.replaced, format!("Loaded {name} in {ms} ms"));
+                report(name, load.replaced, status);
             }
             Err(msg) => {
-                let line = msg.lines().next().unwrap_or_default().to_string();
+                let status = error_line(name, &msg);
                 self.registry.set(ExtensionInfo { error: Some(msg), ..load.info("error") });
-                report(name, load.replaced, format!("Error in {name}: {line}"));
+                report(name, load.replaced, status);
             }
         }
     }
 
-    /// Shows `ready` once each has loaded, failed or is stuck. Waits on a thread of its own, so a file
-    /// saved meanwhile loads at once, also one that fixes a stuck extension.
-    fn watch_loads(self: &Arc<Self>, loading: Vec<Loading>, ready: Option<String>) {
+    /// "Ready", or the error of an extension that did not load, which "Ready" would hide.
+    fn ready(&self) -> String {
+        let entries = self.registry.entries.lock().unwrap();
+        entries.values().find_map(|e| Some(error_line(&e.name, e.error.as_ref()?))).unwrap_or_else(|| "Ready".into())
+    }
+
+    /// At boot, shows `ready` or why no file is watched once each has loaded, failed or is stuck. Waits
+    /// on a thread of its own, so a file saved meanwhile loads at once, also one that fixes a stuck extension.
+    fn watch_loads(self: &Arc<Self>, loading: Vec<Loading>, watching: Option<Result<(), String>>) {
         let engine = self.clone();
         thread::spawn(move || {
             for (load, ended) in &loading {
                 while ended.recv_timeout(TICK) == Err(mpsc::RecvTimeoutError::Timeout) && !load.stuck() {}
             }
-            if let Some(ready) = ready {
-                crate::emit(Event::Status(None, ready));
+            if let Some(watching) = watching {
+                crate::emit(Event::Status(None, watching.map_or_else(|e| e, |()| engine.ready())));
             }
             // After "Ready", which would hide it.
             engine.report_stuck(loading.iter().map(|(load, _)| load));
@@ -789,7 +804,7 @@ impl Engine {
         let loads = self.loads.lock().unwrap();
         if load.reported.swap(false, Ordering::SeqCst) && is_newest(&loads, load) {
             self.registry.set_status(&load.name, "ready");
-            crate::emit(Event::Status(None, "Ready".into()));
+            crate::emit(Event::Status(None, self.ready()));
         }
     }
 }
@@ -846,7 +861,7 @@ fn run_vm(engine: Arc<Engine>, load: Arc<Load>, loading: mpsc::Sender<()>) {
         picks: engine.picks.clone(),
     };
     let (dir, schema) = (config::data_dir(), config::schema());
-    let init = json!({ "name": load.name, "entry": load.entry, "dir": dir, "schema": schema });
+    let init = json!({ "name": load.name, "entry": load.entry, "dir": dir, "schema": schema, "fields": fields() });
     let declared = vm
         .invoke(None, TIMEOUT, init)
         .and_then(|v| serde_json::from_value(v).map_err(|e| Failed(format!("invalid extension declaration: {e}"))))
@@ -879,6 +894,7 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
                 crate::emit(Event::Config);
             }
             Effect::Notify { message } => crate::emit(Event::Status(None, message)),
+            Effect::Warning { message } => crate::emit(Event::Status(None, error_line(source, &message))),
             Effect::SetQuery { text } => crate::emit(Event::SetQuery(text)),
             Effect::Refresh => crate::emit(Event::Refresh),
             Effect::Forget { id } => picks.forget(source, &id),
@@ -889,6 +905,24 @@ fn apply_effects(source: &str, picks: &picks::Picks, effects: Vec<Effect>) {
             Effect::RestartToUpdate => updates::restart(source),
         }
     }
+}
+
+/// An error as the status bar has room for it: without its traceback.
+fn error_line(name: &str, err: &str) -> String {
+    format!("Error in {name}: {}", err.lines().next().unwrap_or_default())
+}
+
+/// The names of the fields that types/luacast.lua lists, by class.
+fn fields() -> Value {
+    let (mut classes, mut class) = (json!({}), "");
+    for line in TYPES_LUA.lines() {
+        if let Some(name) = line.strip_prefix("---@class ") {
+            class = name;
+        } else if let Some(field) = line.strip_prefix("---@field ") {
+            classes[class][field.split(['?', ' ']).next().unwrap()] = true.into();
+        }
+    }
+    classes
 }
 
 fn rank(a: &snapshot::Row, b: &snapshot::Row) -> std::cmp::Ordering {

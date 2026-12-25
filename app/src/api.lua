@@ -231,7 +231,7 @@ local function reply(msg)
 end
 
 local init = json_decode((...), false)
-local name, entry = init.name, init.entry
+local name, entry, fields = init.name, init.entry, init.fields
 local current_config, config_schema, current_extensions, effects, call_timeout = init.config, init.schema, init.extensions or {}, {}, 5
 local current_update
 local home = os.getenv("HOME")
@@ -570,19 +570,111 @@ end
 
 local dir = entry:match("^(.*)/")
 package.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. package.path
-local ok_load, module = pcall(function()
+-- The author's function that the current request calls; nil while the file loads.
+local called
+
+-- A file as its author knows it: from the extension's folder.
+local function in_folder(path) return sub(path, 1, #dir + 1) == dir .. "/" and sub(path, #dir + 2) or path end
+
+-- "file:line: " of what `called` returned. A table does not know the line it was made on, so this is
+-- the only line that sets `field`, or else the one `called` starts on.
+local function place(field)
+  local info = called and debug.getinfo(called, "S")
+  local path, line = entry, nil
+  if info and byte(info.source) == 64 then path, line = sub(info.source, 2), info.linedefined end
+  local file, at, found = field and io.open(path), 0, {}
+  if file then
+    local sets = "%f[%w_]" .. field:gsub("%W", "%%%0") .. "%s*=[^=]"
+    for text in file:lines() do
+      at = at + 1
+      if find(text .. " ", sets) then found[#found + 1] = at end
+    end
+    file:close()
+  end
+  line = #found == 1 and found[1] or line
+  return in_folder(path) .. (line and ":" .. line or "") .. ": "
+end
+
+-- The `xpcall` handler of the author's code. The message starts with the author's line when it was
+-- raised in luacast's code, and a traceback without luacast's own frames follows it.
+local Blame = {}
+local function blame(message) error(setmetatable({ message }, Blame)) end
+local function explain(err)
+  if getmetatable(err) == Blame then return err[1] end
+  -- A syntax error names the entry file, which has no frame yet.
+  local names = { [debug.getinfo(load("", "@" .. entry), "S").short_src] = in_folder(entry) }
+  local author, ours, level = nil, false, 2
+  local info = debug.getinfo(level, "Sl")
+  -- Finding a level walks the stack, which endless recursion makes 200,000 deep. JSON nests to MAX_DEPTH.
+  while info and level < MAX_DEPTH + 50 do
+    if byte(info.source) == 64 then
+      names[info.short_src] = in_folder(sub(info.source, 2))
+      author = author or names[info.short_src] .. ":" .. info.currentline .. ": "
+    elseif info.short_src == "api.lua" and not author then
+      ours = true
+    end
+    level = level + 1
+    info = debug.getinfo(level, "Sl")
+  end
+  local function shorten(text)
+    for long, short in pairs(names) do
+      text = text:gsub(long:gsub("%W", "%%%0"), (short:gsub("%%", "%%%%")))
+    end
+    return text
+  end
+  local message, frames = shorten(tostring(err)):gsub("^api%.lua:%d+: ", ""), {}
+  if ours and not find(message, "^[^\n:]+%.lua:%d+: ") then message = (author or place()) .. message end
+  for frame in shorten(debug.traceback("", 2)):gmatch("\n(\t[^\n]+)") do
+    if not find(frame, "^\tapi%.lua:") and not find(frame, "^\t%[C%]:") then frames[#frames + 1] = frame end
+  end
+  return frames[1] and message .. "\nstack traceback:\n" .. concat(frames, "\n") or message
+end
+
+-- Adds a line to `found` for each field of `value` that `class` in types/luacast.lua does not list.
+local function find_unknown(found, value, class, what)
+  for key in pairs(value) do
+    if type(key) == "string" and not fields[class][key] and not found[key] then
+      local best, near = 0, nil
+      for known in pairs(fields[class]) do
+        local score = api.match(key, known, nil, true) or 0
+        if score > best then best, near = score, known end
+      end
+      found[key] = true
+      -- 30 is one typo.
+      local hint = best >= 30 and ", did you mean `" .. near .. "`?" or ""
+      found[#found + 1] = place(key) .. what .. " an unknown field `" .. key .. "`" .. hint
+    end
+  end
+  return found
+end
+local function no_title(item, class, what)
+  if type(item) ~= "table" then blame(place() .. what .. " is a " .. type(item) .. ", not a table") end
+  local found = find_unknown({}, item, class, what .. " has no `title`, but")
+  blame(found[1] and concat(found, "\n") or place() .. what .. " has no `title`")
+end
+
+local unknown = {}
+local ok_load, module = xpcall(function()
   local m = dofile(entry)
+  if type(m) == "table" then find_unknown(unknown, m, "LuacastExtension", "the returned table has") end
   if type(m) ~= "table" or not (m.search or m.query) then
-    error("the returned table has neither `search` nor `query`", 0)
+    table.insert(unknown, 1, place() .. "the returned table has neither `search` nor `query`")
+    blame(concat(unknown, "\n"))
+  end
+  if type(m.view) == "table" then
+    if m.view.title == nil then no_title(m.view, "LuacastView", "`view`") end
+    find_unknown(unknown, m.view, "LuacastView", "`view` has")
   end
   return m
-end)
+end, explain)
 if not ok_load then return reply({ ok = false, error = tostring(module), effects = effects }) end
 
 -- A folder extension's `icon.svg` is the icon of its rows that name none.
 local default_icon = entry:match("/init%.lua$") and api.fs.stat(dir .. "/icon.svg") and dir .. "/icon.svg" or nil
 -- Keeping the last 8 searches runnable lets a background `run` search leave the foreground rows alive.
 local callbacks, buckets, next_id = {}, {}, 0
+-- Only the first rows of each load are searched for unknown fields, so a long list stays fast.
+local rows_checked = false
 
 local function make_action(item, title)
   local url, text = item.url, item.copy or title
@@ -595,6 +687,10 @@ local function search(query, ctx, found)
       if not api.sleep(module.debounce) then return {} end
     end
     found = module.search(query, ctx)
+    if found ~= nil and (type(found) ~= "table" or found[1] == nil and next(found) ~= nil) then
+      local what = type(found) ~= "table" and "a " .. type(found) or found.title and "one row" or "a table without a first row"
+      blame(place() .. "`search` returned " .. what .. ", not a list of rows")
+    end
   end
   -- The bucket is kept before it fills, so a search stopped halfway leaves no callback behind.
   local bucket, rows = {}, {}
@@ -605,9 +701,16 @@ local function search(query, ctx, found)
     table.remove(buckets, 1)
   end
   for at, item in ipairs(type(found) == "table" and found or {}) do
+    if type(item) ~= "table" or item.title == nil then no_title(item, "LuacastRow", "row " .. at) end
+    if item.score and type(item.score) ~= "number" then
+      blame(place("score") .. "the `score` of row " .. at .. " is a " .. type(item.score) .. ", not a number")
+    end
     local title, actions, action_meta, fns = item.title .. "", {}, {}, {}
     fns[0] = make_action(item, title)
     for n, extra in ipairs(item.actions or {}) do
+      if type(extra) ~= "table" or extra.title == nil then
+        no_title(extra, "LuacastAction", "action " .. n .. " of row " .. at)
+      end
       actions[n], fns[n] = extra.title .. "", make_action(extra, extra.title)
       action_meta[n] = {
         keep_open = extra.keep_open == true,
@@ -644,6 +747,17 @@ local function search(query, ctx, found)
       action_meta = action_meta,
       score = item.score or 50,
     }
+  end
+  if called and rows[1] and not rows_checked then
+    rows_checked = true
+    local odd = {}
+    for at, item in ipairs(found) do
+      find_unknown(odd, item, "LuacastRow", "row " .. at .. " has")
+      for n, extra in ipairs(item.actions or {}) do
+        find_unknown(odd, extra, "LuacastAction", "action " .. n .. " of row " .. at .. " has")
+      end
+    end
+    if odd[1] then effects[#effects + 1] = { kind = "warning", message = concat(odd, "\n") } end
   end
   return rows
 end
@@ -718,6 +832,7 @@ if type(module.keywords) == "table" then
 end
 
 local declared = {
+  warning = unknown[1] and concat(unknown, "\n"),
   keywords = keywords,
   keyword_only = module.keyword_only == true,
   query = module.query ~= nil,
@@ -743,6 +858,7 @@ return reply({ ok = true, value = declared, effects = effects }), function(reque
   if req.extensions ~= nil then current_extensions = req.extensions end
   current_update = req.update
   effects, call_timeout = {}, req.op == "run" and 30 or 5
-  local ok, result = pcall(function() return ops[req.op] and ops[req.op](req) end)
+  called = type(module[req.op]) == "function" and module[req.op] or nil
+  local ok, result = xpcall(function() return ops[req.op] and ops[req.op](req) end, explain)
   return reply(ok and { ok = true, value = result, effects = effects } or { ok = false, error = tostring(result), effects = effects })
 end
