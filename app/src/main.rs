@@ -17,9 +17,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use rune::{
-    App, AppHandle, AppSpec, Color, Cx, El, GrowthSpec, Icon, Image, ImageCache, Ime, Key, KeyEvent, MacWindowOptions,
-    Mods, RunOptions, ScrollSpec, Shortcut, ShortcutError, ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker,
-    WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
+    App, AppHandle, AppSpec, AutoComplete, Color, Current, Cx, El, GrowthSpec, HasPopup, Icon, Image, ImageCache, Ime,
+    Key, KeyEvent, MacWindowOptions, Mods, RunOptions, ScrollSpec, Shortcut, ShortcutError, ShortcutId, SurfaceFit,
+    TextEdit, TextStyle, Tx, Waker, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 use serde_json::{Value, json};
 
@@ -1268,9 +1268,21 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     } else {
         "Search applications and extensions…".into()
     };
+    let grid = launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid);
+    // The keyboard stays in the field, so the field tells VoiceOver which item the arrow keys are on.
+    let (list, active) = match (launcher.filter_menu, launcher.menu) {
+        (Some(i), _) => ("filters", format!("filter-{i}")),
+        (_, Some(i)) => ("actions", format!("action-{i}")),
+        _ => ("rows", format!("{}-{}", if grid { "cell" } else { "row" }, launcher.selected)),
+    };
     let field = text_input(&launcher.input, TextStyle::new(20., 400.).lh(28.))
         .key("query")
+        .role("combobox")
         .label("Search")
+        .auto_complete(AutoComplete::List)
+        .expanded(launcher.expanded && page.is_none() && !launcher.rows.is_empty())
+        .controls(list)
+        .active_descendant(active)
         .single_line()
         .grow(1.)
         .color(fg)
@@ -1279,25 +1291,30 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .on_edit(|l: &mut Launcher| &mut l.input)
         .on_input_key(Launcher::on_key)
         .on_input_change(|l: &mut Launcher, _| _ = l.search_typed())
+        // A press anywhere else takes the focus, and with it the arrow keys and Enter.
+        .on_focus_change(|l: &mut Launcher, _, _| l.input.focused = true)
         .on_submit(|l: &mut Launcher, _| l.perform(0));
-    let grid = launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Grid);
     // A line's cells, each with a gap of 8, fill the 624 pt between the list's margins.
     let side = 632. / launcher.view.as_ref().map_or(1, |v| v.spec.columns) as f32 - 8.;
     let glyph = move |g: &str, size: f32| text(g.to_owned()).font(TextStyle::new(size, 400.).lh(size * 1.2)).color(fg);
     let cell = move |l: &Launcher, i: usize| {
         let (item, on) = (&l.rows[i], i == l.selected);
         col()
+            .key(format!("cell-{i}"))
+            .role("option")
+            .label(item.title.clone())
+            .a11y_selected(on)
             .size(side, side)
             .radius(12.)
             .center()
             .fill(if on { rule } else { rule.alpha(0.4) })
             .border(2., if on { fg.alpha(0.7) } else { Color::TRANSPARENT })
             .on_press(move |l: &mut Launcher, tx: &mut Tx| l.select(i, tx))
-            .child(glyph(item.glyph.as_deref().unwrap_or(&item.title), 34.))
+            .child(glyph(item.glyph.as_deref().unwrap_or(&item.title), 34.).a11y_hidden())
     };
     let lines = Rc::new(launcher.lines());
     let keys = lines.clone();
-    let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
+    let rows = col().key("rows").role("listbox").label("Results").w_full().growth(GrowthSpec::default()).virtual_rows(
         lines.len(),
         if grid { side + 8. } else { 44. },
         move |_: &Launcher, n| match &keys[n] {
@@ -1313,7 +1330,9 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
                     return if grid { header.child(label(&count.to_string(), small, muted)) } else { header };
                 }
                 Line::Rows(r) if grid => {
-                    return r.clone().fold(row().w_full().gap(8.).pb(8.), |line, i| line.child(cell(l, i)));
+                    return r
+                        .clone()
+                        .fold(row().role("none").w_full().gap(8.).pb(8.), |line, i| line.child(cell(l, i)));
                 }
                 Line::Rows(r) => r.start,
             };
@@ -1330,6 +1349,8 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
                 titles = titles.child(label(&item.subtitle, small, muted));
             }
             let item_el = item_row(44., 8., i == l.selected)
+                .role("option")
+                .a11y_selected(i == l.selected)
                 .gap(12.)
                 .on_press(move |l: &mut Launcher, tx: &mut Tx| l.select(i, tx))
                 .child(icon)
@@ -1373,20 +1394,40 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
         body = body.child(results.w_full().grow(1.));
     }
     if let (Some(chosen), Some(open)) = (launcher.filter_menu, &launcher.view) {
-        let menu = box_(16.).key("filters").pin(None, Some(0.), Some(16.), None).w(220.).px(4.).py(4.);
+        let menu = box_(16.)
+            .key("filters")
+            .role("listbox")
+            .label("Filters")
+            .pin(None, Some(0.), Some(16.), None)
+            .w(220.)
+            .px(4.)
+            .py(4.);
         let menu = open.spec.filters.iter().enumerate().fold(menu, |m, (i, f)| {
             let check = if i == open.spec.filter { "✓" } else { "" };
-            let item = item_row(26., 13., i == chosen).gap(8.).on_press(move |l: &mut Launcher| l.choose_filter(i));
-            m.child(item.child(label(f, small, fg).grow(1.)).child(label(check, small, muted)))
+            let mut item = item_row(26., 13., i == chosen).gap(8.).on_press(move |l: &mut Launcher| l.choose_filter(i));
+            item = item.key(format!("filter-{i}")).role("option").label(f.clone()).a11y_selected(i == chosen);
+            if i == open.spec.filter {
+                item = item.current(Current::True);
+            }
+            m.child(item.child(label(f, small, fg).grow(1.)).child(label(check, small, muted).a11y_hidden()))
         });
         body = body.child(menu);
     }
     let actions = launcher.actions();
     if let (Some(chosen), Some(actions)) = (launcher.menu, actions) {
         let meta = launcher.rows.get(launcher.selected).map(|r| r.action_meta.as_slice()).unwrap_or(&[]);
-        let menu = box_(12.).key("actions").pin(None, None, Some(16.), Some(8.)).w(260.).px(4.).py(4.);
+        let menu = box_(12.)
+            .key("actions")
+            .role("listbox")
+            .label("Actions")
+            .pin(None, None, Some(16.), Some(8.))
+            .w(260.)
+            .px(4.)
+            .py(4.);
         let menu = actions.iter().enumerate().fold(menu, |m, (i, a)| {
-            let mut item = item_row(32., 8., i == chosen).gap(8.).child(label(a, normal, fg).grow(1.));
+            let mut item = item_row(32., 8., i == chosen).gap(8.).on_press(move |l: &mut Launcher| l.perform(i + 1));
+            item = item.key(format!("action-{i}")).role("option").a11y_selected(i == chosen);
+            item = item.child(label(a, normal, fg).grow(1.));
             if let Some(key) = meta.get(i).and_then(|am| am.key.as_deref()) {
                 item = item.child(text(format_chord(key)).font(small).color(muted));
             }
@@ -1416,7 +1457,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     }
     let lead = if launcher.view.is_some() {
         let back = text("‹").font(TextStyle::new(26., 300.).lh(28.)).color(muted);
-        row().size(28., 28.).center().on_press(|l: &mut Launcher| l.close_view()).child(back)
+        row().size(28., 28.).center().label("Back").on_press(|l: &mut Launcher| l.close_view()).child(back)
     } else {
         icon(&CRESCENT, 20.).mx(4.).color(muted)
     };
@@ -1424,6 +1465,7 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
     if let Some(chosen) = launcher.view.as_ref().and_then(|v| v.spec.filters.get(v.spec.filter)) {
         let open = |l: &mut Launcher| l.filter_menu = l.view.as_ref().map(|v| v.spec.filter);
         let dropdown = row().h(28.).px(10.).gap(6.).radius(8.).border(1., rule).center_y().on_press(open);
+        let dropdown = dropdown.label(format!("Filter: {chosen}")).has_popup(HasPopup::Listbox);
         bar = bar.child(dropdown.child(label(chosen, normal, fg)).child(label("⌄", normal, muted)));
     }
     if let Some((_, button)) = launcher.button() {

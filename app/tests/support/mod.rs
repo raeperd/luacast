@@ -52,6 +52,7 @@ impl Launcher {
             bundled: &[],
             every_bundled: false,
             config: None,
+            inspector: None,
             command: Box::new(|_| {}),
         }
     }
@@ -64,6 +65,7 @@ pub struct Launch<'a> {
     bundled: &'a [(&'a str, &'a str)],
     every_bundled: bool,
     config: Option<&'a str>,
+    inspector: Option<&'a Path>,
     command: Box<dyn FnOnce(&mut Command) + 'a>,
 }
 
@@ -91,6 +93,11 @@ impl<'a> Launch<'a> {
     /// This text in the config file; without it the file does not exist.
     pub fn config(self, config: &'a str) -> Self {
         Self { config: Some(config), ..self }
+    }
+
+    /// Never opens a window. Rune answers JSON-RPC on this socket: it gives the element tree and takes clicks.
+    pub fn inspector(self, socket: &'a Path) -> Self {
+        Self { inspector: Some(socket), ..self }
     }
 
     /// `command` runs last on the app's command, so it can change the environment set in `start`.
@@ -156,7 +163,9 @@ impl<'a> Launch<'a> {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         // Headless, the app has no window to take the focus with. `make test DESKTOP=1` opens it.
-        if std::env::var_os("LUACAST_DESKTOP").is_none() {
+        if let Some(socket) = self.inspector {
+            command.arg("--realtime").arg("--inspect-socket").arg(socket);
+        } else if std::env::var_os("LUACAST_DESKTOP").is_none() {
             command.args(["--tree", "/dev/null", "--settle"]);
             command.env("LUACAST_PASTEBOARD", on_clipboard(|board| board.name().to_string()));
         }
@@ -203,7 +212,8 @@ impl Launcher {
 
     pub fn snapshot(&mut self) -> Snapshot {
         self.send("snapshot");
-        let line = self.lines.next().unwrap().unwrap();
+        // With an inspector Rune prints where it would place the window.
+        let line = self.lines.by_ref().map(Result::unwrap).find(|line| !line.starts_with("rune-placed")).unwrap();
         // A line that is not a snapshot is the app refusing a command sent since the last one.
         serde_json::from_str(&line).unwrap_or_else(|error| panic!("{line}\nis not a snapshot: {error}"))
     }
