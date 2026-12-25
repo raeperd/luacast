@@ -38,7 +38,7 @@ const leftOut = [
       ["Window manager.", "Keep the one you already use."],
       ["Snippets.", "Keep your text expander."],
       ["Notes.", "Use your editor. An extension can append a line to a Markdown file."],
-      ["Quicklinks.", "Name a site in \"web_searches\", and its first word searches it."],
+      ["Quicklinks.", "Give a site a first word of its own in \"web_searches\"."],
     ],
     after: "Write back the ones you miss, the way you want them.",
   },
@@ -59,7 +59,7 @@ const config = `{
   "disabled": ["emoji"]
 }`;
 // Every key in SCHEMA in app/src/config.rs, then the ones read outside it, by config.rs and by the
-// clipboard, emoji, files and calculator extensions: its default, followed by its other values where
+// clipboard, emoji, files, web and calculator extensions: its default, followed by its other values where
 // there are only a few, each as JSON writes it, and what it is for where the name does not say, as HTML. A shortcut's
 // names are the ones Rune's parser takes (shortcuts/parse.rs), and Rune registers no shortcut
 // without ctrl, alt or cmd but a function key. A hotkey's value is a search to open, in
