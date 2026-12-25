@@ -55,6 +55,8 @@ scripts/verify-hotkey-focus.sh  # the real shortcut and Korean IME, on an unlock
 - A file `~/.luacast/extensions/<name>.lua`, or a folder with `init.lua`, returning a table with `search`
 - `keyword_only = true` beside `keyword` keeps the extension out of every search that does not start with its keyword, and its keyword typed alone out of the plain search
 - The `luacast` table gives HTTP, JSON, `exec`, files, a store and the clipboard
+- Check one without the launcher, as a coding agent can: `/Applications/luacast.app/Contents/MacOS/luacast try <file.lua> "<query>"` runs one search and prints its rows as JSON, what `print` wrote, and each error with its line and traceback, and exits 1 after an error or an unknown field
+- `luacast try` writes nothing to `~/.luacast` and calls no row's `run`. It lists clipboard writes, opens, notifications and the like under `effects` in place of doing them, but `luacast.exec`, HTTP requests and files the extension writes itself are real
 - Example: copy `examples/extensions/stock` to `~/.luacast/extensions/` and type `stock 삼성`
 
 ```lua
