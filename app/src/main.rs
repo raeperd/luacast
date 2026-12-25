@@ -10,6 +10,7 @@ mod updates;
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::BufRead;
 use std::ops::Range;
 use std::rc::Rc;
@@ -17,9 +18,10 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use rune::{
-    App, AppHandle, AppSpec, AutoComplete, Color, Current, Cx, El, GrowthSpec, HasPopup, Icon, Image, ImageCache, Ime,
-    Key, KeyEvent, MacWindowOptions, Mods, RunOptions, ScrollSpec, Shortcut, ShortcutError, ShortcutId, SurfaceFit,
-    TextEdit, TextStyle, Tx, Waker, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
+    App, AppHandle, AppSpec, AutoComplete, Color, Current, Cx, El, GrowthSpec, HasPopup, Icon, Image, ImageCache,
+    ImageError, ImageId, Ime, Key, KeyEvent, MacWindowOptions, Mods, RunOptions, ScrollSpec, Shortcut, ShortcutError,
+    ShortcutId, SurfaceFit, TextEdit, TextStyle, Tx, Waker, WindowOptions, WindowSpec, col, el, icon, row, text,
+    text_input,
 };
 use serde_json::{Value, json};
 
@@ -30,6 +32,8 @@ use snapshot::{Layout, Row, Snapshot};
 
 const ICON: f32 = 28.;
 const PREVIEW: f32 = 96.;
+/// Pixels per point of a Retina display at the largest `size` setting, 1.2: a picture decoded for less blurs there.
+const PICTURE_SCALE: f32 = 2.4;
 
 pub enum Event {
     Status(Option<u64>, String),
@@ -1139,11 +1143,26 @@ impl Launcher {
     }
 }
 
-/// An image file as it is, or any other path's Finder icon, `pt` points wide.
+/// An image file, or any other path's Finder icon, to draw `pt` points wide.
 fn load_image(images: &ImageCache, path: &str, pt: f32) -> Image {
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    let picture = ["svg", "png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(&ext.as_str());
-    if picture { images.file(path, pt, 2.) } else { images.app_icon(path, pt) }
+    match ext.as_str() {
+        "svg" => images.file(path, pt, 2.),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => images.file_scaled(path, pt, PICTURE_SCALE),
+        // Rune decodes neither format.
+        "heic" | "heif" | "tif" | "tiff" => {
+            let mut hasher = DefaultHasher::new();
+            path.hash(&mut hasher);
+            let mut key = ImageId::default();
+            key[..8].copy_from_slice(&hasher.finish().to_le_bytes());
+            let path = path.to_owned();
+            images.fetch_keyed_scaled(key, pt, PICTURE_SCALE, move |_| {
+                let png = mac::thumbnail(&path, (pt * PICTURE_SCALE).ceil() as usize);
+                png.map(Into::into).ok_or_else(|| ImageError(format!("{path} is not a picture")))
+            })
+        }
+        _ => images.app_icon(path, pt),
+    }
 }
 
 fn key_event(name: &str) -> Option<KeyEvent> {

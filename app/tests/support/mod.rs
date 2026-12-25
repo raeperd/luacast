@@ -293,6 +293,11 @@ impl Launcher {
         self.status(&format!("Loaded {name} in"), after);
     }
 
+    pub fn resident_mb(&self) -> i64 {
+        let ps = Command::new("ps").args(["-o", "rss=", "-p", &self.child.id().to_string()]).output().unwrap();
+        String::from_utf8(ps.stdout).unwrap().trim().parse::<i64>().unwrap() / 1024
+    }
+
     pub fn wait_for_exit(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while self.child.try_wait().unwrap().is_none() {
