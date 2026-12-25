@@ -49,15 +49,14 @@ fn export_backup_zips_the_data_folder_and_reveals_the_zip() {
 
 #[test]
 fn export_backup_leaves_out_the_clipboard_history() {
-    let saved = clipboard();
+    let _clipboard = SavedClipboard::save();
     let (mut launcher, backups) = start("no");
     launcher.install_bundled("clipboard");
     std::fs::write(launcher.home.join("notes.txt"), "kept").unwrap();
     // A copied image is saved in the data folder, next to the history's list.
-    let copied = copy_png(&launcher.home.join("image.png"));
-    set_clipboard(&saved);
-    assert!(copied);
-    assert_eq!(std::fs::read_dir(launcher.home.join("clipboard")).expect("the image was recorded").count(), 1);
+    assert!(copy_png(&launcher.home.join("image.png")));
+    let images = launcher.home.join("clipboard");
+    wait_until("the image to be recorded", || std::fs::read_dir(&images).is_ok_and(|files| files.count() == 1));
     let zip = export(&mut launcher, &backups);
     let names =
         String::from_utf8(Command::new("/usr/bin/unzip").arg("-Z1").arg(&zip).output().unwrap().stdout).unwrap();

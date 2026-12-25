@@ -8,6 +8,7 @@ mod support;
 
 use std::io::Write;
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use support::*;
@@ -68,8 +69,12 @@ const CLIPS: &str = "git push origin main|https://example.com/invoices/2025-03|\
 /// One keystroke's search: (round, group, query, ms to the first row, ms to the settled list).
 type Timing = (usize, &'static str, String, Option<f64>, f64);
 
+/// Held by a test that times the app: another one running would slow it.
+static ALONE: Mutex<()> = Mutex::new(());
+
 #[test]
 fn latency() {
+    let _alone = ALONE.lock();
     // An empty HOME, so the files extension and anything else reading the home sees nothing.
     let home = std::env::temp_dir().join(format!("luacast-latency-home-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
@@ -225,6 +230,7 @@ return {
 
 #[test]
 fn match_throughput() {
+    let _alone = ALONE.lock();
     let mut launcher = Launcher::start();
     launcher.install("match_bench.lua", MATCH_BENCH);
     launcher.type_text("match bench");
