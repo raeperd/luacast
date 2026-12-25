@@ -39,7 +39,7 @@ fn list(launcher: &mut Launcher, formats: &[&str]) {
 #[test]
 fn heic_and_tiff_pictures_are_drawn_as_png_ones_are() {
     let shot = std::env::temp_dir().join(format!("luacast-pictures-{}.png", std::process::id()));
-    let mut launcher = Launcher::builder().command(|c| _ = c.arg("--snap").arg(&shot)).start();
+    let mut launcher = Launcher::builder().command(|c| _ = c.arg("--snap").arg(&shot).arg("--settle")).start();
     let formats = ["png", "heic", "tiff"];
     formats.iter().for_each(|f| red(&launcher, f, 400));
     let apps = launcher.snapshot().icons_loaded;
