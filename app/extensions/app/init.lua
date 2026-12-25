@@ -13,10 +13,11 @@ end
 local function backup_dir() return luacast.config.backup_dir or luacast.fs.expand("~/Desktop") end
 
 local commands = {
-  { title = "Open Config File", run = open_config },
-  { title = "Open Extensions Folder", run = function() luacast.open(dir .. "/extensions") end },
-  { title = "Open Data Folder", run = function() luacast.open(dir) end },
-  { title = "Export Backup", run = function()
+  { title = "Open Config File", names = { "설정 파일 열기" }, run = open_config },
+  { title = "Open Extensions Folder", names = { "확장 프로그램 폴더 열기" },
+    run = function() luacast.open(dir .. "/extensions") end },
+  { title = "Open Data Folder", names = { "데이터 폴더 열기" }, run = function() luacast.open(dir) end },
+  { title = "Export Backup", names = { "백업 내보내기" }, run = function()
     local out = backup_dir() .. "/luacast-backup-" .. os.date("%Y-%m-%d-%H%M") .. ".zip"
     -- Clipboard history stays out; -y keeps symlinks as links.
     local _, status, err = luacast.exec("/usr/bin/zip", {
@@ -25,7 +26,7 @@ local commands = {
     assert(status == 0, err)
     luacast.open(out, "reveal")
   end },
-  { title = "Import Backup", run = function()
+  { title = "Import Backup", names = { "백업 가져오기" }, run = function()
     local folder, newest = backup_dir(), nil
     for _, name in ipairs(luacast.fs.list(folder)) do
       if name:match("^luacast%-backup%-.*%.zip$") and (not newest or name > newest) then newest = name end
@@ -36,22 +37,23 @@ local commands = {
       assert(status == 0, err)
     end
   end },
-  { title = "Set luacast Shortcut…", run = function() luacast.open("luacast://set-shortcut") end, keep_open = true },
-  { title = "About luacast", run = function() luacast.open(repo) end },
-  { title = "Quit luacast", run = function() luacast.open("luacast://quit") end },
+  { title = "Set luacast Shortcut…", names = { "단축키 설정" }, keep_open = true,
+    run = function() luacast.open("luacast://set-shortcut") end },
+  { title = "About luacast", names = { "luacast 정보" }, run = function() luacast.open(repo) end },
+  { title = "Quit luacast", names = { "luacast 종료" }, run = function() luacast.open("luacast://quit") end },
 }
 
--- Title, config key, values from the default on, and what it does.
+-- Title, config key, values from the default on, what it does, and its Korean name.
 local settings = {
-  { "Launch at Login", "launch_at_login", { false, true }, "Starts luacast when you log in" },
-  { "Theme", "theme", { "dark", "light", "system" }, "The launcher's colours" },
-  { "Interface Size", "size", { "default", "large", "larger" }, "How large the launcher is" },
-  { "Drag to Move", "drag_to_move", { false, true }, "Drag the launcher by its search field" },
+  { "Launch at Login", "launch_at_login", { false, true }, "Starts luacast when you log in", "로그인 시 열기" },
+  { "Theme", "theme", { "dark", "light", "system" }, "The launcher's colours", "테마" },
+  { "Interface Size", "size", { "default", "large", "larger" }, "How large the launcher is", "인터페이스 크기" },
+  { "Drag to Move", "drag_to_move", { false, true }, "Drag the launcher by its search field", "드래그하여 이동" },
 }
 -- Left out of the root search, where they would come up beside Clipboard History itself.
 local view_only = {
-  { "Record Clipboard", "clipboard_history", { true, false }, "Keeps what you copy for Clipboard History" },
-  { "Learn from Picks", "learn_picks", { true, false }, "Ranks the rows you run higher" },
+  { "Record Clipboard", "clipboard_history", { true, false }, "Keeps what you copy for Clipboard History", "클립보드 기록" },
+  { "Learn from Picks", "learn_picks", { true, false }, "Ranks the rows you run higher", "선택 학습" },
 }
 
 local function value_name(value)
@@ -68,6 +70,7 @@ for _, setting in ipairs(settings) do
   for _, value in ipairs(setting[3]) do
     commands[#commands + 1] = {
       title = setting[1] .. ": " .. value_name(value),
+      names = { setting[5] },
       run = function() luacast.config[setting[2]] = value end,
       current = function() return current(setting) == value end,
     }
@@ -87,7 +90,7 @@ local function shortcut_row(title, keys, url, icon)
 end
 
 local function setting_row(setting)
-  local title, field, values, about = table.unpack(setting)
+  local title, field, values, about, korean = table.unpack(setting)
   local now, following = current(setting), values[1]
   for at, value in ipairs(values) do
     if value == now then following = values[at % #values + 1] end
@@ -95,6 +98,7 @@ local function setting_row(setting)
   return {
     section = "General",
     title = title,
+    names = { korean },
     subtitle = value_name(now) .. " · " .. about,
     primary = type(now) == "boolean" and "Turn " .. value_name(following) or "Switch to " .. value_name(following),
     run = function()
@@ -121,12 +125,12 @@ local function settings_rows(q)
     for _, setting in ipairs(list) do rows[#rows + 1] = setting_row(setting) end
   end
   rows[#rows + 1] = {
-    section = "General", title = "Open Config File", subtitle = "Every setting, in config.json", primary = "Open",
-    run = open_config, keep_open = false,
+    section = "General", title = "Open Config File", names = { "설정 파일 열기" },
+    subtitle = "Every setting, in config.json", primary = "Open", run = open_config, keep_open = false,
   }
   local found = {}
   for _, row in ipairs(rows) do
-    if q == "" or luacast.match(q, row.title) then
+    if q == "" or luacast.match_names(q, row.title, row.names) then
       row.learn, row.keep_open = false, row.keep_open == nil
       found[#found + 1] = row
     end
@@ -135,13 +139,13 @@ local function settings_rows(q)
 end
 
 return {
-  view = { title = "luacast Settings", placeholder = "Search settings…" },
+  view = { title = "luacast Settings", names = { "luacast 설정" }, placeholder = "Search settings…" },
   search = function(q, ctx)
     if ctx.view then return settings_rows(q) end
     if (utf8.len(q) or 0) < 2 then return {} end
     local rows = {}
     for _, cmd in ipairs(commands) do
-      local score = luacast.match(q, cmd.title)
+      local score = luacast.match_names(q, cmd.title, cmd.names)
       if score then
         rows[#rows + 1] = {
           title = cmd.title,

@@ -115,7 +115,7 @@ end
 
 return {
   keyword = "file",
-  view = { title = "Search Files", layout = "detail" },
+  view = { title = "Search Files", names = { "파일 검색", "파일 찾기" }, layout = "detail" },
   search = function(q, ctx)
     if ctx.keyword then return q == "" and {} or find(q, 20, true, ctx.picks, ctx.view) end
     if utf8.len(q) < 3 or luacast.config.files_in_launcher ~= true then return {} end

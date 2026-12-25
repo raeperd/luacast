@@ -152,6 +152,9 @@ struct Launcher {
     /// row was there to move to.
     moved: bool,
     early_enter: Option<EarlyEnter>,
+    /// The search that finished without a row, named in the list's place until another search answers,
+    /// so typing on does not flash it.
+    found_nothing: Option<String>,
     selected: usize,
     menu: Option<usize>,
     confirming: Option<PendingConfirm>,
@@ -218,6 +221,7 @@ fn main() {
             refreshing: false,
             moved: false,
             early_enter: None,
+            found_nothing: None,
             selected: 0,
             menu: None,
             confirming: None,
@@ -549,6 +553,8 @@ impl Launcher {
                 if stale {
                     self.show_top();
                 }
+                self.found_nothing =
+                    (!searching && rows.is_empty() && !self.searched.trim().is_empty()).then(|| self.searched.clone());
                 (self.rows, self.searching) = (rows, searching);
                 if let Some((src, id, title)) = pinned {
                     // A new search gives its rows new ids.
@@ -633,6 +639,15 @@ impl Launcher {
         self.engine.search(self.searched.clone(), self.view.as_ref().map(|v| v.spec.clone()));
     }
 
+    fn clear_rows(&mut self) {
+        self.rows.clear();
+        self.found_nothing = None;
+    }
+
+    fn empty(&self) -> Option<String> {
+        self.found_nothing.as_ref().map(|query| format!("No results for “{}”", query.trim()))
+    }
+
     /// Scrolls up, unless by the time it runs the selection was kept further down, by `refresh`.
     fn show_top(&self) {
         self.me.update(|l, tx| {
@@ -663,7 +678,7 @@ impl Launcher {
         (self.view, self.filter_menu) = (Some(OpenView { spec, root_query, alone }), None);
         self.set_expanded(true);
         self.input.replace_text("");
-        self.rows.clear();
+        self.clear_rows();
         self.search(String::new());
     }
 
@@ -679,7 +694,7 @@ impl Launcher {
         self.filter_menu = None;
         if let Some(view) = self.view.take() {
             self.input.replace_text(&view.root_query);
-            self.rows.clear();
+            self.clear_rows();
             self.fit();
             self.search(view.root_query);
         }
@@ -750,7 +765,7 @@ impl Launcher {
         let cfg = config::get();
         if self.hidden_at.is_none_or(|at| at.elapsed() >= cfg.keep_query) {
             self.view = None;
-            self.rows.clear();
+            self.clear_rows();
             self.input.replace_text("");
             self.search(String::new());
         }
@@ -1116,6 +1131,7 @@ impl Launcher {
                 self.rows.iter().map(|r| Row { icon: row_icon(r), ..r.clone() }).collect()
             },
             shown: self.rows.len(),
+            empty: self.empty(),
             selected: self.selected,
             menu: self.menu,
             confirming: self.confirming.as_ref().map(|c| c.message.clone()),
@@ -1382,7 +1398,11 @@ fn view(launcher: &Launcher, cx: &mut Cx<Launcher>) -> El {
             if l.view.is_some() { item_el } else { item_el.child(text(item.source.clone()).font(small).color(muted)) }
         },
     );
-    let results = col().key("results").px(8.).scroll(ScrollSpec::default()).child(rows);
+    let mut results = col().key("results").px(8.).scroll(ScrollSpec::default());
+    if let Some(empty) = launcher.empty() {
+        results = results.child(row().w_full().h(44.).px(12.).center_y().child(label(&empty, normal, muted)));
+    }
+    let results = results.child(rows);
     let mut body = col().w_full().grow(1.).min_h(0.).py(8.);
     if launcher.view.as_ref().is_some_and(|v| v.spec.layout == Layout::Detail) {
         let mut pane =

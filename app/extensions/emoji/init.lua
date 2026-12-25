@@ -68,7 +68,10 @@ local columns = 8
 return {
   keyword = "emoji",
   keyword_only = true,
-  view = { title = "Search Emoji & Symbols", layout = "grid", columns = columns, filters = groups },
+  view = {
+    title = "Search Emoji & Symbols", names = { "이모지 및 기호", "이모티콘" }, layout = "grid",
+    columns = columns, filters = groups,
+  },
   search = function(q, context)
     local view = context.view
     -- A chosen category lists only its emoji, without pins or the most used.

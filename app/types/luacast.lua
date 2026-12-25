@@ -48,6 +48,7 @@
 
 ---@class LuacastView
 ---@field title string The command's name: the root search lists it as a row, and Enter on that row opens the view. Its `⌘K` menu sets a shortcut that opens the view from any app.
+---@field names? string[] What the command is called in other languages: the root search finds it by these too, and ranks it under an app or a System Settings pane they find.
 ---@field placeholder? string The search field's hint in the view (default: `title .. "…"`).
 ---@field filters? string[] Choices of a dropdown beside the search field, opened with `⌘P`; the first, chosen when the view opens, should list everything. The search gets the chosen one as `context.filter`.
 ---@field layout? "list" | "detail" | "grid" `"detail"` puts a pane beside the list that shows the selected row's `detail`; `"grid"` shows rows as square cells of their `glyph`, `columns` to a line, with each section's size beside its header (default `"list"`).
@@ -165,6 +166,7 @@
 ---@field config table<string, any>
 ---@field url LuacastUrl
 ---@field match fun(query: string, name: string, phrases?: string[], loose?: boolean): integer?
+---@field match_names fun(query: string, title: string, names?: string[], phrases?: string[]): integer?
 ---@field store LuacastStore
 ---@field confirm fun(message: string): boolean
 ---@field open fun(target: string, how?: "reveal" | "edit")

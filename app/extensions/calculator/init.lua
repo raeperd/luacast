@@ -222,6 +222,7 @@ return {
   keyword = "calc",
   view = {
     title = "Calculator History",
+    names = { "계산기 기록" },
     placeholder = "Do math, convert units, or search your past calculations…",
   },
   search = function(q, ctx)

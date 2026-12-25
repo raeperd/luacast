@@ -18,6 +18,9 @@ pub struct Snapshot {
     pub rows: Vec<Row>,
     /// How many rows are on screen, the previous query's included.
     pub shown: usize,
+    /// What the list says in place of rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty: Option<String>,
     pub selected: usize,
     pub menu: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
