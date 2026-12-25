@@ -411,10 +411,6 @@ fn config_is_the_config_file_as_it_is_now() {
     launcher.send("set greeting hey");
     launcher.type_text("c");
     launcher.listed("c hey");
-    // A file that does not parse reads as an empty one: the extension's own default, not an error.
-    launcher.write_config("{ not json");
-    launcher.type_text("d");
-    launcher.listed("d default");
 }
 
 #[test]

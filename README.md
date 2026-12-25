@@ -5,7 +5,7 @@ A minimal launcher for macOS. Bring your own features.
 - A Rust core of about 1,400 lines
 - Most features are Lua files you can read and change
 - Save a `.lua` file in `~/.luacast/extensions/` and it loads at once
-- Settings are one JSON file, `~/.luacast/config.json`
+- Settings are one JSON file, `~/.luacast/config.json`. A mistake in it keeps the last good settings, and the launcher names its line
 - The first launch asks for the keys that open it and has you try them once, then lists the settings. ⌘, opens that list later, with every shortcut. The keys are `"hotkey"` in that file
 - Open an extension from any app with keys of your own: find it, such as Clipboard History, press ⌘K and choose Set Shortcut. They are saved as `"hotkeys": { "cmd+shift+v": { "open": "clipboard" } }` in that file
 
@@ -137,7 +137,7 @@ A global in every extension, beside Lua 5.4's standard library. An error raised 
 | `luacast.quit(pid)` | Asks the running app with that process ID to quit, as ⌘Q does, without waiting for it | `true` when the app was asked, not when it quit |
 | `luacast.media_key(key)` | Presses a media key: `"play_pause"`, `"next"` or `"previous"` | Nothing |
 | `luacast.extensions()` | Lists loaded, errored and disabled extensions | A list of `{ name, source, path, keywords, view, status, load_ms, error }` tables |
-| `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped | The key's value, or nil |
+| `luacast.config` | `~/.luacast/config.json` as a table: read `luacast.config.theme`, or assign to it to write the file. A value of the wrong kind for one of luacast's own keys is dropped, and nothing is written while the file does not parse | The key's value, or nil |
 | `luacast.match(query, name, phrases, loose)` | Scores how `query` matches `name`, or the start of a word in the list `phrases` | 100 the whole name, 80 its start, 60 the start of a word, 55 the start of a word in `phrases`, 50 the words' initials, 45 every word of a query of several words starting a word of `name`, in order, with other words allowed between (`vol up` for Turn Volume Up), 40 anywhere inside, 30 one typo (a dropped, extra or wrong letter, or two letters swapped) away from the start of the name or of a word, 20 its letters in order, or nil. 30 and 20 count only when `loose` is `true`, and 30 only for an ASCII query of 5 letters or more whose first letter is right. A last Hangul syllable still being typed matches too, one tier lower: 80, 60, 55, or 20 only when `loose` is `true`. So does a query of 2 keys or more typed in the wrong layout, 2-set Korean for QWERTY or back (`zkzk` for 카카, `ㅡ먀ㅣ` for mail), under 40 and above a typo: 39 the whole name, 38 its start, 37 the start of a word, 36 the start of a word in `phrases`, 35 the words' initials or its several words, 34 anywhere inside (only when `loose` is `true`), and never as a typo or letters in order |
 | `luacast.store.get(key)` | Reads from the extension's own `~/.luacast/data/<name>.json` | The value, or nil |
 | `luacast.store.set(key, value)` | Atomically saves a value there. nil removes the key | Nothing |
