@@ -190,17 +190,9 @@ fn search_quality() {
     // Older than `Archive/projects` too, which it must still rank above.
     let old = std::fs::File::open(files.0.join("Projects")).unwrap();
     old.set_modified(UNIX_EPOCH + Duration::from_secs(1_546_300_800)).unwrap();
-    wait_until("Spotlight to index the fixture files", || {
-        FILES.split('|').all(|file| {
-            let name = file.rsplit('/').next().unwrap();
-            !Command::new("mdfind").args(["-name", name, "-onlyin"]).arg(&files.0).output().unwrap().stdout.is_empty()
-        })
-    });
-    wait_until("Spotlight to see the old dates of invoice.pdf and Projects", || {
-        let old = "kMDItemFSContentChangeDate < $time.iso(2020-01-01)";
-        let out = Command::new("mdfind").arg("-onlyin").arg(&files.0).arg(old).output().unwrap().stdout;
-        out.split(|&b| b == b'\n').filter(|line| !line.is_empty()).count() == 2
-    });
+    wait_for_index(&files.0);
+    // invoice.pdf and Projects.
+    wait_for_spotlight(&files.0, "kMDItemFSContentChangeDate < $time.iso(2020-01-01)", 2);
     let mut launcher = Launcher::builder()
         .every_bundled()
         // The files extension searches only HOME, so here only the fixtures.

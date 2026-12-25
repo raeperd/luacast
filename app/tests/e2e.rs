@@ -464,11 +464,11 @@ fn showing_the_window_starts_from_an_empty_search_and_leaves_the_front_app_in_fr
     launcher.results("am");
     let front = front_app();
     launcher.send("toggle");
-    let shown = launcher.wait_for("the window", |s| s.visible && s.query.is_empty() && !s.searching);
+    let shown = launcher
+        .wait_for("the window to take the keys", |s| s.active == Some(true) && s.query.is_empty() && !s.searching);
     let front_while_shown = front_app();
     launcher.send("toggle");
     assert_eq!(shown.titles(), ["Calculator"]);
-    assert_eq!(shown.active, Some(true));
     assert_eq!(front_while_shown, front);
     launcher.wait_for("the window to hide", |s| !s.visible);
     assert_eq!(front_app(), front);
