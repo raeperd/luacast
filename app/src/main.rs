@@ -7,7 +7,6 @@ mod picks;
 mod shortcut_page;
 mod snapshot;
 mod updates;
-mod watch;
 
 use std::cell::Cell;
 use std::collections::HashMap;

@@ -15,6 +15,7 @@ rune = { git = "https://github.com/anomalyco/rune", branch = "dev", default-feat
     "ico", "jpeg", "json", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "svg-raster", "text-edit",
     "text-full", "virtual-list", "webp",
 ] }
+notify = "9"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGraphicsContext", "NSImageRep", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSScreen", "NSWindow", "objc2-core-graphics"] }
 serde = { version = "1", features = ["derive"] }
