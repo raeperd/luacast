@@ -1,18 +1,15 @@
 // Finds a newer release of luacast on GitHub, downloads it beside the app and swaps the two, each when
 // an extension asks through `luacast.update`.
 
-use std::ffi::{CString, OsStr, c_char};
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{LazyLock, Mutex, mpsc};
 use std::thread;
 
-use crate::{Event, emit};
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 
-unsafe extern "C" {
-    fn renamex_np(from: *const c_char, to: *const c_char, flags: u32) -> i32;
-}
+use crate::{Event, emit};
 
 enum Ask {
     Check,
@@ -146,12 +143,9 @@ impl Updater {
     fn swap(&self) -> Result<(), String> {
         // It may have waited for days.
         self.verify(&self.staged_version()?)?;
-        let path = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|e| e.to_string());
-        let (staged, app) = (path(&self.staged)?, path(&self.app)?);
-        // RENAME_SWAP: at no moment is the app missing.
-        if unsafe { renamex_np(staged.as_ptr(), app.as_ptr(), 2) } != 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
+        // An exchange, so at no moment is the app missing.
+        renameat_with(CWD, &self.staged, CWD, &self.app, RenameFlags::EXCHANGE)
+            .map_err(|e| std::io::Error::from(e).to_string())?;
         // Now the old version.
         _ = std::fs::remove_dir_all(&self.staged);
         Ok(())
