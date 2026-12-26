@@ -927,8 +927,7 @@ pub fn try_file(file: &str, query: &str) -> bool {
     let (user, dir) = (config::data_dir(), std::env::temp_dir().join(format!("luacast-try-{}", std::process::id())));
     _ = std::fs::create_dir_all(dir.join("data"));
     _ = std::fs::copy(user.join(&store), dir.join(&store));
-    // No other thread runs yet.
-    unsafe { std::env::set_var("LUACAST_DATA_DIR", &dir) };
+    config::TRIAL_DIR.set(dir.clone()).unwrap();
 
     let load = Arc::new(Load::new(&name, "user", entry, false));
     let (watched, folder) = (load.clone(), dir.clone());

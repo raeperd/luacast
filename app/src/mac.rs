@@ -11,23 +11,23 @@ use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard,
-    NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSScreen, NSWindow,
+    NSScreen, NSWindow,
 };
 use objc2_core_foundation::{CFRetained, CFType};
-use objc2_core_graphics::CGImage;
+use objc2_core_graphics::{
+    CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType, CGImage,
+};
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSPoint, NSString, NSURL};
 use rune::{DisplayId, DisplayTarget, OverlayPlacement};
 use serde_json::{Value, json};
 
 use crate::config;
 
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventCreateKeyboardEvent(source: *const c_void, key: u16, down: bool) -> *mut CFType;
-    fn CGEventSetFlags(event: &CFType, flags: u64);
-    fn CGEventPost(tap: u32, event: &CFType);
-    fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
-}
+// The values of AppKit's NSPasteboardType constants, which are statics that only unsafe code can read.
+const TEXT: &str = "public.utf8-plain-text";
+const PNG: &str = "public.png";
+const TIFF: &str = "public.tiff";
+const FILE_URL: &str = "public.file-url";
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
@@ -67,8 +67,9 @@ impl Drop for HotkeysOff {
 
 /// How long ago a key other than a modifier was pressed, in any app. It needs no permission.
 pub fn since_key_down() -> Duration {
-    // kCGEventSourceStateCombinedSessionState, kCGEventKeyDown
-    Duration::try_from_secs_f64(unsafe { CGEventSourceSecondsSinceLastEventType(0, 10) }).unwrap_or(Duration::MAX)
+    let seconds =
+        CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType::KeyDown);
+    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
 }
 
 /// The system's clipboard, or the one LUACAST_PASTEBOARD names: each headless test has its own.
@@ -93,9 +94,9 @@ pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
             }
             Some("image") => {
                 let data = NSData::with_bytes(&std::fs::read(text).unwrap_or_default());
-                pb.setData_forType(Some(&data), unsafe { NSPasteboardTypePNG });
+                pb.setData_forType(Some(&data), &NSString::from_str(PNG));
             }
-            _ => _ = pb.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString }),
+            _ => _ = pb.setString_forType(&NSString::from_str(text), &NSString::from_str(TEXT)),
         }
     });
     // Without a window of its own, a headless run would type into whatever the user has in front.
@@ -109,12 +110,10 @@ pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
         thread::sleep(Duration::from_millis(10));
     }
     for down in [true, false] {
-        let Some(ev) = NonNull::new(unsafe { CGEventCreateKeyboardEvent(ptr::null(), 9, down) }) else { return };
-        let ev = unsafe { CFRetained::from_raw(ev) };
-        unsafe {
-            CGEventSetFlags(&ev, 1 << 20);
-            CGEventPost(0, &ev);
-        }
+        // kVK_ANSI_V
+        let Some(event) = CGEvent::new_keyboard_event(None, 9, down) else { return };
+        CGEvent::set_flags(Some(&event), CGEventFlags::MaskCommand);
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
     }
 }
 
@@ -136,7 +135,7 @@ pub fn media_key(code: isize) {
                     -1,
                 );
             if let Some(event) = event.and_then(|event| event.CGEvent()) {
-                unsafe { CGEventPost(0, &event) };
+                CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
             }
         }
     });
@@ -170,22 +169,21 @@ fn read_pasteboard(pb: &NSPasteboard) -> Option<Value> {
     let paths: Vec<String> = pb
         .pasteboardItems()?
         .iter()
-        .filter_map(|i| i.stringForType(unsafe { NSPasteboardTypeFileURL }))
+        .filter_map(|i| i.stringForType(&NSString::from_str(FILE_URL)))
         .filter_map(|u| Some(NSURL::URLWithString(&u)?.path()?.to_string()))
         .take(32)
         .collect();
     if !paths.is_empty() {
         return Some(json!({ "text": paths.join("\n"), "kind": "file" }));
     }
-    if let Some(text) = pb.stringForType(unsafe { NSPasteboardTypeString }).map(|s| s.to_string()) {
+    if let Some(text) = pb.stringForType(&NSString::from_str(TEXT)).map(|s| s.to_string()) {
         return (!text.is_empty() && text.chars().count() <= 32_000).then(|| json!({ "text": text, "kind": "text" }));
     }
-    let (img, png) = match pb.dataForType(unsafe { NSPasteboardTypePNG }) {
+    let (img, png) = match pb.dataForType(&NSString::from_str(PNG)) {
         Some(png) => (NSBitmapImageRep::imageRepWithData(&png)?, png),
         None => {
-            let img = NSBitmapImageRep::imageRepWithData(&*pb.dataForType(unsafe { NSPasteboardTypeTIFF })?)?;
-            let png =
-                unsafe { img.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
+            let img = NSBitmapImageRep::imageRepWithData(&*pb.dataForType(&NSString::from_str(TIFF))?)?;
+            let png = png(&img)?;
             (img, png)
         }
     };
@@ -214,9 +212,12 @@ pub fn thumbnail(path: &str, px: usize) -> Option<Vec<u8>> {
         );
         let picture = NonNull::new(CGImageSourceCreateThumbnailAtIndex(&source, 0, &options))?;
         let picture = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &CFRetained::from_raw(picture));
-        let png = picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())?;
-        Some(png.to_vec())
+        Some(png(&picture)?.to_vec())
     })
+}
+
+fn png(picture: &NSBitmapImageRep) -> Option<Retained<NSData>> {
+    unsafe { picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }
 }
 
 pub fn open_spotlight_shortcuts() {
