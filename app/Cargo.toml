@@ -7,12 +7,17 @@ publish = false
 
 [dependencies]
 # Rune has no release. Dependabot follows a branch but never moves a `rev`, so Cargo.lock pins the commit.
-# Its default features stay on: without them Rune compiles shortcuts, text fields and virtual rows to silent no-ops.
-rune = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+# Listed by hand, as the defaults add 3 MB of video, blur, spell checking and a shader compiler luacast never
+# uses. A missing feature does not fail the build: Rune compiles shortcuts, text fields or virtual rows to
+# silent no-ops. So after a bump, look for new defaults in its Cargo.toml. The tests need `devtools`.
+rune = { git = "https://github.com/anomalyco/rune", branch = "dev", default-features = false, features = [
+    "a11y-tree", "aat", "accessibility", "animated", "bmp", "desktop-shell", "devtools", "embedded-fonts", "gif", "icc",
+    "ico", "jpeg", "json", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "svg-raster", "text-edit",
+    "text-full", "virtual-list", "webp",
+] }
 notify = "9"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGraphicsContext", "NSImageRep", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSScreen", "NSWindow", "objc2-core-graphics"] }
-percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 dispatch2 = "0.3"
