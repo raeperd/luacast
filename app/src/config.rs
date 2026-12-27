@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -193,13 +193,8 @@ fn write(file: &Raw) -> std::io::Result<()> {
         .inspect_err(|_| _ = std::fs::remove_file(&staged))
 }
 
-/// The data folder of `luacast try`, set before any other thread runs.
-pub static TRIAL_DIR: OnceLock<PathBuf> = OnceLock::new();
-
 pub fn data_dir() -> PathBuf {
-    TRIAL_DIR
-        .get()
-        .cloned()
-        .or_else(|| std::env::var_os("LUACAST_DATA_DIR").map(PathBuf::from))
+    std::env::var_os("LUACAST_DATA_DIR")
+        .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".luacast"))
 }
