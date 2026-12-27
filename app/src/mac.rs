@@ -17,17 +17,11 @@ use objc2_core_foundation::{CFRetained, CFType};
 use objc2_core_graphics::{
     CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType, CGImage,
 };
-use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSPoint, NSString, NSURL};
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSPoint, NSString, NSURL, ns_string};
 use rune::{DisplayId, DisplayTarget, OverlayPlacement};
 use serde_json::{Value, json};
 
 use crate::config;
-
-// The values of AppKit's NSPasteboardType constants, which are statics that only unsafe code can read.
-const TEXT: &str = "public.utf8-plain-text";
-const PNG: &str = "public.png";
-const TIFF: &str = "public.tiff";
-const FILE_URL: &str = "public.file-url";
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
@@ -94,9 +88,9 @@ pub fn clipboard(text: &str, kind: Option<&str>, do_paste: bool) {
             }
             Some("image") => {
                 let data = NSData::with_bytes(&std::fs::read(text).unwrap_or_default());
-                pb.setData_forType(Some(&data), &NSString::from_str(PNG));
+                pb.setData_forType(Some(&data), ns_string!("public.png"));
             }
-            _ => _ = pb.setString_forType(&NSString::from_str(text), &NSString::from_str(TEXT)),
+            _ => _ = pb.setString_forType(&NSString::from_str(text), ns_string!("public.utf8-plain-text")),
         }
     });
     // Without a window of its own, a headless run would type into whatever the user has in front.
@@ -169,20 +163,20 @@ fn read_pasteboard(pb: &NSPasteboard) -> Option<Value> {
     let paths: Vec<String> = pb
         .pasteboardItems()?
         .iter()
-        .filter_map(|i| i.stringForType(&NSString::from_str(FILE_URL)))
+        .filter_map(|i| i.stringForType(ns_string!("public.file-url")))
         .filter_map(|u| Some(NSURL::URLWithString(&u)?.path()?.to_string()))
         .take(32)
         .collect();
     if !paths.is_empty() {
         return Some(json!({ "text": paths.join("\n"), "kind": "file" }));
     }
-    if let Some(text) = pb.stringForType(&NSString::from_str(TEXT)).map(|s| s.to_string()) {
+    if let Some(text) = pb.stringForType(ns_string!("public.utf8-plain-text")).map(|s| s.to_string()) {
         return (!text.is_empty() && text.chars().count() <= 32_000).then(|| json!({ "text": text, "kind": "text" }));
     }
-    let (img, png) = match pb.dataForType(&NSString::from_str(PNG)) {
+    let (img, png) = match pb.dataForType(ns_string!("public.png")) {
         Some(png) => (NSBitmapImageRep::imageRepWithData(&png)?, png),
         None => {
-            let img = NSBitmapImageRep::imageRepWithData(&*pb.dataForType(&NSString::from_str(TIFF))?)?;
+            let img = NSBitmapImageRep::imageRepWithData(&*pb.dataForType(ns_string!("public.tiff"))?)?;
             let png = png(&img)?;
             (img, png)
         }

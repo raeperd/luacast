@@ -6,7 +6,7 @@ mod support;
 use std::thread;
 
 use objc2_app_kit::NSPasteboard;
-use objc2_foundation::NSString;
+use objc2_foundation::ns_string;
 use support::*;
 
 #[test]
@@ -33,6 +33,6 @@ fn a_copy_reaches_neither_another_test_nor_the_system_clipboard() {
     launcher.listed("mine x");
     launcher.send("enter");
     wait_until("the copy", || clipboard() == "mine copied x");
-    let system = NSPasteboard::generalPasteboard().stringForType(&NSString::from_str(TEXT));
+    let system = NSPasteboard::generalPasteboard().stringForType(ns_string!("public.utf8-plain-text"));
     assert!(system.is_none_or(|text| !text.to_string().ends_with("copied x")));
 }

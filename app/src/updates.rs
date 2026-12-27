@@ -144,8 +144,7 @@ impl Updater {
         // It may have waited for days.
         self.verify(&self.staged_version()?)?;
         // An exchange, so at no moment is the app missing.
-        renameat_with(CWD, &self.staged, CWD, &self.app, RenameFlags::EXCHANGE)
-            .map_err(|e| std::io::Error::from(e).to_string())?;
+        renameat_with(CWD, &self.staged, CWD, &self.app, RenameFlags::EXCHANGE).map_err(|e| e.to_string())?;
         // Now the old version.
         _ = std::fs::remove_dir_all(&self.staged);
         Ok(())

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use objc2::rc::Retained;
 use objc2_app_kit::NSPasteboard;
-use objc2_foundation::{NSData, NSString};
+use objc2_foundation::{NSData, NSString, ns_string};
 
 #[path = "../../src/snapshot.rs"]
 mod snapshot;
@@ -367,9 +367,6 @@ pub fn on_clipboard<T>(work: impl FnOnce(&NSPasteboard) -> T) -> T {
     BOARD.with(|board| work(&board.0))
 }
 
-/// NSPasteboardTypeString's value.
-pub const TEXT: &str = "public.utf8-plain-text";
-
 /// AppKit crashes now and then when two threads use pasteboards, even different ones.
 static PASTEBOARDS: Mutex<()> = Mutex::new(());
 
@@ -377,14 +374,10 @@ struct Board(Retained<NSPasteboard>);
 
 impl Drop for Board {
     fn drop(&mut self) {
-        // A named pasteboard otherwise stays with its text until the user logs out.
+        // A named pasteboard stays until the user logs out, so it is left without its text.
         if std::env::var_os("LUACAST_DESKTOP").is_none() {
-            // objc2 has no safe `releaseGlobally`, and it works from any process.
-            let release = format!(
-                "ObjC.import('AppKit'); $.NSPasteboard.pasteboardWithName('{}').releaseGlobally",
-                self.0.name()
-            );
-            _ = Command::new("osascript").args(["-l", "JavaScript", "-e", &release]).output();
+            let _alone = PASTEBOARDS.lock();
+            self.0.clearContents();
         }
     }
 }
@@ -394,12 +387,12 @@ pub fn copy_png(file: &Path) -> bool {
     std::fs::write(file, RED_PNG).unwrap();
     on_clipboard(|board| {
         board.clearContents();
-        board.setData_forType(Some(&NSData::with_bytes(&RED_PNG)), &NSString::from_str("public.png"))
+        board.setData_forType(Some(&NSData::with_bytes(&RED_PNG)), ns_string!("public.png"))
     })
 }
 
 pub fn clipboard() -> String {
-    on_clipboard(|board| board.stringForType(&NSString::from_str(TEXT)))
+    on_clipboard(|board| board.stringForType(ns_string!("public.utf8-plain-text")))
         .map(|text| text.to_string())
         .unwrap_or_default()
 }
@@ -407,7 +400,7 @@ pub fn clipboard() -> String {
 pub fn set_clipboard(text: &str) {
     assert!(on_clipboard(|board| {
         board.clearContents();
-        board.setString_forType(&NSString::from_str(text), &NSString::from_str(TEXT))
+        board.setString_forType(&NSString::from_str(text), ns_string!("public.utf8-plain-text"))
     }));
 }
 
