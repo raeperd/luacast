@@ -27,7 +27,10 @@ fn a_new_release_downloads_by_itself_and_replaces_the_app_once_the_user_agrees()
     launcher.wait_for("the button", |s| s.button.as_deref() == Some("Restart to update"));
     launcher.send("button");
     wait_until("the new app to take the old one's place", || version(&test.app) == "99.0.0");
-    wait_until("the old app to be deleted", || !test.staged().exists());
+    wait_until("the old app to be deleted", || {
+        !test.staged().exists() && !test.staged().with_extension("old").exists()
+    });
+    run(Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(&test.app));
 }
 
 #[test]

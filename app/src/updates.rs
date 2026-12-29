@@ -7,7 +7,7 @@ use std::process::Command;
 use std::sync::{LazyLock, Mutex, mpsc};
 use std::thread;
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions, NSString, NSURL};
 
 use crate::{Event, emit};
 
@@ -143,10 +143,21 @@ impl Updater {
     fn swap(&self) -> Result<(), String> {
         // It may have waited for days.
         self.verify(&self.staged_version()?)?;
-        // An exchange, so at no moment is the app missing.
-        renameat_with(CWD, &self.staged, CWD, &self.app, RenameFlags::EXCHANGE).map_err(|e| e.to_string())?;
-        // Now the old version.
-        _ = std::fs::remove_dir_all(&self.staged);
+        let url = |path| NSURL::from_directory_path(path).ok_or("the app's path is not a URL");
+        let old = self.staged.with_extension("old");
+        // In one step, so at no moment is the app missing. It would delete the old version too, but
+        // report a failure when only that failed.
+        type Options = NSFileManagerItemReplacementOptions;
+        NSFileManager::defaultManager()
+            .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+                &*url(&self.app)?,
+                &*url(&self.staged)?,
+                old.file_name().and_then(OsStr::to_str).map(NSString::from_str).as_deref(),
+                Options::UsingNewMetadataOnly | Options::WithoutDeletingBackupItem,
+                None,
+            )
+            .map_err(|e| e.localizedDescription().to_string())?;
+        _ = std::fs::remove_dir_all(old);
         Ok(())
     }
 
