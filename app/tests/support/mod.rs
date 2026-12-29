@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use objc2::rc::Retained;
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString};
-use objc2_foundation::{NSData, NSString};
+use objc2_app_kit::NSPasteboard;
+use objc2_foundation::{NSData, NSString, ns_string};
 
 #[path = "../../src/snapshot.rs"]
 mod snapshot;
@@ -374,10 +374,10 @@ struct Board(Retained<NSPasteboard>);
 
 impl Drop for Board {
     fn drop(&mut self) {
-        // A named pasteboard otherwise stays with its text until the user logs out.
+        // A named pasteboard stays until the user logs out, so it is left without its text.
         if std::env::var_os("LUACAST_DESKTOP").is_none() {
             let _alone = PASTEBOARDS.lock();
-            let () = unsafe { objc2::msg_send![&*self.0, releaseGlobally] };
+            self.0.clearContents();
         }
     }
 }
@@ -387,12 +387,12 @@ pub fn copy_png(file: &Path) -> bool {
     std::fs::write(file, RED_PNG).unwrap();
     on_clipboard(|board| {
         board.clearContents();
-        board.setData_forType(Some(&NSData::with_bytes(&RED_PNG)), unsafe { NSPasteboardTypePNG })
+        board.setData_forType(Some(&NSData::with_bytes(&RED_PNG)), ns_string!("public.png"))
     })
 }
 
 pub fn clipboard() -> String {
-    on_clipboard(|board| board.stringForType(unsafe { NSPasteboardTypeString }))
+    on_clipboard(|board| board.stringForType(ns_string!("public.utf8-plain-text")))
         .map(|text| text.to_string())
         .unwrap_or_default()
 }
@@ -400,7 +400,7 @@ pub fn clipboard() -> String {
 pub fn set_clipboard(text: &str) {
     assert!(on_clipboard(|board| {
         board.clearContents();
-        board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString })
+        board.setString_forType(&NSString::from_str(text), ns_string!("public.utf8-plain-text"))
     }));
 }
 

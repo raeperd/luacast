@@ -300,6 +300,7 @@ impl Vm {
         current: Arc<AtomicU64>,
         registry: Arc<Registry>,
         effects: Effects,
+        dir: &Path,
     ) -> (Self, Result<Declared, String>) {
         let vm = Self {
             load,
@@ -311,7 +312,7 @@ impl Vm {
             effects,
         };
         let init = json!({
-            "name": vm.load.name, "entry": vm.load.entry, "dir": config::data_dir(), "schema": config::schema(),
+            "name": vm.load.name, "entry": vm.load.entry, "dir": dir, "schema": config::schema(),
             "fields": fields(), "trial": matches!(vm.effects, Effects::Keep(_)),
         });
         let declared = vm.invoke(None, TIMEOUT, init).map_err(String::from);
@@ -900,7 +901,8 @@ fn is_newest(loads: &BTreeMap<String, Arc<Load>>, load: &Arc<Load>) -> bool {
 /// Runs an extension on this thread until it is replaced. `loading` is dropped once its file has run.
 fn run_vm(engine: Arc<Engine>, load: Arc<Load>, loading: mpsc::Sender<()>) {
     let effects = Effects::Apply(engine.picks.clone());
-    let (vm, declared) = Vm::load(load.clone(), engine.current.clone(), engine.registry.clone(), effects);
+    let (vm, declared) =
+        Vm::load(load.clone(), engine.current.clone(), engine.registry.clone(), effects, &config::data_dir());
     let (jobs, queue) = mpsc::channel::<Job>();
     engine.loaded(&load, jobs, declared);
     drop(loading);
@@ -921,14 +923,10 @@ pub fn try_file(file: &str, query: &str) -> bool {
     let root = if entry.ends_with("init.lua") { entry.parent().unwrap() } else { &entry };
     let name = root.file_name().unwrap_or_default().to_string_lossy().into_owned();
 
-    // Reads the user's config before the folder changes.
-    config::get();
     let store = format!("data/{}.json", name.trim_end_matches(".lua"));
     let (user, dir) = (config::data_dir(), std::env::temp_dir().join(format!("luacast-try-{}", std::process::id())));
     _ = std::fs::create_dir_all(dir.join("data"));
     _ = std::fs::copy(user.join(&store), dir.join(&store));
-    // No other thread runs yet.
-    unsafe { std::env::set_var("LUACAST_DATA_DIR", &dir) };
 
     let load = Arc::new(Load::new(&name, "user", entry, false));
     let (watched, folder) = (load.clone(), dir.clone());
@@ -943,7 +941,7 @@ pub fn try_file(file: &str, query: &str) -> bool {
     });
 
     let effects = Effects::Keep(RefCell::default());
-    let (vm, declared) = Vm::load(load, Arc::default(), Arc::new(Registry::new()), effects);
+    let (vm, declared) = Vm::load(load, Arc::default(), Arc::new(Registry::new()), effects, &dir);
     let mut errors: Vec<String> = declared.iter().filter_map(|d| d.warning.clone()).collect();
     let rows = declared.and_then(|declared| search_once(&vm, &declared, query));
     let Effects::Keep(kept) = &vm.effects else { unreachable!() };
